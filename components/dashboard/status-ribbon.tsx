@@ -56,7 +56,9 @@ export function StatusRibbon({ seated, capacity, nextReservation }: StatusRibbon
             {nextReservation.name}
             {'  ·  '}
             {nextReservation.partySize} Pers.
-            {nextReservation.tableName ? `  ·  Tisch ${nextReservation.tableName}` : ''}
+            {nextReservation.tableName
+              ? `  ·  ${/^tisch/i.test(nextReservation.tableName) ? '' : 'Tisch '}${nextReservation.tableName}`
+              : ''}
           </Text>
         ) : (
           <Text style={styles.nextText}>Keine anstehende Reservierung</Text>

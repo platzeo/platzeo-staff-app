@@ -15,6 +15,7 @@ import {
   api,
   Table,
   TableStatus,
+  tableLabel,
   tableStatusLabel,
 } from '../../lib/api';
 import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
@@ -194,7 +195,7 @@ export default function TablesScreen() {
       <Sheet
         visible={!!selected}
         onClose={() => setSelected(null)}
-        title={selected ? `Tisch ${selected.name}` : ''}
+        title={selected ? tableLabel(selected.name) : ''}
         subtitle={selected?.area ?? undefined}
         footer={
           selected ? (

@@ -213,7 +213,50 @@ export const api = {
     }),
   guests: () => request<Guest[]>('/api/admin/guests'),
   guest: (id: string) => request<Guest>(`/api/admin/guests/${id}`),
+  loyaltyScan: (qrToken: string) =>
+    request<LoyaltyScanResult>('/api/admin/loyalty/scan', {
+      method: 'POST',
+      body: JSON.stringify({ qrToken }),
+    }),
+  loyaltyAdjust: (
+    cardId: string,
+    delta: number,
+    type: 'earn' | 'redeem' | 'adjust' = 'earn',
+    note?: string,
+  ) =>
+    request<{ stampCount: number; pointsBalance: number; redeemedCount: number }>(
+      `/api/admin/loyalty/cards/${cardId}/adjust`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ delta, type, note }),
+      },
+    ),
 };
+
+export interface LoyaltyScanResult {
+  card: {
+    id: string;
+    cardNumber: string;
+    stampCount: number;
+    pointsBalance: number;
+    redeemedCount: number;
+    status: string;
+    expiresAt: string | null;
+  };
+  program: {
+    id: string;
+    mode: 'stamp' | 'points';
+    stampsRequired: number;
+    pointsPerVisit: number;
+    rewardTitle: string;
+  };
+  guest: {
+    id: string;
+    firstName: string | null;
+    lastName: string | null;
+    email: string | null;
+  };
+}
 
 export function statusLabel(s: ReservationStatus | string) {
   switch (s) {
@@ -232,6 +275,11 @@ export function statusLabel(s: ReservationStatus | string) {
     default:
       return String(s);
   }
+}
+
+export function tableLabel(name: string | null | undefined) {
+  if (!name) return '';
+  return /^tisch/i.test(name) ? name : `Tisch ${name}`;
 }
 
 export function tableStatusLabel(s: TableStatus | string) {

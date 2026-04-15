@@ -4,6 +4,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { router } from 'expo-router';
@@ -13,7 +14,6 @@ import { colors, fonts, fontSize, spacing } from '../../lib/theme';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
 import { StatusRibbon } from '../../components/dashboard/status-ribbon';
 import { QuickActions } from '../../components/dashboard/quick-actions';
-import { StatsGrid } from '../../components/dashboard/stats-grid';
 import { UpcomingList } from '../../components/dashboard/upcoming-list';
 import { ReservationDetailSheet } from '../../components/reservations/reservation-detail-sheet';
 import { WalkinModal } from '../../components/reservations/walkin-modal';
@@ -50,6 +50,8 @@ function todayISO() {
 
 export default function DashboardScreen() {
   const { user, restaurant } = useAuth();
+  const { width } = useWindowDimensions();
+  const isTablet = width >= 768;
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [upcoming, setUpcoming] = useState<UpcomingReservation[]>([]);
   const [loading, setLoading] = useState(true);
@@ -141,31 +143,42 @@ export default function DashboardScreen() {
         }
         showsVerticalScrollIndicator={false}
       >
-        <StatusRibbon
-          seated={seated}
-          capacity={capacity}
-          nextReservation={nextReservation}
-        />
-
-        <View style={styles.section}>
-          <Text style={styles.sectionLabel}>SCHNELLZUGRIFF</Text>
-          <QuickActions
-            onWalkin={() => setWalkinOpen(true)}
-            onNewReservation={() => setNewResOpen(true)}
-            onScanQr={() => router.push('/guest-checkin')}
-          />
-        </View>
-
-        <View style={styles.section}>
-          <Text style={styles.sectionLabel}>HEUTE</Text>
-          <StatsGrid
-            loading={loading}
-            total={summary?.reservations.total}
-            pending={summary?.reservations.pending}
-            confirmed={summary?.reservations.confirmed}
-            totalCovers={summary?.reservations.totalCovers}
-          />
-        </View>
+        {isTablet ? (
+          <View style={styles.topRow}>
+            <View style={styles.topLeft}>
+              <StatusRibbon
+                seated={seated}
+                capacity={capacity}
+                nextReservation={nextReservation}
+              />
+            </View>
+            <View style={styles.topRight}>
+              <Text style={styles.sectionLabel}>SCHNELLZUGRIFF</Text>
+              <QuickActions
+                compact
+                onWalkin={() => setWalkinOpen(true)}
+                onNewReservation={() => setNewResOpen(true)}
+                onScanQr={() => router.push('/guest-checkin')}
+              />
+            </View>
+          </View>
+        ) : (
+          <>
+            <StatusRibbon
+              seated={seated}
+              capacity={capacity}
+              nextReservation={nextReservation}
+            />
+            <View style={styles.section}>
+              <Text style={styles.sectionLabel}>SCHNELLZUGRIFF</Text>
+              <QuickActions
+                onWalkin={() => setWalkinOpen(true)}
+                onNewReservation={() => setNewResOpen(true)}
+                onScanQr={() => router.push('/guest-checkin')}
+              />
+            </View>
+          </>
+        )}
 
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>NÄCHSTE RESERVIERUNGEN</Text>
@@ -216,6 +229,19 @@ const styles = StyleSheet.create({
     gap: spacing.lg,
   },
   section: {
+    gap: spacing.sm + 4,
+  },
+  topRow: {
+    flexDirection: 'row',
+    gap: spacing.lg,
+    alignItems: 'stretch',
+  },
+  topLeft: {
+    flex: 1.2,
+    justifyContent: 'center',
+  },
+  topRight: {
+    flex: 1,
     gap: spacing.sm + 4,
   },
   sectionLabel: {

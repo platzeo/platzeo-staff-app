@@ -16,12 +16,14 @@ interface QuickActionsProps {
   onWalkin?: () => void;
   onNewReservation?: () => void;
   onScanQr?: () => void;
+  compact?: boolean;
 }
 
 export function QuickActions({
   onWalkin,
   onNewReservation,
   onScanQr,
+  compact,
 }: QuickActionsProps) {
   const actions: Action[] = [
     {
@@ -51,33 +53,48 @@ export function QuickActions({
     },
   ];
 
+  const rows: Action[][] = [];
+  for (let i = 0; i < actions.length; i += 2) {
+    rows.push(actions.slice(i, i + 2));
+  }
+
   return (
     <View style={styles.grid}>
-      {actions.map(({ key, label, icon: Icon, onPress, tone }) => (
-        <Pressable
-          key={key}
-          onPress={onPress}
-          style={({ pressed }) => [
-            styles.tile,
-            tone === 'primary' && styles.tilePrimary,
-            pressed && { opacity: 0.85 },
-          ]}
-        >
-          <View
-            style={[
-              styles.iconWrap,
-              tone === 'primary' && { backgroundColor: 'rgba(255,255,255,0.15)' },
-            ]}
-          >
-            <Icon
-              size={20}
-              color={tone === 'primary' ? '#fff' : colors.primary}
-            />
-          </View>
-          <Text style={[styles.label, tone === 'primary' && { color: '#fff' }]}>
-            {label}
-          </Text>
-        </Pressable>
+      {rows.map((row, idx) => (
+        <View key={idx} style={styles.row}>
+          {row.map(({ key, label, icon: Icon, onPress, tone }) => (
+            <Pressable
+              key={key}
+              onPress={onPress}
+              style={({ pressed }) => [
+                styles.tile,
+                compact && styles.tileCompact,
+                tone === 'primary' && styles.tilePrimary,
+                pressed && { opacity: 0.85 },
+              ]}
+            >
+              <View
+                style={[
+                  styles.iconWrap,
+                  tone === 'primary' && {
+                    backgroundColor: 'rgba(255,255,255,0.15)',
+                  },
+                ]}
+              >
+                <Icon
+                  size={20}
+                  color={tone === 'primary' ? '#fff' : colors.primary}
+                />
+              </View>
+              <Text
+                style={[styles.label, tone === 'primary' && { color: '#fff' }]}
+                numberOfLines={1}
+              >
+                {label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
       ))}
     </View>
   );
@@ -85,19 +102,24 @@ export function QuickActions({
 
 const styles = StyleSheet.create({
   grid: {
+    gap: spacing.sm + 4,
+  },
+  row: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: spacing.sm + 4,
   },
   tile: {
-    flexBasis: '47%',
-    flexGrow: 1,
+    flex: 1,
     minHeight: 88,
     backgroundColor: colors.surfaceContainerLowest,
     borderRadius: borderRadius.md,
     padding: spacing.md,
     gap: spacing.sm,
     justifyContent: 'center',
+  },
+  tileCompact: {
+    minHeight: 72,
+    padding: spacing.sm + 2,
   },
   tilePrimary: {
     backgroundColor: colors.primary,

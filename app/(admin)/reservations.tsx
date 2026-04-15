@@ -145,6 +145,7 @@ export default function ReservationsScreen() {
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
+        style={styles.statusScroll}
         contentContainerStyle={styles.statusRow}
       >
         {(
@@ -291,14 +292,20 @@ const styles = StyleSheet.create({
   tabTextActive: {
     color: colors.onPrimary,
   },
+  statusScroll: {
+    flexGrow: 0,
+    maxHeight: 36,
+  },
   statusRow: {
     gap: spacing.xs + 2,
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.sm,
+    alignItems: 'center',
   },
   chip: {
+    height: 28,
     paddingHorizontal: spacing.md,
-    paddingVertical: 4,
+    justifyContent: 'center',
     borderRadius: borderRadius.full,
     borderWidth: 1,
     borderColor: colors.outlineVariant,

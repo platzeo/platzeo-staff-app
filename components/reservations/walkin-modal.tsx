@@ -8,6 +8,7 @@ import {
   api,
   AvailabilityTable,
   AvailabilityCombination,
+  tableLabel,
 } from '../../lib/api';
 import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
 
@@ -199,7 +200,7 @@ export function WalkinModal({ visible, onClose, onCreated }: WalkinModalProps) {
             >
               <View style={{ flex: 1 }}>
                 <Text style={styles.tableName}>
-                  Tisch {t.name}
+                  {tableLabel(t.name)}
                   {t.area ? `  ·  ${t.area}` : ''}
                 </Text>
                 <Text style={styles.muted}>
@@ -245,7 +246,7 @@ export function WalkinModal({ visible, onClose, onCreated }: WalkinModalProps) {
                 >
                   <View style={{ flex: 1 }}>
                     <Text style={styles.tableName}>
-                      {c.names.map((n) => `Tisch ${n}`).join(' + ')}
+                      {c.names.map((n) => tableLabel(n)).join(' + ')}
                     </Text>
                     <Text style={styles.muted}>
                       {c.combinedMinCapacity}–{c.combinedMaxCapacity} Pers.

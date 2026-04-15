@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { View, Text, StyleSheet, Alert } from 'react-native';
+import { View, Text, StyleSheet, Alert, Dimensions } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import Svg, { Path } from 'react-native-svg';
 import { Camera, Hourglass } from 'lucide-react-native';
 import { router } from 'expo-router';
 import { useAuth } from '../lib/auth-context';
@@ -77,26 +78,25 @@ export default function ScanScreen() {
         onBarcodeScanned={scanned ? undefined : handleBarCodeScanned}
       />
 
+      <ScanMask />
+
+
       <View style={styles.overlay}>
-        <View style={styles.overlaySection}>
+        <View style={styles.overlayTop}>
           <Text style={styles.title}>QR-Code scannen</Text>
           <Text style={styles.subtitle}>
             Scannen Sie den Code aus dem platzeo Dashboard
           </Text>
         </View>
 
-        <View style={styles.scanRow}>
-          <View style={styles.overlayFill} />
-          <View style={styles.scanFrame}>
-            <View style={[styles.corner, styles.topLeft]} />
-            <View style={[styles.corner, styles.topRight]} />
-            <View style={[styles.corner, styles.bottomLeft]} />
-            <View style={[styles.corner, styles.bottomRight]} />
-          </View>
-          <View style={styles.overlayFill} />
+        <View style={styles.scanFrame}>
+          <View style={[styles.corner, styles.topLeft]} />
+          <View style={[styles.corner, styles.topRight]} />
+          <View style={[styles.corner, styles.bottomLeft]} />
+          <View style={[styles.corner, styles.bottomRight]} />
         </View>
 
-        <View style={styles.overlaySection}>
+        <View style={styles.overlayBottom}>
           {processing ? (
             <View style={styles.statusBadge}>
               <Hourglass size={16} color={colors.onPrimary} />
@@ -114,6 +114,35 @@ export default function ScanScreen() {
 }
 
 const SCAN_SIZE = 260;
+const SCAN_RADIUS = 28;
+
+function ScanMask() {
+  const { width, height } = Dimensions.get('window');
+  const x = (width - SCAN_SIZE) / 2;
+  const y = (height - SCAN_SIZE) / 2;
+  const r = SCAN_RADIUS;
+  const outer = `M0 0 H${width} V${height} H0 Z`;
+  const inner =
+    `M${x + r} ${y}` +
+    ` H${x + SCAN_SIZE - r}` +
+    ` A${r} ${r} 0 0 1 ${x + SCAN_SIZE} ${y + r}` +
+    ` V${y + SCAN_SIZE - r}` +
+    ` A${r} ${r} 0 0 1 ${x + SCAN_SIZE - r} ${y + SCAN_SIZE}` +
+    ` H${x + r}` +
+    ` A${r} ${r} 0 0 1 ${x} ${y + SCAN_SIZE - r}` +
+    ` V${y + r}` +
+    ` A${r} ${r} 0 0 1 ${x + r} ${y} Z`;
+  return (
+    <Svg
+      style={StyleSheet.absoluteFillObject}
+      width={width}
+      height={height}
+      pointerEvents="none"
+    >
+      <Path d={`${outer} ${inner}`} fill="rgba(0,0,0,0.6)" fillRule="evenodd" />
+    </Svg>
+  );
+}
 
 const styles = StyleSheet.create({
   container: {
@@ -159,21 +188,19 @@ const styles = StyleSheet.create({
   overlay: {
     ...StyleSheet.absoluteFillObject,
     justifyContent: 'space-between',
+    alignItems: 'center',
   },
-  overlaySection: {
+  overlayTop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: spacing.lg,
   },
-  overlayFill: {
+  overlayBottom: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-  },
-  scanRow: {
-    flexDirection: 'row',
-    height: SCAN_SIZE,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: spacing.lg,
   },
   scanFrame: {
     width: SCAN_SIZE,
@@ -186,10 +213,10 @@ const styles = StyleSheet.create({
     height: 30,
     borderColor: colors.primary,
   },
-  topLeft: { top: 0, left: 0, borderTopWidth: 3, borderLeftWidth: 3, borderTopLeftRadius: 8 },
-  topRight: { top: 0, right: 0, borderTopWidth: 3, borderRightWidth: 3, borderTopRightRadius: 8 },
-  bottomLeft: { bottom: 0, left: 0, borderBottomWidth: 3, borderLeftWidth: 3, borderBottomLeftRadius: 8 },
-  bottomRight: { bottom: 0, right: 0, borderBottomWidth: 3, borderRightWidth: 3, borderBottomRightRadius: 8 },
+  topLeft: { top: 0, left: 0, borderTopWidth: 4, borderLeftWidth: 4, borderTopLeftRadius: 24 },
+  topRight: { top: 0, right: 0, borderTopWidth: 4, borderRightWidth: 4, borderTopRightRadius: 24 },
+  bottomLeft: { bottom: 0, left: 0, borderBottomWidth: 4, borderLeftWidth: 4, borderBottomLeftRadius: 24 },
+  bottomRight: { bottom: 0, right: 0, borderBottomWidth: 4, borderRightWidth: 4, borderBottomRightRadius: 24 },
   title: {
     color: '#fff',
     fontFamily: fonts.displayBold,
