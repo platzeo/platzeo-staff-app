@@ -2,6 +2,8 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import {
   User,
   Restaurant,
+  Device,
+  DeviceLockedError,
   validateSession,
   exchangeQrToken,
   clearSession,
@@ -10,23 +12,31 @@ import {
 interface AuthContextType {
   user: User | null;
   restaurant: Restaurant | null;
+  device: Device | null;
   loading: boolean;
+  lockedMessage: string | null;
   loginWithQr: (token: string) => Promise<void>;
   logout: () => Promise<void>;
+  dismissLocked: () => void;
 }
 
 const AuthContext = createContext<AuthContextType>({
   user: null,
   restaurant: null,
+  device: null,
   loading: true,
+  lockedMessage: null,
   loginWithQr: async () => {},
   logout: async () => {},
+  dismissLocked: () => {},
 });
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
+  const [device, setDevice] = useState<Device | null>(null);
   const [loading, setLoading] = useState(true);
+  const [lockedMessage, setLockedMessage] = useState<string | null>(null);
 
   useEffect(() => {
     validateSession()
@@ -34,26 +44,48 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (session) {
           setUser(session.user);
           setRestaurant(session.restaurant);
+          setDevice(session.device);
         }
       })
-      .catch(() => {})
+      .catch((err) => {
+        if (err instanceof DeviceLockedError) {
+          setLockedMessage(err.message);
+          setUser(null);
+          setRestaurant(null);
+          setDevice(null);
+        }
+      })
       .finally(() => setLoading(false));
   }, []);
 
   const loginWithQr = async (token: string) => {
-    const session = await exchangeQrToken(token);
-    setUser(session.user);
-    setRestaurant(session.restaurant);
+    try {
+      const session = await exchangeQrToken(token);
+      setUser(session.user);
+      setRestaurant(session.restaurant);
+      setDevice(session.device);
+      setLockedMessage(null);
+    } catch (err) {
+      if (err instanceof DeviceLockedError) {
+        setLockedMessage(err.message);
+      }
+      throw err;
+    }
   };
 
   const logout = async () => {
     await clearSession();
     setUser(null);
     setRestaurant(null);
+    setDevice(null);
   };
 
+  const dismissLocked = () => setLockedMessage(null);
+
   return (
-    <AuthContext.Provider value={{ user, restaurant, loading, loginWithQr, logout }}>
+    <AuthContext.Provider
+      value={{ user, restaurant, device, loading, lockedMessage, loginWithQr, logout, dismissLocked }}
+    >
       {children}
     </AuthContext.Provider>
   );

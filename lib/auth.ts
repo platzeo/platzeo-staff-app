@@ -1,4 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
+import Constants from 'expo-constants';
 import { API_BASE } from './config';
 
 function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 5000): Promise<Response> {
@@ -10,6 +12,8 @@ function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 50
 const SESSION_TOKEN_KEY = 'staff_session_token';
 const USER_KEY = 'staff_user';
 const RESTAURANT_KEY = 'staff_restaurant';
+const DEVICE_FINGERPRINT_KEY = 'staff_device_fingerprint';
+const DEVICE_INFO_KEY = 'staff_device_info';
 
 export type UserRole =
   | 'platform_admin'
@@ -32,21 +36,72 @@ export interface Restaurant {
   name: string;
 }
 
+export interface Device {
+  id: string;
+  name: string;
+}
+
+export class DeviceLockedError extends Error {
+  constructor(message = 'Dieses Gerät wurde gesperrt.') {
+    super(message);
+    this.name = 'DeviceLockedError';
+  }
+}
+
+function randomHex(bytes: number): string {
+  let out = '';
+  for (let i = 0; i < bytes; i++) {
+    out += Math.floor(Math.random() * 256).toString(16).padStart(2, '0');
+  }
+  return out;
+}
+
+async function getOrCreateFingerprint(): Promise<string> {
+  const existing = await SecureStore.getItemAsync(DEVICE_FINGERPRINT_KEY);
+  if (existing) return existing;
+  const fp = `${Date.now().toString(16)}-${randomHex(16)}`;
+  await SecureStore.setItemAsync(DEVICE_FINGERPRINT_KEY, fp);
+  return fp;
+}
+
+async function getDeviceMetadata() {
+  const fingerprint = await getOrCreateFingerprint();
+  const deviceName =
+    (Constants.deviceName as string | undefined) ||
+    Constants.expoConfig?.name ||
+    `${Platform.OS === 'ios' ? 'iPad/iPhone' : 'Android'}-Tablet`;
+  const appVersion =
+    Constants.expoConfig?.version || (Constants.nativeAppVersion as string | undefined) || '';
+  const model = (Constants.platform as { ios?: { model?: string } } | undefined)?.ios?.model || '';
+
+  return {
+    fingerprint,
+    name: deviceName.slice(0, 100),
+    platform: Platform.OS,
+    appVersion,
+    model,
+  };
+}
+
 /**
- * Exchange a QR login token for a session.
+ * Exchange a QR login token for a session, registering this device in the process.
  */
 export async function exchangeQrToken(token: string): Promise<{
   user: User;
   restaurant: Restaurant;
+  device: Device | null;
 }> {
+  const device = await getDeviceMetadata();
+
   const res = await fetchWithTimeout(`${API_BASE}/api/admin/staff-app/exchange`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token }),
+    body: JSON.stringify({ token, device }),
   }, 10000);
 
   if (!res.ok) {
     const body = await res.json().catch(() => ({ error: 'Unbekannter Fehler' }));
+    if (res.status === 403) throw new DeviceLockedError(body.error);
     throw new Error(body.error || 'Token ungültig oder abgelaufen.');
   }
 
@@ -55,16 +110,21 @@ export async function exchangeQrToken(token: string): Promise<{
   await SecureStore.setItemAsync(SESSION_TOKEN_KEY, data.sessionToken);
   await SecureStore.setItemAsync(USER_KEY, JSON.stringify(data.user));
   await SecureStore.setItemAsync(RESTAURANT_KEY, JSON.stringify(data.restaurant));
+  if (data.device) {
+    await SecureStore.setItemAsync(DEVICE_INFO_KEY, JSON.stringify(data.device));
+  }
 
-  return { user: data.user, restaurant: data.restaurant };
+  return { user: data.user, restaurant: data.restaurant, device: data.device ?? null };
 }
 
 /**
  * Validate the stored session against the server.
+ * Returns null (cleared) if server rejects, or a locked marker if device was locked.
  */
 export async function validateSession(): Promise<{
   user: User;
   restaurant: Restaurant;
+  device: Device | null;
 } | null> {
   const sessionToken = await SecureStore.getItemAsync(SESSION_TOKEN_KEY);
   if (!sessionToken) return null;
@@ -74,6 +134,11 @@ export async function validateSession(): Promise<{
       headers: { Authorization: `Bearer ${sessionToken}` },
     });
 
+    if (res.status === 403) {
+      await clearSession();
+      throw new DeviceLockedError();
+    }
+
     if (!res.ok) {
       await clearSession();
       return null;
@@ -82,9 +147,13 @@ export async function validateSession(): Promise<{
     const data = await res.json();
     await SecureStore.setItemAsync(USER_KEY, JSON.stringify(data.user));
     await SecureStore.setItemAsync(RESTAURANT_KEY, JSON.stringify(data.restaurant));
+    if (data.device) {
+      await SecureStore.setItemAsync(DEVICE_INFO_KEY, JSON.stringify(data.device));
+    }
 
-    return { user: data.user, restaurant: data.restaurant };
-  } catch {
+    return { user: data.user, restaurant: data.restaurant, device: data.device ?? null };
+  } catch (err) {
+    if (err instanceof DeviceLockedError) throw err;
     // Network error — use cached data
     return getStoredSession();
   }
@@ -96,16 +165,19 @@ export async function validateSession(): Promise<{
 export async function getStoredSession(): Promise<{
   user: User;
   restaurant: Restaurant;
+  device: Device | null;
 } | null> {
   const userJson = await SecureStore.getItemAsync(USER_KEY);
   const token = await SecureStore.getItemAsync(SESSION_TOKEN_KEY);
   const restaurantJson = await SecureStore.getItemAsync(RESTAURANT_KEY);
+  const deviceJson = await SecureStore.getItemAsync(DEVICE_INFO_KEY);
 
   if (!userJson || !token) return null;
 
   return {
     user: JSON.parse(userJson),
     restaurant: restaurantJson ? JSON.parse(restaurantJson) : { id: '', name: '' },
+    device: deviceJson ? JSON.parse(deviceJson) : null,
   };
 }
 
@@ -117,10 +189,12 @@ export async function getSessionToken(): Promise<string | null> {
 }
 
 /**
- * Clear the session (logout).
+ * Clear the session (logout). The device fingerprint is preserved so that the
+ * next login re-uses the same device record.
  */
 export async function clearSession(): Promise<void> {
   await SecureStore.deleteItemAsync(SESSION_TOKEN_KEY);
   await SecureStore.deleteItemAsync(USER_KEY);
   await SecureStore.deleteItemAsync(RESTAURANT_KEY);
+  await SecureStore.deleteItemAsync(DEVICE_INFO_KEY);
 }

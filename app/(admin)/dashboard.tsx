@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   RefreshControl,
   ScrollView,
@@ -6,6 +6,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { router } from 'expo-router';
 import { useAuth } from '../../lib/auth-context';
 import { api, DashboardSummary, UpcomingReservation } from '../../lib/api';
 import { colors, fonts, fontSize, spacing } from '../../lib/theme';
@@ -14,6 +15,11 @@ import { StatusRibbon } from '../../components/dashboard/status-ribbon';
 import { QuickActions } from '../../components/dashboard/quick-actions';
 import { StatsGrid } from '../../components/dashboard/stats-grid';
 import { UpcomingList } from '../../components/dashboard/upcoming-list';
+import { ReservationDetailSheet } from '../../components/reservations/reservation-detail-sheet';
+import { WalkinModal } from '../../components/reservations/walkin-modal';
+import { NewReservationModal } from '../../components/reservations/new-reservation-modal';
+
+const REFRESH_MS = 45_000;
 
 function parseTimeToMinutes(time?: string) {
   if (!time) return 0;
@@ -38,6 +44,10 @@ function todayString() {
   });
 }
 
+function todayISO() {
+  return new Date().toISOString().split('T')[0];
+}
+
 export default function DashboardScreen() {
   const { user, restaurant } = useAuth();
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
@@ -46,16 +56,27 @@ export default function DashboardScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [walkinOpen, setWalkinOpen] = useState(false);
+  const [newResOpen, setNewResOpen] = useState(false);
+
+  const loadRef = useRef<() => void>(() => {});
+
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [s, u] = await Promise.all([api.dashboard(), api.upcoming(6)]);
+      const [s, u] = await Promise.all([
+        api.dashboard(),
+        api.upcoming(10, true),
+      ]);
       setSummary(s);
       setUpcoming(u);
     } catch (e: any) {
       setError(e.message || 'Konnte Daten nicht laden.');
     }
   }, []);
+
+  loadRef.current = load;
 
   useEffect(() => {
     (async () => {
@@ -65,35 +86,42 @@ export default function DashboardScreen() {
     })();
   }, [load]);
 
+  useEffect(() => {
+    const id = setInterval(() => {
+      loadRef.current();
+    }, REFRESH_MS);
+    return () => clearInterval(id);
+  }, []);
+
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await load();
     setRefreshing(false);
   }, [load]);
 
-  const seated = summary?.tables
-    ? summary.tables.occupied
-    : 0;
+  const seated = summary?.tables ? summary.tables.occupied : 0;
   const capacity = summary?.tables?.total ?? 0;
 
-  // Find next upcoming reservation today (naive — would need server filter by date)
-  const todayUpcoming = upcoming.filter((r) => {
-    const today = new Date().toISOString().split('T')[0];
-    return r.date === today;
-  });
+  const today = todayISO();
+  const todayUpcoming = upcoming.filter((r) => r.date === today);
 
-  const next = todayUpcoming[0];
+  const next = todayUpcoming.find((r) => {
+    const m = minutesUntilNext(r.time);
+    return m !== null && m >= 0;
+  });
   const nextInMin = next ? minutesUntilNext(next.time) : null;
-  const nextReservation = next && nextInMin !== null && nextInMin >= 0
-    ? {
-        inMinutes: nextInMin,
-        name: next.guest
-          ? `${next.guest.firstName ?? ''} ${next.guest.lastName ?? ''}`.trim() || 'Gast'
-          : 'Gast',
-        partySize: next.partySize,
-        tableName: next.table?.name ?? null,
-      }
-    : null;
+  const nextReservation =
+    next && nextInMin !== null && nextInMin >= 0
+      ? {
+          inMinutes: nextInMin,
+          name: next.guest
+            ? `${next.guest.firstName ?? ''} ${next.guest.lastName ?? ''}`.trim() ||
+              'Gast'
+            : 'Gast',
+          partySize: next.partySize,
+          tableName: next.table?.name ?? null,
+        }
+      : null;
 
   return (
     <View style={styles.root}>
@@ -104,23 +132,30 @@ export default function DashboardScreen() {
 
       <ScrollView
         contentContainerStyle={styles.content}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={colors.primary}
+          />
+        }
         showsVerticalScrollIndicator={false}
       >
-        {/* Hero status ribbon */}
         <StatusRibbon
           seated={seated}
           capacity={capacity}
           nextReservation={nextReservation}
         />
 
-        {/* Quick actions */}
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>SCHNELLZUGRIFF</Text>
-          <QuickActions />
+          <QuickActions
+            onWalkin={() => setWalkinOpen(true)}
+            onNewReservation={() => setNewResOpen(true)}
+            onScanQr={() => router.push('/guest-checkin')}
+          />
         </View>
 
-        {/* Today's stats */}
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>HEUTE</Text>
           <StatsGrid
@@ -132,10 +167,13 @@ export default function DashboardScreen() {
           />
         </View>
 
-        {/* Upcoming */}
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>NÄCHSTE RESERVIERUNGEN</Text>
-          <UpcomingList items={upcoming} loading={loading && !upcoming.length} />
+          <UpcomingList
+            items={upcoming}
+            loading={loading && !upcoming.length}
+            onPressItem={(id) => setDetailId(id)}
+          />
         </View>
 
         {error ? (
@@ -144,6 +182,25 @@ export default function DashboardScreen() {
           </View>
         ) : null}
       </ScrollView>
+
+      <ReservationDetailSheet
+        visible={!!detailId}
+        reservationId={detailId}
+        onClose={() => setDetailId(null)}
+        onChanged={() => {
+          load();
+        }}
+      />
+      <WalkinModal
+        visible={walkinOpen}
+        onClose={() => setWalkinOpen(false)}
+        onCreated={() => load()}
+      />
+      <NewReservationModal
+        visible={newResOpen}
+        onClose={() => setNewResOpen(false)}
+        onCreated={() => load()}
+      />
     </View>
   );
 }

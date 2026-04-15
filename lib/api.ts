@@ -21,8 +21,19 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const body = await res.json().catch(() => ({}));
     throw new ApiError(res.status, body.error || `HTTP ${res.status}`);
   }
+  if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
+
+export type ReservationStatus =
+  | 'pending'
+  | 'confirmed'
+  | 'seated'
+  | 'completed'
+  | 'cancelled'
+  | 'no_show';
+
+export type TableStatus = 'free' | 'reserved' | 'occupied' | 'maintenance';
 
 export interface DashboardSummary {
   date: string;
@@ -50,21 +61,190 @@ export interface UpcomingReservation {
   date: string;
   time: string;
   partySize: number;
-  status: string;
+  status: ReservationStatus;
   notes?: string | null;
+  occasion?: string | null;
+  source?: string | null;
   guest: {
     id: string;
     firstName: string | null;
     lastName: string | null;
+    email?: string | null;
+    phone?: string | null;
   } | null;
   table: {
     id: string;
     name: string;
+    area?: string | null;
   } | null;
+}
+
+export interface Reservation extends UpcomingReservation {
+  guestId?: string | null;
+  tableId?: string | null;
+  combinedTableIds?: string[] | null;
+  durationMinutes?: number | null;
+  bufferMinutes?: number | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface Table {
+  id: string;
+  name: string;
+  area: string | null;
+  minCapacity: number;
+  maxCapacity: number;
+  status: TableStatus;
+  isCombinable?: boolean;
+  positionX?: number | null;
+  positionY?: number | null;
+}
+
+export interface AvailabilityTable extends Table {
+  isBooked: boolean;
+  bookedTime?: string | null;
+  bookedPartySize?: number | null;
+  hasWarning: boolean;
+  warningTime?: string | null;
+  warningPartySize?: number | null;
+  fitsPartySize: boolean;
+}
+
+export interface AvailabilityCombination {
+  tableIds: string[];
+  names: string[];
+  areas: (string | null)[];
+  combinedMinCapacity: number;
+  combinedMaxCapacity: number;
+  fitsPartySize: boolean;
+  isBooked: boolean;
+  hasWarning: boolean;
+  warningTime?: string | null;
+}
+
+export interface AvailabilityResponse {
+  tables: AvailabilityTable[];
+  combinations: AvailabilityCombination[];
+  warningMinutes: number;
+  durationMinutes: number;
+  bufferMinutes: number;
+  nextAvailableTime: string | null;
+}
+
+export interface Guest {
+  id: string;
+  restaurantId: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string | null;
+  notes: string | null;
+  noShowCount: number;
+  reservationCount: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CreateReservationInput {
+  date: string;
+  time: string;
+  partySize: number;
+  guestEmail: string;
+  guestFirstName: string;
+  guestLastName: string;
+  guestPhone?: string;
+  tableId?: string | null;
+  combinedTableIds?: string[];
+  durationMinutes?: number;
+  bufferMinutes?: number;
+  status?: ReservationStatus;
+  occasion?: string;
+  notes?: string;
+  source?: 'online' | 'phone' | 'walkin' | 'google' | 'api';
+}
+
+export interface UpdateReservationInput {
+  status?: ReservationStatus;
+  tableId?: string | null;
+  notes?: string;
+  time?: string;
+  date?: string;
+  partySize?: number;
+  durationMinutes?: number;
+  occasion?: string;
 }
 
 export const api = {
   dashboard: () => request<DashboardSummary>('/api/admin/dashboard'),
-  upcoming: (limit = 10) =>
-    request<UpcomingReservation[]>(`/api/admin/reservations/upcoming?limit=${limit}`),
+  upcoming: (limit = 10, includeToday = false) =>
+    request<UpcomingReservation[]>(
+      `/api/admin/reservations/upcoming?limit=${limit}${includeToday ? '&includeToday=true' : ''}`,
+    ),
+  reservationsByDate: (date: string) =>
+    request<UpcomingReservation[]>(`/api/admin/reservations?date=${date}`),
+  reservation: (id: string) =>
+    request<Reservation>(`/api/admin/reservations/${id}`),
+  createReservation: (input: CreateReservationInput) =>
+    request<Reservation>('/api/admin/reservations', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  updateReservation: (id: string, input: UpdateReservationInput) =>
+    request<Reservation>(`/api/admin/reservations/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    }),
+  deleteReservation: (id: string) =>
+    request<void>(`/api/admin/reservations/${id}`, { method: 'DELETE' }),
+  reservationSummary: (year: number, month: number) =>
+    request<Record<string, number>>(
+      `/api/admin/reservations/summary?year=${year}&month=${month}`,
+    ),
+  tables: () => request<Table[]>('/api/admin/tables'),
+  tableAvailability: (date: string, time: string, partySize: number) =>
+    request<AvailabilityResponse>(
+      `/api/admin/tables/availability?date=${date}&time=${time}&partySize=${partySize}`,
+    ),
+  updateTable: (id: string, input: { status?: TableStatus; name?: string }) =>
+    request<Table>(`/api/admin/tables/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    }),
+  guests: () => request<Guest[]>('/api/admin/guests'),
+  guest: (id: string) => request<Guest>(`/api/admin/guests/${id}`),
 };
+
+export function statusLabel(s: ReservationStatus | string) {
+  switch (s) {
+    case 'confirmed':
+      return 'Bestätigt';
+    case 'pending':
+      return 'Offen';
+    case 'seated':
+      return 'Sitzt';
+    case 'cancelled':
+      return 'Abgesagt';
+    case 'no_show':
+      return 'No-Show';
+    case 'completed':
+      return 'Fertig';
+    default:
+      return String(s);
+  }
+}
+
+export function tableStatusLabel(s: TableStatus | string) {
+  switch (s) {
+    case 'free':
+      return 'Frei';
+    case 'reserved':
+      return 'Reserviert';
+    case 'occupied':
+      return 'Besetzt';
+    case 'maintenance':
+      return 'Wartung';
+    default:
+      return String(s);
+  }
+}

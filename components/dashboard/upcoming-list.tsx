@@ -6,6 +6,7 @@ import type { UpcomingReservation } from '../../lib/api';
 interface UpcomingListProps {
   items: UpcomingReservation[];
   loading?: boolean;
+  onPressItem?: (id: string) => void;
 }
 
 const statusColor: Record<string, string> = {
@@ -21,7 +22,7 @@ function fmtTime(time: string) {
   return time?.substring(0, 5) ?? '';
 }
 
-export function UpcomingList({ items, loading }: UpcomingListProps) {
+export function UpcomingList({ items, loading, onPressItem }: UpcomingListProps) {
   if (loading) {
     return (
       <View style={styles.empty}>
@@ -49,6 +50,7 @@ export function UpcomingList({ items, loading }: UpcomingListProps) {
         return (
           <Pressable
             key={r.id}
+            onPress={onPressItem ? () => onPressItem(r.id) : undefined}
             style={({ pressed }) => [styles.item, pressed && { backgroundColor: colors.surfaceContainerLow }]}
           >
             <View style={[styles.accent, { backgroundColor: accent }]} />

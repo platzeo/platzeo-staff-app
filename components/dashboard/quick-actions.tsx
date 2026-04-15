@@ -12,20 +12,30 @@ interface Action {
   tone?: 'primary' | 'neutral';
 }
 
-export function QuickActions() {
+interface QuickActionsProps {
+  onWalkin?: () => void;
+  onNewReservation?: () => void;
+  onScanQr?: () => void;
+}
+
+export function QuickActions({
+  onWalkin,
+  onNewReservation,
+  onScanQr,
+}: QuickActionsProps) {
   const actions: Action[] = [
     {
       key: 'walkin',
       label: 'Walk-in',
       icon: UserPlus,
-      onPress: () => {/* TODO: open walk-in modal */},
+      onPress: () => onWalkin?.(),
       tone: 'primary',
     },
     {
       key: 'reservation',
       label: 'Reservierung',
       icon: CalendarPlus,
-      onPress: () => {/* TODO: new reservation */},
+      onPress: () => onNewReservation?.(),
     },
     {
       key: 'search',
@@ -37,7 +47,7 @@ export function QuickActions() {
       key: 'qr',
       label: 'QR scannen',
       icon: QrCode,
-      onPress: () => {/* TODO: guest check-in scan */},
+      onPress: () => onScanQr?.(),
     },
   ];
 
