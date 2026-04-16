@@ -1,15 +1,28 @@
-import { ReactNode } from 'react';
+import { ReactNode, useEffect } from 'react';
 import {
+  Dimensions,
   Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  runOnJS,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { X } from 'lucide-react-native';
 import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
+
+const { height: SCREEN_H } = Dimensions.get('window');
+const DISMISS_DISTANCE = 120;
+const DISMISS_VELOCITY = 800;
 
 interface SheetProps {
   visible: boolean;
@@ -31,14 +44,79 @@ export function Sheet({
   scrollable = true,
 }: SheetProps) {
   const insets = useSafeAreaInsets();
+  const translateY = useSharedValue(0);
+  const scrollOffset = useSharedValue(0);
 
-  const Body = scrollable ? ScrollView : View;
-  const bodyProps = scrollable
-    ? {
-        contentContainerStyle: { padding: spacing.lg, gap: spacing.md },
-        showsVerticalScrollIndicator: false as const,
+  useEffect(() => {
+    if (visible) translateY.value = 0;
+  }, [visible, translateY]);
+
+  const scrollHandler = useAnimatedScrollHandler({
+    onScroll: (e) => {
+      scrollOffset.value = e.contentOffset.y;
+    },
+  });
+
+  const panGesture = Gesture.Pan()
+    .activeOffsetY([-1000, 10])
+    .failOffsetY(-10)
+    .onBegin(() => {
+      'worklet';
+    })
+    .onUpdate((e) => {
+      'worklet';
+      // Only drag the sheet if the inner scroll is already at the top,
+      // OR if we've already started translating (lock-in).
+      if (translateY.value > 0 || scrollOffset.value <= 0) {
+        translateY.value = Math.max(0, e.translationY);
       }
-    : { style: { padding: spacing.lg, gap: spacing.md } };
+    })
+    .onEnd((e) => {
+      'worklet';
+      const shouldDismiss =
+        translateY.value > DISMISS_DISTANCE ||
+        (e.velocityY > DISMISS_VELOCITY && translateY.value > 20);
+      if (shouldDismiss) {
+        translateY.value = withTiming(
+          SCREEN_H,
+          { duration: 200 },
+          (finished) => {
+            if (finished) runOnJS(onClose)();
+          },
+        );
+      } else {
+        translateY.value = withSpring(0, { damping: 20, stiffness: 220 });
+      }
+    });
+
+  const sheetStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: translateY.value }],
+  }));
+
+  const backdropStyle = useAnimatedStyle(() => {
+    const progress = Math.min(1, translateY.value / (SCREEN_H * 0.6));
+    return { opacity: 1 - progress };
+  });
+
+  const headerBlock =
+    title || subtitle ? (
+      <View style={styles.header}>
+        <View style={{ flex: 1 }}>
+          {title ? <Text style={styles.title}>{title}</Text> : null}
+          {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+        </View>
+        <Pressable
+          onPress={onClose}
+          style={({ pressed }) => [
+            styles.closeBtn,
+            pressed && { opacity: 0.7 },
+          ]}
+          hitSlop={10}
+        >
+          <X size={20} color={colors.onSurfaceVariant} />
+        </Pressable>
+      </View>
+    ) : null;
 
   return (
     <Modal
@@ -49,37 +127,36 @@ export function Sheet({
       statusBarTranslucent
     >
       <View style={styles.root}>
-        <Pressable style={styles.backdrop} onPress={onClose} />
-        <View
-          style={[
-            styles.sheet,
-            { paddingBottom: Math.max(insets.bottom, spacing.md) },
-          ]}
-        >
-          <View style={styles.grabber} />
-          {(title || subtitle) && (
-            <View style={styles.header}>
-              <View style={{ flex: 1 }}>
-                {title ? <Text style={styles.title}>{title}</Text> : null}
-                {subtitle ? (
-                  <Text style={styles.subtitle}>{subtitle}</Text>
-                ) : null}
-              </View>
-              <Pressable
-                onPress={onClose}
-                style={({ pressed }) => [
-                  styles.closeBtn,
-                  pressed && { opacity: 0.7 },
-                ]}
-                hitSlop={10}
-              >
-                <X size={20} color={colors.onSurfaceVariant} />
-              </Pressable>
+        <Animated.View style={[styles.backdrop, backdropStyle]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        </Animated.View>
+        <GestureDetector gesture={panGesture}>
+          <Animated.View
+            style={[
+              styles.sheet,
+              { paddingBottom: Math.max(insets.bottom, spacing.md) },
+              sheetStyle,
+            ]}
+          >
+            <View style={styles.handleArea}>
+              <View style={styles.grabber} />
             </View>
-          )}
-          <Body {...(bodyProps as any)}>{children}</Body>
-          {footer ? <View style={styles.footer}>{footer}</View> : null}
-        </View>
+            {headerBlock}
+            {scrollable ? (
+              <Animated.ScrollView
+                onScroll={scrollHandler}
+                scrollEventThrottle={16}
+                contentContainerStyle={styles.bodyPadding}
+                showsVerticalScrollIndicator={false}
+              >
+                {children}
+              </Animated.ScrollView>
+            ) : (
+              <View style={styles.bodyPadding}>{children}</View>
+            )}
+            {footer ? <View style={styles.footer}>{footer}</View> : null}
+          </Animated.View>
+        </GestureDetector>
       </View>
     </Modal>
   );
@@ -101,14 +178,16 @@ const styles = StyleSheet.create({
     maxHeight: '92%',
     minHeight: '35%',
   },
+  handleArea: {
+    alignItems: 'center',
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.sm,
+  },
   grabber: {
-    alignSelf: 'center',
     width: 36,
     height: 4,
     borderRadius: 2,
     backgroundColor: colors.outlineVariant,
-    marginTop: spacing.sm,
-    marginBottom: spacing.sm,
   },
   header: {
     flexDirection: 'row',
@@ -136,6 +215,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceContainerLow,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  bodyPadding: {
+    padding: spacing.lg,
+    gap: spacing.md,
   },
   footer: {
     paddingHorizontal: spacing.lg,

@@ -1,3 +1,4 @@
+import { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -8,9 +9,10 @@ interface ScreenHeaderProps {
   title: string;
   subtitle?: string;
   showAvatar?: boolean;
+  action?: ReactNode;
 }
 
-export function ScreenHeader({ title, subtitle, showAvatar = true }: ScreenHeaderProps) {
+export function ScreenHeader({ title, subtitle, showAvatar = true, action }: ScreenHeaderProps) {
   const { user } = useAuth();
   const initial = user?.firstName?.[0] ?? '?';
 
@@ -21,6 +23,7 @@ export function ScreenHeader({ title, subtitle, showAvatar = true }: ScreenHeade
           <Text style={styles.title}>{title}</Text>
           {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
         </View>
+        {action}
         {showAvatar && (
           <Pressable
             onPress={() => router.push('/(admin)/more')}

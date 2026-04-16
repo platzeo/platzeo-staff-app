@@ -89,6 +89,16 @@ export interface Reservation extends UpcomingReservation {
   updatedAt?: string;
 }
 
+export type TableShape = 'rect' | 'round';
+export type TableSize = 'sm' | 'md' | 'lg';
+
+export interface SeatLayout {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
 export interface Table {
   id: string;
   name: string;
@@ -97,8 +107,36 @@ export interface Table {
   maxCapacity: number;
   status: TableStatus;
   isCombinable?: boolean;
+  isOnlineBookable?: boolean;
+  tags?: string[];
+  posX?: number | null;
+  posY?: number | null;
+  rotation?: number | null;
+  shape?: TableShape;
+  size?: TableSize;
+  floorWidth?: number | null;
+  floorHeight?: number | null;
+  seatLayout?: SeatLayout | null;
+  combinableWith?: string[];
+  // Legacy aliases kept for backwards-compat with call sites that predate posX/posY
   positionX?: number | null;
   positionY?: number | null;
+}
+
+export interface FloorPlanElement {
+  id: string;
+  type: 'wall' | 'divider' | 'label';
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  label?: string;
+}
+
+export interface Restaurant {
+  id: string;
+  name: string;
+  floorPlanElements: FloorPlanElement[] | null;
 }
 
 export interface AvailabilityTable extends Table {
@@ -175,6 +213,17 @@ export interface UpdateReservationInput {
   occasion?: string;
 }
 
+function normalizeTable(raw: any): Table {
+  const area = raw?.area;
+  const areaName =
+    typeof area === 'string'
+      ? area
+      : area && typeof area === 'object' && typeof area.name === 'string'
+        ? area.name
+        : null;
+  return { ...raw, area: areaName };
+}
+
 export const api = {
   dashboard: () => request<DashboardSummary>('/api/admin/dashboard'),
   upcoming: (limit = 10, includeToday = false) =>
@@ -182,7 +231,7 @@ export const api = {
       `/api/admin/reservations/upcoming?limit=${limit}${includeToday ? '&includeToday=true' : ''}`,
     ),
   reservationsByDate: (date: string) =>
-    request<UpcomingReservation[]>(`/api/admin/reservations?date=${date}`),
+    request<Reservation[]>(`/api/admin/reservations?date=${date}`),
   reservation: (id: string) =>
     request<Reservation>(`/api/admin/reservations/${id}`),
   createReservation: (input: CreateReservationInput) =>
@@ -201,16 +250,25 @@ export const api = {
     request<Record<string, number>>(
       `/api/admin/reservations/summary?year=${year}&month=${month}`,
     ),
-  tables: () => request<Table[]>('/api/admin/tables'),
+  tables: async () => {
+    const raw = await request<any[]>('/api/admin/tables');
+    return raw.map(normalizeTable);
+  },
+  restaurant: () => request<Restaurant>('/api/admin/restaurant'),
   tableAvailability: (date: string, time: string, partySize: number) =>
     request<AvailabilityResponse>(
       `/api/admin/tables/availability?date=${date}&time=${time}&partySize=${partySize}`,
     ),
-  updateTable: (id: string, input: { status?: TableStatus; name?: string }) =>
-    request<Table>(`/api/admin/tables/${id}`, {
+  updateTable: async (
+    id: string,
+    input: { status?: TableStatus; name?: string },
+  ) => {
+    const raw = await request<any>(`/api/admin/tables/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(input),
-    }),
+    });
+    return normalizeTable(raw);
+  },
   guests: () => request<Guest[]>('/api/admin/guests'),
   guest: (id: string) => request<Guest>(`/api/admin/guests/${id}`),
   loyaltyScan: (qrToken: string) =>

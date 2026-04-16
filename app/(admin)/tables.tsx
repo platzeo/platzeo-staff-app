@@ -8,17 +8,25 @@ import {
   Text,
   View,
 } from 'react-native';
+import { router } from 'expo-router';
+import { LayoutGrid } from 'lucide-react-native';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
-import { Sheet } from '../../components/ui/sheet';
-import { Button } from '../../components/ui/button';
+import { TableInfoSheet } from '../../components/floor-plan/table-info-sheet';
 import {
   api,
+  Reservation,
   Table,
   TableStatus,
-  tableLabel,
   tableStatusLabel,
 } from '../../lib/api';
 import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
+
+function todayISO() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+    d.getDate(),
+  ).padStart(2, '0')}`;
+}
 
 const STATUS_COLOR: Record<TableStatus, string> = {
   free: colors.statusConfirmed,
@@ -31,18 +39,28 @@ type Filter = 'all' | TableStatus;
 
 export default function TablesScreen() {
   const [tables, setTables] = useState<Table[]>([]);
+  const [reservations, setReservations] = useState<Reservation[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
-  const [selected, setSelected] = useState<Table | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const selected = useMemo(
+    () => tables.find((t) => t.id === selectedId) ?? null,
+    [selectedId, tables],
+  );
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      const t = await api.tables();
+      const [t, r] = await Promise.all([
+        api.tables(),
+        api.reservationsByDate(todayISO()),
+      ]);
       setTables(t);
+      setReservations(r);
     } catch (e: any) {
       setError(e.message || 'Fehler beim Laden');
     }
@@ -59,14 +77,13 @@ export default function TablesScreen() {
   const grouped = useMemo(() => {
     const filtered =
       filter === 'all' ? tables : tables.filter((t) => t.status === filter);
-    const map = new Map<string, Table[]>();
+    const byArea: Record<string, Table[]> = {};
     for (const t of filtered) {
       const key = t.area ?? 'Allgemein';
-      const arr = map.get(key) ?? [];
-      arr.push(t);
-      map.set(key, arr);
+      if (!byArea[key]) byArea[key] = [];
+      byArea[key].push(t);
     }
-    return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b));
+    return Object.entries(byArea).sort(([a], [b]) => a.localeCompare(b));
   }, [tables, filter]);
 
   const counts = useMemo(() => {
@@ -85,7 +102,6 @@ export default function TablesScreen() {
     try {
       const updated = await api.updateTable(id, { status });
       setTables((prev) => prev.map((t) => (t.id === id ? updated : t)));
-      setSelected(updated);
     } catch (e: any) {
       Alert.alert('Fehler', e.message || 'Aktion fehlgeschlagen');
     } finally {
@@ -104,6 +120,18 @@ export default function TablesScreen() {
       <ScreenHeader
         title="Tische"
         subtitle={`${counts.free} frei · ${counts.occupied} besetzt · ${counts.reserved} reserviert`}
+        action={
+          <Pressable
+            onPress={() => router.push('/(admin)/tables-plan')}
+            style={({ pressed }) => [
+              styles.planBtn,
+              pressed && { opacity: 0.75 },
+            ]}
+            hitSlop={8}
+          >
+            <LayoutGrid size={18} color={colors.onSurface} />
+          </Pressable>
+        }
       />
 
       <ScrollView
@@ -161,7 +189,7 @@ export default function TablesScreen() {
                 return (
                   <Pressable
                     key={t.id}
-                    onPress={() => setSelected(t)}
+                    onPress={() => setSelectedId(t.id)}
                     style={({ pressed }) => [
                       styles.card,
                       pressed && { opacity: 0.85 },
@@ -192,86 +220,14 @@ export default function TablesScreen() {
         ))}
       </ScrollView>
 
-      <Sheet
-        visible={!!selected}
-        onClose={() => setSelected(null)}
-        title={selected ? tableLabel(selected.name) : ''}
-        subtitle={selected?.area ?? undefined}
-        footer={
-          selected ? (
-            <View style={{ gap: spacing.sm }}>
-              <View style={styles.actionRow}>
-                <Button
-                  onPress={() => changeStatus(selected.id, 'free')}
-                  variant={selected.status === 'free' ? 'primary' : 'secondary'}
-                  disabled={working}
-                  style={{ flex: 1 }}
-                >
-                  Frei
-                </Button>
-                <Button
-                  onPress={() => changeStatus(selected.id, 'occupied')}
-                  variant={
-                    selected.status === 'occupied' ? 'primary' : 'secondary'
-                  }
-                  disabled={working}
-                  style={{ flex: 1 }}
-                >
-                  Besetzt
-                </Button>
-              </View>
-              <View style={styles.actionRow}>
-                <Button
-                  onPress={() => changeStatus(selected.id, 'reserved')}
-                  variant={
-                    selected.status === 'reserved' ? 'primary' : 'secondary'
-                  }
-                  disabled={working}
-                  style={{ flex: 1 }}
-                >
-                  Reserviert
-                </Button>
-                <Button
-                  onPress={() => changeStatus(selected.id, 'maintenance')}
-                  variant={
-                    selected.status === 'maintenance' ? 'primary' : 'secondary'
-                  }
-                  disabled={working}
-                  style={{ flex: 1 }}
-                >
-                  Wartung
-                </Button>
-              </View>
-            </View>
-          ) : undefined
-        }
-      >
-        {selected ? (
-          <View style={{ gap: spacing.md }}>
-            <View
-              style={[
-                styles.statusPill,
-                {
-                  backgroundColor: STATUS_COLOR[selected.status] + '18',
-                  alignSelf: 'flex-start',
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.statusText,
-                  { color: STATUS_COLOR[selected.status] },
-                ]}
-              >
-                {tableStatusLabel(selected.status)}
-              </Text>
-            </View>
-            <Text style={styles.muted}>
-              Kapazität: {selected.minCapacity}–{selected.maxCapacity} Personen
-            </Text>
-          </View>
-        ) : null}
-      </Sheet>
+      <TableInfoSheet
+        table={selected}
+        tables={tables}
+        reservations={reservations}
+        onClose={() => setSelectedId(null)}
+        onChangeStatus={changeStatus}
+        working={working}
+      />
     </View>
   );
 }
@@ -381,8 +337,12 @@ const styles = StyleSheet.create({
     fontSize: fontSize.xs,
     color: colors.onErrorContainer,
   },
-  actionRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
+  planBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: borderRadius.full,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surfaceContainerLow,
   },
 });
