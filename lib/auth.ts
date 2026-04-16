@@ -1,4 +1,5 @@
 import * as SecureStore from 'expo-secure-store';
+import * as Crypto from 'expo-crypto';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import { API_BASE } from './config';
@@ -11,10 +12,17 @@ function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 50
 
 const SESSION_TOKEN_KEY = 'staff_session_token';
 const SESSION_EXPIRES_KEY = 'staff_session_expires';
+const SESSION_LAST_VALIDATED_KEY = 'staff_session_last_validated';
 const USER_KEY = 'staff_user';
 const RESTAURANT_KEY = 'staff_restaurant';
 const DEVICE_FINGERPRINT_KEY = 'staff_device_fingerprint';
 const DEVICE_INFO_KEY = 'staff_device_info';
+
+// Max time we will trust a cached session without successfully reaching
+// the server. After this window, the cached session is treated as null
+// (forcing the user to re-login). This bounds the value of a stolen
+// device that has been taken offline before the lock can propagate.
+const MAX_OFFLINE_MS = 24 * 60 * 60 * 1000;
 
 export type UserRole =
   | 'platform_admin'
@@ -49,10 +57,11 @@ export class DeviceLockedError extends Error {
   }
 }
 
-function randomHex(bytes: number): string {
+async function randomHex(bytes: number): Promise<string> {
+  const buf = await Crypto.getRandomBytesAsync(bytes);
   let out = '';
-  for (let i = 0; i < bytes; i++) {
-    out += Math.floor(Math.random() * 256).toString(16).padStart(2, '0');
+  for (let i = 0; i < buf.length; i++) {
+    out += buf[i].toString(16).padStart(2, '0');
   }
   return out;
 }
@@ -60,7 +69,7 @@ function randomHex(bytes: number): string {
 async function getOrCreateFingerprint(): Promise<string> {
   const existing = await SecureStore.getItemAsync(DEVICE_FINGERPRINT_KEY);
   if (existing) return existing;
-  const fp = `${Date.now().toString(16)}-${randomHex(16)}`;
+  const fp = `${Date.now().toString(16)}-${await randomHex(16)}`;
   await SecureStore.setItemAsync(DEVICE_FINGERPRINT_KEY, fp);
   return fp;
 }
@@ -118,6 +127,7 @@ export async function exchangeQrToken(token: string): Promise<{
   if (data.expiresAt) {
     await SecureStore.setItemAsync(SESSION_EXPIRES_KEY, data.expiresAt);
   }
+  await SecureStore.setItemAsync(SESSION_LAST_VALIDATED_KEY, String(Date.now()));
 
   return {
     user: data.user,
@@ -164,6 +174,7 @@ export async function validateSession(): Promise<{
     if (data.expiresAt) {
       await SecureStore.setItemAsync(SESSION_EXPIRES_KEY, data.expiresAt);
     }
+    await SecureStore.setItemAsync(SESSION_LAST_VALIDATED_KEY, String(Date.now()));
 
     return {
       user: data.user,
@@ -192,8 +203,17 @@ export async function getStoredSession(): Promise<{
   const restaurantJson = await SecureStore.getItemAsync(RESTAURANT_KEY);
   const deviceJson = await SecureStore.getItemAsync(DEVICE_INFO_KEY);
   const expiresAtStr = await SecureStore.getItemAsync(SESSION_EXPIRES_KEY);
+  const lastValidatedStr = await SecureStore.getItemAsync(SESSION_LAST_VALIDATED_KEY);
 
   if (!userJson || !token) return null;
+
+  // Refuse cached session that hasn't been server-validated within the
+  // offline window. A device with no network for longer than this must
+  // re-login - bounds the impact of a stolen tablet taken offline.
+  const lastValidated = lastValidatedStr ? Number(lastValidatedStr) : NaN;
+  if (!Number.isFinite(lastValidated) || Date.now() - lastValidated > MAX_OFFLINE_MS) {
+    return null;
+  }
 
   return {
     user: JSON.parse(userJson),
@@ -217,6 +237,7 @@ export async function getSessionToken(): Promise<string | null> {
 export async function clearSession(): Promise<void> {
   await SecureStore.deleteItemAsync(SESSION_TOKEN_KEY);
   await SecureStore.deleteItemAsync(SESSION_EXPIRES_KEY);
+  await SecureStore.deleteItemAsync(SESSION_LAST_VALIDATED_KEY);
   await SecureStore.deleteItemAsync(USER_KEY);
   await SecureStore.deleteItemAsync(RESTAURANT_KEY);
   await SecureStore.deleteItemAsync(DEVICE_INFO_KEY);
