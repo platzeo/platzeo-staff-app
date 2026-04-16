@@ -8,7 +8,11 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import {
+  Gesture,
+  GestureDetector,
+  GestureHandlerRootView,
+} from 'react-native-gesture-handler';
 import Animated, {
   runOnJS,
   useAnimatedScrollHandler,
@@ -57,6 +61,8 @@ export function Sheet({
     },
   });
 
+  const nativeScrollGesture = Gesture.Native();
+
   const panGesture = Gesture.Pan()
     .activeOffsetY([-1000, 10])
     .failOffsetY(-10)
@@ -87,7 +93,8 @@ export function Sheet({
       } else {
         translateY.value = withSpring(0, { damping: 20, stiffness: 220 });
       }
-    });
+    })
+    .simultaneousWithExternalGesture(nativeScrollGesture);
 
   const sheetStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: translateY.value }],
@@ -126,7 +133,7 @@ export function Sheet({
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <View style={styles.root}>
+      <GestureHandlerRootView style={styles.root}>
         <Animated.View style={[styles.backdrop, backdropStyle]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         </Animated.View>
@@ -143,21 +150,23 @@ export function Sheet({
             </View>
             {headerBlock}
             {scrollable ? (
-              <Animated.ScrollView
-                onScroll={scrollHandler}
-                scrollEventThrottle={16}
-                contentContainerStyle={styles.bodyPadding}
-                showsVerticalScrollIndicator={false}
-              >
-                {children}
-              </Animated.ScrollView>
+              <GestureDetector gesture={nativeScrollGesture}>
+                <Animated.ScrollView
+                  onScroll={scrollHandler}
+                  scrollEventThrottle={16}
+                  contentContainerStyle={styles.bodyPadding}
+                  showsVerticalScrollIndicator={false}
+                >
+                  {children}
+                </Animated.ScrollView>
+              </GestureDetector>
             ) : (
               <View style={styles.bodyPadding}>{children}</View>
             )}
             {footer ? <View style={styles.footer}>{footer}</View> : null}
           </Animated.View>
         </GestureDetector>
-      </View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }

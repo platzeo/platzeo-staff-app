@@ -12,6 +12,8 @@ import { ScreenHeader } from '../../components/dashboard/screen-header';
 import { UpcomingList } from '../../components/dashboard/upcoming-list';
 import { ReservationDetailSheet } from '../../components/reservations/reservation-detail-sheet';
 import { NewReservationModal } from '../../components/reservations/new-reservation-modal';
+import { Sheet } from '../../components/ui/sheet';
+import { Button } from '../../components/ui/button';
 import { api, UpcomingReservation } from '../../lib/api';
 import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
 
@@ -220,17 +222,15 @@ export default function CalendarScreen() {
         {loading ? <Text style={styles.muted}>Wird geladen…</Text> : null}
       </ScrollView>
 
-      {/* Day sheet: show day's reservations */}
-      {selectedDate ? (
-        <ReservationDayView
-          date={selectedDate}
-          onClose={() => setSelectedDate(null)}
-          list={dayList}
-          loading={dayLoading}
-          onOpen={(id) => setDetailId(id)}
-          onNew={() => setNewOpen(true)}
-        />
-      ) : null}
+      <ReservationDayView
+        date={selectedDate}
+        visible={!!selectedDate}
+        onClose={() => setSelectedDate(null)}
+        list={dayList}
+        loading={dayLoading}
+        onOpen={(id) => setDetailId(id)}
+        onNew={() => setNewOpen(true)}
+      />
 
       <ReservationDetailSheet
         visible={!!detailId}
@@ -266,49 +266,43 @@ export default function CalendarScreen() {
 
 function ReservationDayView({
   date,
+  visible,
   onClose,
   list,
   loading,
   onOpen,
   onNew,
 }: {
-  date: string;
+  date: string | null;
+  visible: boolean;
   onClose: () => void;
   list: UpcomingReservation[];
   loading: boolean;
   onOpen: (id: string) => void;
   onNew: () => void;
 }) {
-  const long = new Date(date + 'T12:00:00').toLocaleDateString('de-DE', {
-    weekday: 'long',
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric',
-  });
+  const long = date
+    ? new Date(date + 'T12:00:00').toLocaleDateString('de-DE', {
+        weekday: 'long',
+        day: '2-digit',
+        month: 'long',
+        year: 'numeric',
+      })
+    : '';
   return (
-    <View style={styles.daySheet}>
-      <View style={styles.dayBar}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.dayTitle}>{long}</Text>
-          <Text style={styles.muted}>{list.length} Reservierungen</Text>
-        </View>
-        <Pressable
-          onPress={onNew}
-          style={({ pressed }) => [styles.addBtn, pressed && { opacity: 0.85 }]}
-        >
-          <Text style={styles.addBtnText}>+ Neu</Text>
-        </Pressable>
-        <Pressable
-          onPress={onClose}
-          style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.85 }]}
-        >
-          <Text style={styles.muted}>Schließen</Text>
-        </Pressable>
-      </View>
-      <ScrollView contentContainerStyle={{ padding: spacing.md, gap: spacing.sm }}>
-        <UpcomingList items={list} loading={loading} onPressItem={onOpen} />
-      </ScrollView>
-    </View>
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      title={long}
+      subtitle={`${list.length} Reservierungen`}
+      footer={
+        <Button onPress={onNew} variant="primary" fullWidth>
+          + Neue Reservierung
+        </Button>
+      }
+    >
+      <UpcomingList items={list} loading={loading} onPressItem={onOpen} />
+    </Sheet>
   );
 }
 
@@ -399,47 +393,5 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sans,
     fontSize: fontSize.xs,
     color: colors.onErrorContainer,
-  },
-  daySheet: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    top: '40%',
-    backgroundColor: colors.surfaceBright,
-    borderTopLeftRadius: borderRadius.xl,
-    borderTopRightRadius: borderRadius.xl,
-    shadowColor: '#191c1e',
-    shadowOffset: { width: 0, height: -6 },
-    shadowOpacity: 0.12,
-    shadowRadius: 16,
-    elevation: 10,
-  },
-  dayBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    padding: spacing.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.outlineVariant,
-  },
-  dayTitle: {
-    fontFamily: fonts.displaySemibold,
-    fontSize: fontSize.md,
-    color: colors.onSurface,
-  },
-  addBtn: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.primary,
-  },
-  addBtnText: {
-    color: colors.onPrimary,
-    fontFamily: fonts.sansSemibold,
-    fontSize: fontSize.xs,
-  },
-  closeBtn: {
-    paddingHorizontal: spacing.sm,
   },
 });
