@@ -64,7 +64,7 @@ export default function Sidebar({ visible, onClose, activeRoute }: SidebarProps)
   const sidebar = (
     <View style={styles.sidebar}>
       <SafeAreaView edges={['top', 'bottom']} style={styles.sidebarInner}>
-        {/* Close button — mobile only */}
+        {/* Close button - mobile only */}
         {!isTablet && (
           <Pressable onPress={onClose} style={styles.closeBtn}>
             <X size={20} color={colors.inverseOnSurfaceMuted} />

@@ -10,6 +10,7 @@ function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 50
 }
 
 const SESSION_TOKEN_KEY = 'staff_session_token';
+const SESSION_EXPIRES_KEY = 'staff_session_expires';
 const USER_KEY = 'staff_user';
 const RESTAURANT_KEY = 'staff_restaurant';
 const DEVICE_FINGERPRINT_KEY = 'staff_device_fingerprint';
@@ -90,6 +91,7 @@ export async function exchangeQrToken(token: string): Promise<{
   user: User;
   restaurant: Restaurant;
   device: Device | null;
+  expiresAt: Date | null;
 }> {
   const device = await getDeviceMetadata();
 
@@ -113,8 +115,16 @@ export async function exchangeQrToken(token: string): Promise<{
   if (data.device) {
     await SecureStore.setItemAsync(DEVICE_INFO_KEY, JSON.stringify(data.device));
   }
+  if (data.expiresAt) {
+    await SecureStore.setItemAsync(SESSION_EXPIRES_KEY, data.expiresAt);
+  }
 
-  return { user: data.user, restaurant: data.restaurant, device: data.device ?? null };
+  return {
+    user: data.user,
+    restaurant: data.restaurant,
+    device: data.device ?? null,
+    expiresAt: data.expiresAt ? new Date(data.expiresAt) : null,
+  };
 }
 
 /**
@@ -125,6 +135,7 @@ export async function validateSession(): Promise<{
   user: User;
   restaurant: Restaurant;
   device: Device | null;
+  expiresAt: Date | null;
 } | null> {
   const sessionToken = await SecureStore.getItemAsync(SESSION_TOKEN_KEY);
   if (!sessionToken) return null;
@@ -150,11 +161,19 @@ export async function validateSession(): Promise<{
     if (data.device) {
       await SecureStore.setItemAsync(DEVICE_INFO_KEY, JSON.stringify(data.device));
     }
+    if (data.expiresAt) {
+      await SecureStore.setItemAsync(SESSION_EXPIRES_KEY, data.expiresAt);
+    }
 
-    return { user: data.user, restaurant: data.restaurant, device: data.device ?? null };
+    return {
+      user: data.user,
+      restaurant: data.restaurant,
+      device: data.device ?? null,
+      expiresAt: data.expiresAt ? new Date(data.expiresAt) : null,
+    };
   } catch (err) {
     if (err instanceof DeviceLockedError) throw err;
-    // Network error — use cached data
+    // Network error - use cached data
     return getStoredSession();
   }
 }
@@ -166,11 +185,13 @@ export async function getStoredSession(): Promise<{
   user: User;
   restaurant: Restaurant;
   device: Device | null;
+  expiresAt: Date | null;
 } | null> {
   const userJson = await SecureStore.getItemAsync(USER_KEY);
   const token = await SecureStore.getItemAsync(SESSION_TOKEN_KEY);
   const restaurantJson = await SecureStore.getItemAsync(RESTAURANT_KEY);
   const deviceJson = await SecureStore.getItemAsync(DEVICE_INFO_KEY);
+  const expiresAtStr = await SecureStore.getItemAsync(SESSION_EXPIRES_KEY);
 
   if (!userJson || !token) return null;
 
@@ -178,6 +199,7 @@ export async function getStoredSession(): Promise<{
     user: JSON.parse(userJson),
     restaurant: restaurantJson ? JSON.parse(restaurantJson) : { id: '', name: '' },
     device: deviceJson ? JSON.parse(deviceJson) : null,
+    expiresAt: expiresAtStr ? new Date(expiresAtStr) : null,
   };
 }
 
@@ -194,6 +216,7 @@ export async function getSessionToken(): Promise<string | null> {
  */
 export async function clearSession(): Promise<void> {
   await SecureStore.deleteItemAsync(SESSION_TOKEN_KEY);
+  await SecureStore.deleteItemAsync(SESSION_EXPIRES_KEY);
   await SecureStore.deleteItemAsync(USER_KEY);
   await SecureStore.deleteItemAsync(RESTAURANT_KEY);
   await SecureStore.deleteItemAsync(DEVICE_INFO_KEY);

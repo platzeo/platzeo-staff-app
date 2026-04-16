@@ -76,7 +76,7 @@ export default function MoreScreen() {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.profileName}>
-              {user ? `${user.firstName} ${user.lastName}` : '—'}
+              {user ? `${user.firstName} ${user.lastName}` : '-'}
             </Text>
             <Text style={styles.profileRole}>{roleName}</Text>
             {user?.email ? <Text style={styles.profileEmail}>{user.email}</Text> : null}

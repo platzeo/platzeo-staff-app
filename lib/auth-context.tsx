@@ -13,6 +13,7 @@ interface AuthContextType {
   user: User | null;
   restaurant: Restaurant | null;
   device: Device | null;
+  expiresAt: Date | null;
   loading: boolean;
   lockedMessage: string | null;
   loginWithQr: (token: string) => Promise<void>;
@@ -24,6 +25,7 @@ const AuthContext = createContext<AuthContextType>({
   user: null,
   restaurant: null,
   device: null,
+  expiresAt: null,
   loading: true,
   lockedMessage: null,
   loginWithQr: async () => {},
@@ -35,6 +37,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
   const [device, setDevice] = useState<Device | null>(null);
+  const [expiresAt, setExpiresAt] = useState<Date | null>(null);
   const [loading, setLoading] = useState(true);
   const [lockedMessage, setLockedMessage] = useState<string | null>(null);
 
@@ -45,6 +48,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setUser(session.user);
           setRestaurant(session.restaurant);
           setDevice(session.device);
+          setExpiresAt(session.expiresAt);
         }
       })
       .catch((err) => {
@@ -53,6 +57,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setUser(null);
           setRestaurant(null);
           setDevice(null);
+          setExpiresAt(null);
         }
       })
       .finally(() => setLoading(false));
@@ -64,6 +69,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(session.user);
       setRestaurant(session.restaurant);
       setDevice(session.device);
+      setExpiresAt(session.expiresAt);
       setLockedMessage(null);
     } catch (err) {
       if (err instanceof DeviceLockedError) {
@@ -78,13 +84,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     setRestaurant(null);
     setDevice(null);
+    setExpiresAt(null);
   };
 
   const dismissLocked = () => setLockedMessage(null);
 
   return (
     <AuthContext.Provider
-      value={{ user, restaurant, device, loading, lockedMessage, loginWithQr, logout, dismissLocked }}
+      value={{ user, restaurant, device, expiresAt, loading, lockedMessage, loginWithQr, logout, dismissLocked }}
     >
       {children}
     </AuthContext.Provider>

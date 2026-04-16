@@ -81,7 +81,7 @@ export default function TablesPlanScreen() {
     })();
   }, [load]);
 
-  // 10s polling — paused when app is backgrounded
+  // 10s polling - paused when app is backgrounded
   useEffect(() => {
     const start = () => {
       if (pollRef.current) return;

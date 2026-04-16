@@ -20,7 +20,7 @@ interface StatsGridProps {
 }
 
 export function StatsGrid({ total, pending, confirmed, totalCovers, loading }: StatsGridProps) {
-  const fmt = (v?: number) => (loading ? '—' : v?.toString() ?? '0');
+  const fmt = (v?: number) => (loading ? '-' : v?.toString() ?? '0');
   const stats: Stat[] = [
     { key: 'today', label: 'Heute', value: fmt(total), icon: Calendar, color: colors.primary },
     { key: 'pending', label: 'Ausstehend', value: fmt(pending), icon: Clock, color: colors.statusPending },

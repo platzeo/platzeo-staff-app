@@ -15,7 +15,7 @@ interface InputProps extends TextInputProps {
   containerStyle?: ViewStyle;
 }
 
-// Minimalist underline input — mirrors web .input-underline
+// Minimalist underline input - mirrors web .input-underline
 export const Input = forwardRef<TextInput, InputProps>(
   ({ label, error, containerStyle, style, onFocus, onBlur, ...props }, ref) => {
     return (

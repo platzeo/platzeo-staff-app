@@ -74,7 +74,7 @@ export function UpcomingList({ items, loading, onPressItem }: UpcomingListProps)
         const accent = statusColor[r.status] ?? colors.statusCompleted;
         const late = isLate(r.date, r.time, r.status);
         const name = r.guest
-          ? `${r.guest.firstName ?? ''} ${r.guest.lastName ?? ''}`.trim() || '—'
+          ? `${r.guest.firstName ?? ''} ${r.guest.lastName ?? ''}`.trim() || '-'
           : 'Gast unbekannt';
         return (
           <Pressable

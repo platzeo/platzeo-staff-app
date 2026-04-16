@@ -1,4 +1,4 @@
-// Design System: The Culinary Editorial — mirrors web/app/globals.css
+// Design System: The Culinary Editorial - mirrors web/app/globals.css
 export const colors = {
   primary: '#14422b',
   primaryContainer: '#2d5a41',
@@ -59,8 +59,8 @@ export const fontSize = {
   lg: 18,   // text-lg
   xl: 20,   // text-xl
   xxl: 24,  // text-2xl
-  display: 36, // text-4xl — empty / welcome states
-  tiny: 10,    // text-[10px] — metadata used in sidebar
+  display: 36, // text-4xl - empty / welcome states
+  tiny: 10,    // text-[10px] - metadata used in sidebar
 } as const;
 
 export const borderRadius = {

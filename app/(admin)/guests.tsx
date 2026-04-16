@@ -119,7 +119,7 @@ export default function GuestsScreen() {
                     {name}
                   </Text>
                   <Text style={styles.meta} numberOfLines={1}>
-                    {[g.email, g.phone].filter(Boolean).join('  ·  ') || '—'}
+                    {[g.email, g.phone].filter(Boolean).join('  ·  ') || '-'}
                   </Text>
                 </View>
                 {g.reservationCount ? (

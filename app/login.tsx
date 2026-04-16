@@ -67,7 +67,7 @@ export default function LoginScreen() {
               <Text style={styles.tagline}>Melden Sie sich an</Text>
             </View>
 
-            {/* Primary CTA — QR scan */}
+            {/* Primary CTA - QR scan */}
             <Pressable
               onPress={handleScanQr}
               style={({ pressed }) => [styles.qrCard, pressed && { opacity: 0.85 }]}
