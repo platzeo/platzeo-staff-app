@@ -7,6 +7,7 @@ import {
   Settings,
   LogOut,
   QrCode,
+  Shield,
 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { useAuth } from '../../lib/auth-context';
@@ -42,6 +43,12 @@ export default function MoreScreen() {
       label: 'Einstellungen',
       icon: Settings,
       onPress: () => router.push('/(admin)/settings'),
+    },
+    {
+      key: 'privacy',
+      label: 'Datenschutz',
+      icon: Shield,
+      onPress: () => router.push('/(admin)/privacy'),
     },
   ];
 

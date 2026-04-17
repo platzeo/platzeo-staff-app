@@ -6,18 +6,16 @@ import { useAuth } from '../lib/auth-context';
 import { colors, fonts, fontSize, spacing } from '../lib/theme';
 
 const WARN_DAYS = 30;
-// TEMP: force-show banner for testing - revert to `false` before release.
-const ALWAYS_SHOW_FOR_TESTING = true;
 
 export function SessionExpiryBanner() {
   const { expiresAt, logout } = useAuth();
   const insets = useSafeAreaInsets();
-  if (!expiresAt && !ALWAYS_SHOW_FOR_TESTING) return null;
+  if (!expiresAt) return null;
 
-  const msRemaining = expiresAt ? expiresAt.getTime() - Date.now() : 0;
+  const msRemaining = expiresAt.getTime() - Date.now();
   const daysRemaining = Math.ceil(msRemaining / (24 * 60 * 60 * 1000));
 
-  if (!ALWAYS_SHOW_FOR_TESTING && daysRemaining > WARN_DAYS) return null;
+  if (daysRemaining > WARN_DAYS) return null;
 
   const expired = msRemaining <= 0;
   const label = expired

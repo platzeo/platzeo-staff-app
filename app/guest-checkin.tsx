@@ -426,12 +426,14 @@ const styles = StyleSheet.create({
   },
   overlayTop: {
     flex: 1,
+    alignSelf: 'stretch',
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: spacing.lg,
   },
   overlayBottom: {
     flex: 1,
+    alignSelf: 'stretch',
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: spacing.lg,

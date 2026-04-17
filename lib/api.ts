@@ -140,6 +140,7 @@ export interface Restaurant {
 }
 
 export interface AvailabilityTable extends Table {
+  tags: string[];
   isBooked: boolean;
   bookedTime?: string | null;
   bookedPartySize?: number | null;
@@ -153,12 +154,20 @@ export interface AvailabilityCombination {
   tableIds: string[];
   names: string[];
   areas: (string | null)[];
+  tags: string[];
   combinedMinCapacity: number;
   combinedMaxCapacity: number;
   fitsPartySize: boolean;
   isBooked: boolean;
   hasWarning: boolean;
   warningTime?: string | null;
+}
+
+export interface Tag {
+  id: string;
+  restaurantId: string;
+  name: string;
+  sortOrder: number;
 }
 
 export interface AvailabilityResponse {
@@ -194,6 +203,7 @@ export interface CreateReservationInput {
   guestPhone?: string;
   tableId?: string | null;
   combinedTableIds?: string[];
+  requiredTagIds?: string[];
   durationMinutes?: number;
   bufferMinutes?: number;
   status?: ReservationStatus;
@@ -259,6 +269,7 @@ export const api = {
     request<AvailabilityResponse>(
       `/api/admin/tables/availability?date=${date}&time=${time}&partySize=${partySize}`,
     ),
+  tags: () => request<Tag[]>('/api/admin/tags'),
   updateTable: async (
     id: string,
     input: { status?: TableStatus; name?: string },

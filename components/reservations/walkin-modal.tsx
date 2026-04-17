@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { ChevronDown } from 'lucide-react-native';
 import { Sheet } from '../ui/sheet';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -8,9 +7,11 @@ import {
   api,
   AvailabilityTable,
   AvailabilityCombination,
+  Tag,
   tableLabel,
 } from '../../lib/api';
 import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
+import { TagFilter } from './tag-filter';
 
 interface WalkinModalProps {
   visible: boolean;
@@ -36,6 +37,8 @@ export function WalkinModal({ visible, onClose, onCreated }: WalkinModalProps) {
   const [time, setTime] = useState(nowHHMM());
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   const [selectedComboIds, setSelectedComboIds] = useState<string[] | null>(null);
+  const [requiredTagIds, setRequiredTagIds] = useState<string[]>([]);
+  const [tags, setTags] = useState<Tag[]>([]);
   const [tables, setTables] = useState<AvailabilityTable[]>([]);
   const [combos, setCombos] = useState<AvailabilityCombination[]>([]);
   const [loading, setLoading] = useState(false);
@@ -48,9 +51,26 @@ export function WalkinModal({ visible, onClose, onCreated }: WalkinModalProps) {
       setTime(nowHHMM());
       setSelectedTableId(null);
       setSelectedComboIds(null);
+      setRequiredTagIds([]);
       setError(null);
       return;
     }
+  }, [visible]);
+
+  useEffect(() => {
+    if (!visible) return;
+    let cancelled = false;
+    api
+      .tags()
+      .then((res) => {
+        if (!cancelled) setTags(res);
+      })
+      .catch(() => {
+        if (!cancelled) setTags([]);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [visible]);
 
   const loadAvailability = useCallback(async () => {
@@ -60,16 +80,22 @@ export function WalkinModal({ visible, onClose, onCreated }: WalkinModalProps) {
       const res = await api.tableAvailability(todayISO(), time, partySize);
       setTables(res.tables);
       setCombos(res.combinations);
-      const autoTable = res.tables.find((t) => !t.isBooked && t.fitsPartySize);
-      if (autoTable && !selectedTableId && !selectedComboIds) {
-        setSelectedTableId(autoTable.id);
+      const matchesTags = (ids: string[] | undefined) =>
+        requiredTagIds.length === 0 ||
+        requiredTagIds.every((id) => (ids || []).includes(id));
+      const preferred =
+        res.tables.find(
+          (t) => !t.isBooked && t.fitsPartySize && matchesTags(t.tags),
+        ) || res.tables.find((t) => !t.isBooked && t.fitsPartySize);
+      if (preferred && !selectedTableId && !selectedComboIds) {
+        setSelectedTableId(preferred.id);
       }
     } catch (e: any) {
       setError(e.message || 'Tische konnten nicht geladen werden');
     } finally {
       setLoading(false);
     }
-  }, [time, partySize, selectedTableId, selectedComboIds]);
+  }, [time, partySize, selectedTableId, selectedComboIds, requiredTagIds]);
 
   useEffect(() => {
     if (visible) loadAvailability();
@@ -95,6 +121,7 @@ export function WalkinModal({ visible, onClose, onCreated }: WalkinModalProps) {
         source: 'walkin',
         tableId: selectedComboIds ? undefined : selectedTableId,
         combinedTableIds: selectedComboIds ?? undefined,
+        requiredTagIds: requiredTagIds.length > 0 ? requiredTagIds : undefined,
       });
       onCreated?.(created.id);
       onClose();
@@ -105,13 +132,44 @@ export function WalkinModal({ visible, onClose, onCreated }: WalkinModalProps) {
     }
   }
 
+  const hasAllTags = useCallback(
+    (ids: string[] | undefined) =>
+      requiredTagIds.length === 0 ||
+      requiredTagIds.every((id) => (ids || []).includes(id)),
+    [requiredTagIds],
+  );
+
   const displayTables = useMemo(() => {
     return [...tables].sort((a, b) => {
       if (a.isBooked !== b.isBooked) return a.isBooked ? 1 : -1;
       if (a.fitsPartySize !== b.fitsPartySize) return a.fitsPartySize ? -1 : 1;
+      const ta = hasAllTags(a.tags) ? 0 : 1;
+      const tb = hasAllTags(b.tags) ? 0 : 1;
+      if (ta !== tb) return ta - tb;
       return a.minCapacity - b.minCapacity;
     });
-  }, [tables]);
+  }, [tables, hasAllTags]);
+
+  const displayCombos = useMemo(() => {
+    return [...combos].sort((a, b) => {
+      if (a.isBooked !== b.isBooked) return a.isBooked ? 1 : -1;
+      if (a.fitsPartySize !== b.fitsPartySize) return a.fitsPartySize ? -1 : 1;
+      const ta = hasAllTags(a.tags) ? 0 : 1;
+      const tb = hasAllTags(b.tags) ? 0 : 1;
+      if (ta !== tb) return ta - tb;
+      return a.combinedMinCapacity - b.combinedMinCapacity;
+    });
+  }, [combos, hasAllTags]);
+
+  const hasTagRequirement = requiredTagIds.length > 0;
+  const noTagMatch =
+    hasTagRequirement &&
+    !tables.some(
+      (t) => !t.isBooked && t.fitsPartySize && hasAllTags(t.tags),
+    ) &&
+    !combos.some(
+      (c) => !c.isBooked && c.fitsPartySize && hasAllTags(c.tags),
+    );
 
   return (
     <Sheet
@@ -173,6 +231,20 @@ export function WalkinModal({ visible, onClose, onCreated }: WalkinModalProps) {
         maxLength={5}
       />
 
+      <TagFilter
+        tags={tags}
+        selectedTagIds={requiredTagIds}
+        onChange={setRequiredTagIds}
+      />
+
+      {noTagMatch ? (
+        <View style={styles.tagWarning}>
+          <Text style={styles.tagWarningText}>
+            Kein passender Tisch mit den gewählten Tags. Zeige nächsten freien Tisch.
+          </Text>
+        </View>
+      ) : null}
+
       <View style={{ gap: spacing.sm }}>
         <View style={styles.tableHeader}>
           <Text style={styles.sectionLabel}>TISCH</Text>
@@ -183,6 +255,7 @@ export function WalkinModal({ visible, onClose, onCreated }: WalkinModalProps) {
           const disabled = t.isBooked;
           const active =
             selectedTableId === t.id && !selectedComboIds;
+          const tagMiss = hasTagRequirement && !hasAllTags(t.tags);
           return (
             <Pressable
               key={t.id}
@@ -195,6 +268,7 @@ export function WalkinModal({ visible, onClose, onCreated }: WalkinModalProps) {
                 styles.tableRow,
                 active && styles.tableRowActive,
                 disabled && { opacity: 0.45 },
+                !disabled && tagMiss && { opacity: 0.7 },
                 pressed && !disabled && { opacity: 0.85 },
               ]}
             >
@@ -210,6 +284,7 @@ export function WalkinModal({ visible, onClose, onCreated }: WalkinModalProps) {
                     : t.hasWarning
                       ? `  ·  Nächste ${t.warningTime ?? ''}`
                       : ''}
+                  {tagMiss && !disabled ? `  ·  Ohne gewählte Tags` : ''}
                 </Text>
               </View>
               {active ? (
@@ -221,14 +296,15 @@ export function WalkinModal({ visible, onClose, onCreated }: WalkinModalProps) {
           );
         })}
 
-        {combos.length > 0 && (
+        {displayCombos.length > 0 && (
           <View style={{ marginTop: spacing.sm, gap: spacing.sm }}>
             <Text style={styles.sectionLabel}>KOMBINATIONEN</Text>
-            {combos.map((c) => {
+            {displayCombos.map((c) => {
               const key = c.tableIds.join('+');
               const active =
                 selectedComboIds?.join('+') === key;
               const disabled = c.isBooked || !c.fitsPartySize;
+              const tagMiss = hasTagRequirement && !hasAllTags(c.tags);
               return (
                 <Pressable
                   key={key}
@@ -241,6 +317,7 @@ export function WalkinModal({ visible, onClose, onCreated }: WalkinModalProps) {
                     styles.tableRow,
                     active && styles.tableRowActive,
                     disabled && { opacity: 0.45 },
+                    !disabled && tagMiss && { opacity: 0.7 },
                     pressed && !disabled && { opacity: 0.85 },
                   ]}
                 >
@@ -251,6 +328,7 @@ export function WalkinModal({ visible, onClose, onCreated }: WalkinModalProps) {
                     <Text style={styles.muted}>
                       {c.combinedMinCapacity}–{c.combinedMaxCapacity} Pers.
                       {c.isBooked ? `  ·  Belegt` : ''}
+                      {tagMiss && !disabled ? `  ·  Ohne gewählte Tags` : ''}
                     </Text>
                   </View>
                   {active ? (
@@ -358,5 +436,17 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sans,
     fontSize: fontSize.xs,
     color: colors.onErrorContainer,
+  },
+  tagWarning: {
+    backgroundColor: colors.surfaceContainerLow,
+    padding: spacing.sm + 4,
+    borderRadius: borderRadius.sm,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.primary,
+  },
+  tagWarningText: {
+    fontFamily: fonts.sans,
+    fontSize: fontSize.xs,
+    color: colors.onSurface,
   },
 });

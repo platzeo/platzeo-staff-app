@@ -97,6 +97,7 @@ export default function AdminLayout() {
         <Tabs.Screen name="settings" options={{ href: null }} />
         <Tabs.Screen name="more" options={{ href: null }} />
         <Tabs.Screen name="tables-plan" options={{ href: null }} />
+        <Tabs.Screen name="privacy" options={{ href: null }} />
       </Tabs>
     </View>
   );

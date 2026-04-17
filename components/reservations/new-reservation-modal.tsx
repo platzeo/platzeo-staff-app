@@ -8,9 +8,11 @@ import {
   AvailabilityTable,
   AvailabilityCombination,
   ReservationStatus,
+  Tag,
   tableLabel,
 } from '../../lib/api';
 import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
+import { TagFilter } from './tag-filter';
 
 interface NewReservationModalProps {
   visible: boolean;
@@ -48,6 +50,8 @@ export function NewReservationModal({
   const [source, setSource] = useState<Source>('phone');
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   const [selectedComboIds, setSelectedComboIds] = useState<string[] | null>(null);
+  const [requiredTagIds, setRequiredTagIds] = useState<string[]>([]);
+  const [tags, setTags] = useState<Tag[]>([]);
   const [tables, setTables] = useState<AvailabilityTable[]>([]);
   const [combos, setCombos] = useState<AvailabilityCombination[]>([]);
   const [loadingTables, setLoadingTables] = useState(false);
@@ -65,12 +69,29 @@ export function NewReservationModal({
       setNotes('');
       setSelectedTableId(null);
       setSelectedComboIds(null);
+      setRequiredTagIds([]);
       setError(null);
       setFieldErrors({});
     } else {
       setDate(initialDate ?? todayISO());
     }
   }, [visible, initialDate]);
+
+  useEffect(() => {
+    if (!visible) return;
+    let cancelled = false;
+    api
+      .tags()
+      .then((res) => {
+        if (!cancelled) setTags(res);
+      })
+      .catch(() => {
+        if (!cancelled) setTags([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible]);
 
   const loadAvailability = useCallback(async () => {
     setLoadingTables(true);
@@ -120,6 +141,7 @@ export function NewReservationModal({
         source,
         tableId: selectedComboIds ? undefined : selectedTableId ?? undefined,
         combinedTableIds: selectedComboIds ?? undefined,
+        requiredTagIds: requiredTagIds.length > 0 ? requiredTagIds : undefined,
       });
       onCreated?.(created.id);
       onClose();
@@ -130,13 +152,44 @@ export function NewReservationModal({
     }
   }
 
+  const hasAllTags = (ids: string[] | undefined) =>
+    requiredTagIds.length === 0 ||
+    requiredTagIds.every((id) => (ids || []).includes(id));
+
   const displayTables = useMemo(() => {
     return [...tables].sort((a, b) => {
       if (a.isBooked !== b.isBooked) return a.isBooked ? 1 : -1;
+      const ta = hasAllTags(a.tags) ? 0 : 1;
+      const tb = hasAllTags(b.tags) ? 0 : 1;
+      if (ta !== tb) return ta - tb;
       if (a.fitsPartySize !== b.fitsPartySize) return a.fitsPartySize ? -1 : 1;
       return a.minCapacity - b.minCapacity;
     });
-  }, [tables]);
+  }, [tables, requiredTagIds]);
+
+  const displayCombos = useMemo(() => {
+    return [...combos].sort((a, b) => {
+      if (a.isBooked !== b.isBooked) return a.isBooked ? 1 : -1;
+      const ta = hasAllTags(a.tags) ? 0 : 1;
+      const tb = hasAllTags(b.tags) ? 0 : 1;
+      if (ta !== tb) return ta - tb;
+      if (a.fitsPartySize !== b.fitsPartySize) return a.fitsPartySize ? -1 : 1;
+      return a.combinedMinCapacity - b.combinedMinCapacity;
+    });
+  }, [combos, requiredTagIds]);
+
+  const hasTagRequirement = requiredTagIds.length > 0;
+  const noTagMatch =
+    hasTagRequirement &&
+    !loadingTables &&
+    displayTables.every(
+      (t) => t.isBooked || !t.fitsPartySize || !hasAllTags(t.tags),
+    ) &&
+    displayCombos.every(
+      (c) => c.isBooked || !c.fitsPartySize || !hasAllTags(c.tags),
+    ) &&
+    (displayTables.some((t) => !t.isBooked && t.fitsPartySize) ||
+      displayCombos.some((c) => !c.isBooked && c.fitsPartySize));
 
   return (
     <Sheet
@@ -307,11 +360,27 @@ export function NewReservationModal({
         </View>
       </View>
 
+      {tags.length > 0 ? (
+        <TagFilter
+          tags={tags}
+          selectedTagIds={requiredTagIds}
+          onChange={setRequiredTagIds}
+        />
+      ) : null}
+
       <View style={{ gap: spacing.sm }}>
         <View style={styles.tableHeader}>
           <Text style={styles.sectionLabel}>TISCH (OPTIONAL)</Text>
           {loadingTables ? <Text style={styles.muted}>Wird geladen…</Text> : null}
         </View>
+
+        {noTagMatch ? (
+          <View style={styles.tagWarning}>
+            <Text style={styles.tagWarningText}>
+              Kein passender Tisch mit diesen Tags – nächste Alternativen unten.
+            </Text>
+          </View>
+        ) : null}
 
         <Pressable
           onPress={() => {
@@ -333,6 +402,7 @@ export function NewReservationModal({
         {displayTables.map((t) => {
           const disabled = t.isBooked;
           const active = selectedTableId === t.id && !selectedComboIds;
+          const tagMiss = hasTagRequirement && !hasAllTags(t.tags);
           return (
             <Pressable
               key={t.id}
@@ -345,6 +415,7 @@ export function NewReservationModal({
                 styles.tableRow,
                 active && styles.tableRowActive,
                 disabled && { opacity: 0.45 },
+                tagMiss && !disabled && { opacity: 0.7 },
                 pressed && !disabled && { opacity: 0.85 },
               ]}
             >
@@ -357,22 +428,25 @@ export function NewReservationModal({
                   {t.minCapacity}–{t.maxCapacity} Pers.
                   {t.isBooked
                     ? `  ·  Belegt ${t.bookedTime ?? ''}`
-                    : ''}
+                    : tagMiss
+                      ? `  ·  Ohne gewählte Tags`
+                      : ''}
                 </Text>
               </View>
             </Pressable>
           );
         })}
 
-        {combos.length > 0 && (
+        {displayCombos.length > 0 && (
           <>
             <Text style={[styles.sectionLabel, { marginTop: spacing.sm }]}>
               KOMBINATIONEN
             </Text>
-            {combos.map((c) => {
+            {displayCombos.map((c) => {
               const key = c.tableIds.join('+');
               const active = selectedComboIds?.join('+') === key;
               const disabled = c.isBooked || !c.fitsPartySize;
+              const tagMiss = hasTagRequirement && !hasAllTags(c.tags);
               return (
                 <Pressable
                   key={key}
@@ -385,6 +459,7 @@ export function NewReservationModal({
                     styles.tableRow,
                     active && styles.tableRowActive,
                     disabled && { opacity: 0.45 },
+                    tagMiss && !disabled && { opacity: 0.7 },
                     pressed && !disabled && { opacity: 0.85 },
                   ]}
                 >
@@ -394,6 +469,7 @@ export function NewReservationModal({
                     </Text>
                     <Text style={styles.muted}>
                       {c.combinedMinCapacity}–{c.combinedMaxCapacity} Pers.
+                      {tagMiss ? `  ·  Ohne gewählte Tags` : ''}
                     </Text>
                   </View>
                 </Pressable>
@@ -490,5 +566,15 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sans,
     fontSize: fontSize.xs,
     color: colors.onErrorContainer,
+  },
+  tagWarning: {
+    backgroundColor: colors.tertiaryContainer,
+    padding: spacing.sm + 2,
+    borderRadius: borderRadius.sm,
+  },
+  tagWarningText: {
+    fontFamily: fonts.sans,
+    fontSize: fontSize.xs,
+    color: colors.onSurface,
   },
 });
