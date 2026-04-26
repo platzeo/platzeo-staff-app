@@ -6,6 +6,7 @@ import { tableLabel, type UpcomingReservation } from '../../lib/api';
 interface UpcomingListProps {
   items: UpcomingReservation[];
   loading?: boolean;
+  emptyText?: string;
   onPressItem?: (id: string) => void;
 }
 
@@ -50,7 +51,7 @@ function shouldShowDate(date: string, time: string): boolean {
   return resDay.getTime() !== today.getTime() && resDay.getTime() !== tomorrow.getTime();
 }
 
-export function UpcomingList({ items, loading, onPressItem }: UpcomingListProps) {
+export function UpcomingList({ items, loading, emptyText, onPressItem }: UpcomingListProps) {
   if (loading) {
     return (
       <View style={styles.empty}>
@@ -63,7 +64,7 @@ export function UpcomingList({ items, loading, onPressItem }: UpcomingListProps)
     return (
       <View style={styles.empty}>
         <UtensilsCrossed size={28} color={colors.outlineVariant} />
-        <Text style={styles.emptyText}>Keine anstehenden Reservierungen</Text>
+        <Text style={styles.emptyText}>{emptyText ?? 'Keine anstehenden Reservierungen'}</Text>
       </View>
     );
   }

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -10,7 +11,7 @@ import {
 import { router } from 'expo-router';
 import { useAuth } from '../../lib/auth-context';
 import { api, DashboardSummary, UpcomingReservation } from '../../lib/api';
-import { colors, fonts, fontSize, spacing } from '../../lib/theme';
+import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
 import { StatusRibbon } from '../../components/dashboard/status-ribbon';
 import { QuickActions } from '../../components/dashboard/quick-actions';
@@ -61,6 +62,7 @@ export default function DashboardScreen() {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [walkinOpen, setWalkinOpen] = useState(false);
   const [newResOpen, setNewResOpen] = useState(false);
+  const [listMode, setListMode] = useState<'upcoming' | 'seated'>('upcoming');
 
   const loadRef = useRef<() => void>(() => {});
 
@@ -69,7 +71,7 @@ export default function DashboardScreen() {
     try {
       const [s, u] = await Promise.all([
         api.dashboard(),
-        api.upcoming(10, true),
+        api.upcoming(25, true),
       ]);
       setSummary(s);
       setUpcoming(u);
@@ -107,9 +109,22 @@ export default function DashboardScreen() {
   const today = todayISO();
   const todayUpcoming = upcoming.filter((r) => r.date === today);
 
+  const seatedList = useMemo(
+    () => upcoming.filter((r) => r.status === 'seated'),
+    [upcoming],
+  );
+  const upcomingList = useMemo(
+    () =>
+      upcoming.filter(
+        (r) => r.status !== 'seated' && r.status !== 'completed',
+      ),
+    [upcoming],
+  );
+  const displayList = listMode === 'seated' ? seatedList : upcomingList;
+
   const next = todayUpcoming.find((r) => {
     const m = minutesUntilNext(r.time);
-    return m !== null && m >= 0;
+    return m !== null && m >= 0 && r.status !== 'seated' && r.status !== 'completed';
   });
   const nextInMin = next ? minutesUntilNext(next.time) : null;
   const nextReservation =
@@ -181,10 +196,55 @@ export default function DashboardScreen() {
         )}
 
         <View style={styles.section}>
-          <Text style={styles.sectionLabel}>NÄCHSTE RESERVIERUNGEN</Text>
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionLabel}>
+              {listMode === 'seated' ? 'AKTUELL IM HAUS' : 'NÄCHSTE RESERVIERUNGEN'}
+            </Text>
+            <View style={styles.toggleRow}>
+              <Pressable
+                onPress={() => setListMode('upcoming')}
+                style={({ pressed }) => [
+                  styles.toggleChip,
+                  listMode === 'upcoming' && styles.toggleChipActive,
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.toggleText,
+                    listMode === 'upcoming' && styles.toggleTextActive,
+                  ]}
+                >
+                  Nächste
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setListMode('seated')}
+                style={({ pressed }) => [
+                  styles.toggleChip,
+                  listMode === 'seated' && styles.toggleChipActive,
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.toggleText,
+                    listMode === 'seated' && styles.toggleTextActive,
+                  ]}
+                >
+                  Im Haus
+                </Text>
+              </Pressable>
+            </View>
+          </View>
           <UpcomingList
-            items={upcoming}
+            items={displayList}
             loading={loading && !upcoming.length}
+            emptyText={
+              listMode === 'seated'
+                ? 'Aktuell sitzt niemand'
+                : 'Keine anstehenden Reservierungen'
+            }
             onPressItem={(id) => setDetailId(id)}
           />
         </View>
@@ -250,6 +310,36 @@ const styles = StyleSheet.create({
     color: colors.onSurfaceVariant,
     letterSpacing: 1,
     textTransform: 'uppercase',
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  toggleRow: {
+    flexDirection: 'row',
+    backgroundColor: colors.surfaceContainerLow,
+    borderRadius: borderRadius.full,
+    padding: 2,
+    gap: 2,
+  },
+  toggleChip: {
+    paddingHorizontal: spacing.sm + 4,
+    paddingVertical: 4,
+    borderRadius: borderRadius.full,
+  },
+  toggleChipActive: {
+    backgroundColor: colors.primary,
+  },
+  toggleText: {
+    fontFamily: fonts.sansSemibold,
+    fontSize: fontSize.tiny,
+    color: colors.onSurfaceVariant,
+    letterSpacing: 0.3,
+  },
+  toggleTextActive: {
+    color: colors.onPrimary,
   },
   errorBox: {
     backgroundColor: colors.errorContainer,
