@@ -377,6 +377,14 @@ export interface Resource {
   isActive: boolean;
   useRestaurantHours: boolean;
   sortOrder: number;
+  // Floor plan placement (null = not placed) + server-derived live status.
+  posX?: number | null;
+  posY?: number | null;
+  rotation?: number;
+  floorShape?: TableShape;
+  floorWidth?: number | null;
+  floorHeight?: number | null;
+  floorStatus?: TableStatus;
 }
 
 export interface ResourceBookingGuest {

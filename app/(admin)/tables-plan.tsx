@@ -15,11 +15,14 @@ import { router } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
 import { FloorPlanView } from '../../components/floor-plan/floor-plan-view';
 import { TableInfoSheet } from '../../components/floor-plan/table-info-sheet';
+import { ActivityInfoSheet } from '../../components/floor-plan/activity-info-sheet';
 import {
   api,
   Area,
   FloorPlanElement,
   Reservation,
+  Resource,
+  ResourceBooking,
   Table,
   TableStatus,
 } from '../../lib/api';
@@ -51,10 +54,13 @@ export default function TablesPlanScreen() {
   const [elements, setElements] = useState<FloorPlanElement[]>([]);
   const [areas, setAreas] = useState<Area[]>([]);
   const [reservations, setReservations] = useState<Reservation[]>([]);
+  const [activities, setActivities] = useState<Resource[]>([]);
+  const [resourceBookings, setResourceBookings] = useState<ResourceBooking[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null);
   const [activeAreaId, setActiveAreaId] = useState<string>('all');
   const [working, setWorking] = useState(false);
 
@@ -63,16 +69,20 @@ export default function TablesPlanScreen() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [t, r, reservs, a] = await Promise.all([
+      const [t, r, reservs, a, res, rb] = await Promise.all([
         api.tables(),
         api.restaurant(),
         api.reservationsByDate(todayISO()),
         api.areas().catch(() => [] as Area[]),
+        api.resources().catch(() => [] as Resource[]),
+        api.resourceBookings({ limit: 200 }).catch(() => [] as ResourceBooking[]),
       ]);
       setTables(t);
       setElements(r.floorPlanElements ?? []);
       setReservations(reservs);
       setAreas(a);
+      setActivities(res);
+      setResourceBookings(rb);
     } catch (e: any) {
       setError(e.message || 'Fehler beim Laden');
     }
@@ -114,6 +124,16 @@ export default function TablesPlanScreen() {
   const selected = useMemo(
     () => tables.find((t) => t.id === selectedId) ?? null,
     [selectedId, tables],
+  );
+
+  const selectedActivity = useMemo(
+    () => activities.find((r) => r.id === selectedActivityId) ?? null,
+    [selectedActivityId, activities],
+  );
+
+  const placedActivities = useMemo(
+    () => activities.filter((r) => r.posX != null && r.posY != null),
+    [activities],
   );
 
   async function onChangeStatus(id: string, status: TableStatus) {
@@ -246,9 +266,18 @@ export default function TablesPlanScreen() {
             tables={tables}
             elements={elements}
             areas={areas}
+            activities={placedActivities}
             activeAreaId={activeAreaId}
             selectedTableId={selectedId}
-            onSelectTable={(t) => setSelectedId(t.id)}
+            selectedActivityId={selectedActivityId}
+            onSelectTable={(t) => {
+              setSelectedActivityId(null);
+              setSelectedId(t.id);
+            }}
+            onSelectActivity={(r) => {
+              setSelectedId(null);
+              setSelectedActivityId(r.id);
+            }}
           />
         )}
       </ScrollView>
@@ -261,6 +290,12 @@ export default function TablesPlanScreen() {
         onClose={() => setSelectedId(null)}
         onChangeStatus={onChangeStatus}
         working={working}
+      />
+
+      <ActivityInfoSheet
+        activity={selectedActivity}
+        bookings={resourceBookings}
+        onClose={() => setSelectedActivityId(null)}
       />
     </View>
   );

@@ -16,11 +16,12 @@ import Svg, {
   Rect,
   Text as SvgText,
 } from 'react-native-svg';
-import { Armchair } from 'lucide-react-native';
+import { Armchair, Gamepad2 } from 'lucide-react-native';
 import type {
   Area,
   FloorPlanElement,
   FloorPoint,
+  Resource,
   Table,
   TableShape,
   TableSize,
@@ -111,6 +112,20 @@ function getTableDims(table: Table): { w: number; h: number } {
   return TABLE_DIMS[table.shape ?? 'rect'][table.size ?? 'md'];
 }
 
+// Default activity footprint (world units) when no custom size is set.
+// Slightly larger than a dining table so a billiard/dart station reads clearly.
+const ACTIVITY_DIMS: Record<TableShape, { w: number; h: number }> = {
+  rect: { w: 12, h: 8 },
+  round: { w: 8, h: 8 },
+};
+
+function getActivityDims(r: Resource): { w: number; h: number } {
+  if (r.floorWidth != null && r.floorHeight != null) {
+    return { w: r.floorWidth, h: r.floorHeight };
+  }
+  return ACTIVITY_DIMS[r.floorShape ?? 'rect'];
+}
+
 function getSeatPositions(
   table: Table,
   wPx: number,
@@ -185,8 +200,11 @@ interface FloorPlanViewProps {
   tables: Table[];
   elements: FloorPlanElement[];
   areas?: Area[];
+  activities?: Resource[];
   selectedTableId: string | null;
+  selectedActivityId?: string | null;
   onSelectTable: (table: Table) => void;
+  onSelectActivity?: (resource: Resource) => void;
   showSeats?: boolean;
   activeAreaId?: string;
 }
@@ -195,8 +213,11 @@ export function FloorPlanView({
   tables,
   elements,
   areas = [],
+  activities = [],
   selectedTableId,
+  selectedActivityId = null,
   onSelectTable,
+  onSelectActivity,
   showSeats = true,
   activeAreaId = 'all',
 }: FloorPlanViewProps) {
@@ -212,6 +233,11 @@ export function FloorPlanView({
   const placed = useMemo(
     () => tables.filter((t) => t.posX != null && t.posY != null),
     [tables],
+  );
+
+  const placedActivities = useMemo(
+    () => activities.filter((r) => r.posX != null && r.posY != null),
+    [activities],
   );
 
   const areaById = useMemo(() => {
@@ -543,7 +569,79 @@ export function FloorPlanView({
             );
           })}
 
-          {placed.length === 0 && (
+          {placedActivities.map((r) => {
+            const dims = getActivityDims(r);
+            const leftPx = wx(r.posX!);
+            const topPx = wy(r.posY!);
+            const rectW = (dims.w / 100) * canvas.w;
+            const rectH = (dims.h / 100) * canvas.h;
+            const isRound = (r.floorShape ?? 'rect') === 'round';
+            const widthPx = isRound ? Math.min(rectW, rectH) : rectW;
+            const heightPx = isRound ? widthPx : rectH;
+            const isSelected = selectedActivityId === r.id;
+            const status = r.floorStatus ?? 'free';
+            const accent = STATUS_COLOR[status];
+            const rotation = r.rotation ?? 0;
+            const fontPx = Math.max(9, rectW * 0.1);
+            const dotPx = Math.max(4, rectW * 0.06);
+            const iconPx = Math.max(12, rectW * 0.16);
+
+            return (
+              <View
+                key={`activity-${r.id}`}
+                pointerEvents="box-none"
+                style={{
+                  position: 'absolute',
+                  left: leftPx,
+                  top: topPx,
+                  width: widthPx,
+                  height: heightPx,
+                  transform: [{ rotate: `${rotation}deg` }],
+                  zIndex: isSelected ? 11 : 3,
+                }}
+              >
+                <Pressable
+                  onPress={() => onSelectActivity?.(r)}
+                  style={({ pressed }) => [
+                    styles.activityToken,
+                    {
+                      backgroundColor: STATUS_TINT[status],
+                      borderColor: isSelected ? colors.primary : accent,
+                      borderRadius: isRound ? 9999 : borderRadius.md,
+                      opacity: pressed ? 0.85 : 1,
+                    },
+                  ]}
+                >
+                  <Gamepad2 size={iconPx} color={accent} />
+                  <Text
+                    style={{
+                      fontFamily: fonts.displaySemibold,
+                      fontSize: fontPx,
+                      color: colors.onSurface,
+                      textAlign: 'center',
+                      marginTop: 2,
+                    }}
+                    numberOfLines={1}
+                  >
+                    {r.name}
+                  </Text>
+                  <View
+                    style={{
+                      position: 'absolute',
+                      top: 3,
+                      right: 3,
+                      width: dotPx,
+                      height: dotPx,
+                      borderRadius: dotPx / 2,
+                      backgroundColor: accent,
+                    }}
+                  />
+                </Pressable>
+              </View>
+            );
+          })}
+
+          {placed.length === 0 && placedActivities.length === 0 && (
             <View style={styles.empty} pointerEvents="none">
               <Armchair size={40} color={colors.outlineVariant} />
               <Text style={styles.emptyText}>Noch keine Tische platziert</Text>
@@ -569,6 +667,14 @@ const styles = StyleSheet.create({
   token: {
     flex: 1,
     borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 2,
+  },
+  activityToken: {
+    flex: 1,
+    borderWidth: 2,
+    borderStyle: 'dashed',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 2,
