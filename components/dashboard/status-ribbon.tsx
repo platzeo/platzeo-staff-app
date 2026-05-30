@@ -4,8 +4,10 @@ import { Users, Clock } from 'lucide-react-native';
 import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
 
 interface StatusRibbonProps {
-  seated: number;
-  capacity: number;
+  /** Guests currently seated (sum of partySize where status='seated' for today). */
+  seatedCovers: number;
+  /** Total guests expected today (sum of partySize for active reservations). */
+  expectedCovers: number;
   nextReservation?: {
     inMinutes: number;
     name: string;
@@ -14,8 +16,14 @@ interface StatusRibbonProps {
   } | null;
 }
 
-export function StatusRibbon({ seated, capacity, nextReservation }: StatusRibbonProps) {
-  const pct = capacity > 0 ? Math.min(1, seated / capacity) : 0;
+export function StatusRibbon({
+  seatedCovers,
+  expectedCovers,
+  nextReservation,
+}: StatusRibbonProps) {
+  const pct =
+    expectedCovers > 0 ? Math.min(1, seatedCovers / expectedCovers) : 0;
+  const remaining = Math.max(0, expectedCovers - seatedCovers);
 
   return (
     <LinearGradient
@@ -25,16 +33,23 @@ export function StatusRibbon({ seated, capacity, nextReservation }: StatusRibbon
       style={styles.card}
     >
       <View style={styles.topRow}>
-        <View>
+        <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={styles.label}>GÄSTE IM HAUS</Text>
           <View style={styles.valueRow}>
             <Users size={18} color="rgba(255,255,255,0.8)" />
             <Text style={styles.bigValue}>
-              {seated}
+              {seatedCovers}
               <Text style={styles.bigValueSep}> / </Text>
-              <Text style={styles.bigValueDim}>{capacity}</Text>
+              <Text style={styles.bigValueDim}>{expectedCovers}</Text>
             </Text>
           </View>
+          <Text style={styles.subline}>
+            {expectedCovers === 0
+              ? 'Heute keine Reservierungen'
+              : remaining > 0
+                ? `Noch ${remaining} ${remaining === 1 ? 'Person' : 'Personen'} erwartet`
+                : 'Alle erwarteten Gäste sind da'}
+          </Text>
         </View>
         <View style={styles.pctBadge}>
           <Text style={styles.pctText}>{Math.round(pct * 100)}%</Text>
@@ -79,6 +94,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
+    gap: spacing.sm,
   },
   label: {
     fontFamily: fonts.sansBold,
@@ -105,6 +121,12 @@ const styles = StyleSheet.create({
   bigValueDim: {
     color: 'rgba(255,255,255,0.6)',
     fontFamily: fonts.displayMedium,
+  },
+  subline: {
+    marginTop: 6,
+    fontFamily: fonts.sans,
+    fontSize: fontSize.xs,
+    color: 'rgba(255,255,255,0.78)',
   },
   pctBadge: {
     paddingHorizontal: 10,

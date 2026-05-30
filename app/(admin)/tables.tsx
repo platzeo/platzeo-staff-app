@@ -14,6 +14,7 @@ import { ScreenHeader } from '../../components/dashboard/screen-header';
 import { TableInfoSheet } from '../../components/floor-plan/table-info-sheet';
 import {
   api,
+  Area,
   Reservation,
   Table,
   TableStatus,
@@ -40,6 +41,7 @@ type Filter = 'all' | TableStatus;
 export default function TablesScreen() {
   const [tables, setTables] = useState<Table[]>([]);
   const [reservations, setReservations] = useState<Reservation[]>([]);
+  const [areas, setAreas] = useState<Area[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
@@ -55,12 +57,14 @@ export default function TablesScreen() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [t, r] = await Promise.all([
+      const [t, r, a] = await Promise.all([
         api.tables(),
         api.reservationsByDate(todayISO()),
+        api.areas().catch(() => [] as Area[]),
       ]);
       setTables(t);
       setReservations(r);
+      setAreas(a);
     } catch (e: any) {
       setError(e.message || 'Fehler beim Laden');
     }
@@ -224,6 +228,7 @@ export default function TablesScreen() {
         table={selected}
         tables={tables}
         reservations={reservations}
+        areas={areas}
         onClose={() => setSelectedId(null)}
         onChangeStatus={changeStatus}
         working={working}

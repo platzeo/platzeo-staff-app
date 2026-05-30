@@ -13,7 +13,7 @@ import {
   UtensilsCrossed,
 } from 'lucide-react-native';
 import { Sheet } from '../ui/sheet';
-import type { Reservation, Table, TableStatus } from '../../lib/api';
+import type { Area, Reservation, Table, TableStatus } from '../../lib/api';
 import { tableLabel, tableStatusLabel } from '../../lib/api';
 import {
   borderRadius,
@@ -37,6 +37,7 @@ interface TableInfoSheetProps {
   table: Table | null;
   tables: Table[];
   reservations: Reservation[];
+  areas?: Area[];
   onClose: () => void;
   onChangeStatus: (tableId: string, status: TableStatus) => void;
   working?: boolean;
@@ -46,10 +47,20 @@ export function TableInfoSheet({
   table,
   tables,
   reservations,
+  areas = [],
   onClose,
   onChangeStatus,
   working = false,
 }: TableInfoSheetProps) {
+  const areaName = useMemo(() => {
+    if (!table) return null;
+    if (table.area) return table.area;
+    if (table.areaId) {
+      const a = areas.find((x) => x.id === table.areaId);
+      return a?.name ?? null;
+    }
+    return null;
+  }, [table, areas]);
   const partition = useMemo(() => {
     if (!table) return { current: null as Reservation | null, next: null as Reservation | null };
     const now = currentHHMM();
@@ -82,7 +93,7 @@ export function TableInfoSheet({
       visible={!!table}
       onClose={onClose}
       title={table ? tableLabel(table.name) : ''}
-      subtitle={table?.area ?? undefined}
+      subtitle={areaName ?? undefined}
     >
       {table && (
         <View style={{ gap: spacing.lg }}>
@@ -109,10 +120,10 @@ export function TableInfoSheet({
                 {tableStatusLabel(table.status)}
               </Text>
             </View>
-            {table.area ? (
+            {areaName ? (
               <View style={styles.areaPill}>
                 <MapPin size={12} color={colors.onSurfaceVariant} />
-                <Text style={styles.areaText}>{table.area}</Text>
+                <Text style={styles.areaText}>{areaName}</Text>
               </View>
             ) : null}
           </View>

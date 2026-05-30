@@ -14,6 +14,7 @@ import { api, DashboardSummary, UpcomingReservation } from '../../lib/api';
 import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
 import { StatusRibbon } from '../../components/dashboard/status-ribbon';
+import { StatsGrid } from '../../components/dashboard/stats-grid';
 import { QuickActions } from '../../components/dashboard/quick-actions';
 import { UpcomingList } from '../../components/dashboard/upcoming-list';
 import { ReservationDetailSheet } from '../../components/reservations/reservation-detail-sheet';
@@ -103,11 +104,35 @@ export default function DashboardScreen() {
     setRefreshing(false);
   }, [load]);
 
-  const seated = summary?.tables ? summary.tables.occupied : 0;
-  const capacity = summary?.tables?.total ?? 0;
-
   const today = todayISO();
-  const todayUpcoming = upcoming.filter((r) => r.date === today);
+  const todayUpcoming = useMemo(
+    () => upcoming.filter((r) => r.date === today),
+    [upcoming, today],
+  );
+
+  // Real metrics computed from today's reservations.
+  // We treat "active today" the same as the web dashboard: everything except
+  // cancelled/no_show. seatedCovers = sum of partySize for currently-seated
+  // reservations; expectedCovers = sum of partySize across active rows.
+  const { seatedCovers, expectedCovers, activeReservations } = useMemo(() => {
+    let seatedCovers = 0;
+    let expectedCovers = 0;
+    let activeReservations = 0;
+    for (const r of todayUpcoming) {
+      if (r.status === 'cancelled' || r.status === 'no_show') continue;
+      activeReservations++;
+      expectedCovers += r.partySize ?? 0;
+      if (r.status === 'seated') seatedCovers += r.partySize ?? 0;
+    }
+    return { seatedCovers, expectedCovers, activeReservations };
+  }, [todayUpcoming]);
+
+  const freeTables = summary?.tables?.free ?? 0;
+  const totalTables = summary?.tables?.total ?? 0;
+  const pendingCount = useMemo(
+    () => todayUpcoming.filter((r) => r.status === 'pending').length,
+    [todayUpcoming],
+  );
 
   const seatedList = useMemo(
     () => upcoming.filter((r) => r.status === 'seated'),
@@ -162,8 +187,8 @@ export default function DashboardScreen() {
           <View style={styles.topRow}>
             <View style={styles.topLeft}>
               <StatusRibbon
-                seated={seated}
-                capacity={capacity}
+                seatedCovers={seatedCovers}
+                expectedCovers={expectedCovers}
                 nextReservation={nextReservation}
               />
             </View>
@@ -180,8 +205,8 @@ export default function DashboardScreen() {
         ) : (
           <>
             <StatusRibbon
-              seated={seated}
-              capacity={capacity}
+              seatedCovers={seatedCovers}
+              expectedCovers={expectedCovers}
               nextReservation={nextReservation}
             />
             <View style={styles.section}>
@@ -194,6 +219,15 @@ export default function DashboardScreen() {
             </View>
           </>
         )}
+
+        <StatsGrid
+          reservations={activeReservations}
+          covers={expectedCovers}
+          freeTables={freeTables}
+          totalTables={totalTables}
+          pending={pendingCount}
+          loading={loading && !summary}
+        />
 
         <View style={styles.section}>
           <View style={styles.sectionHeaderRow}>

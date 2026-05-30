@@ -94,6 +94,7 @@ export default function AdminLayout() {
         />
         {/* Secondary screens - hidden from tab bar, reachable via "More" sheet */}
         <Tabs.Screen name="guests" options={{ href: null }} />
+        <Tabs.Screen name="activities" options={{ href: null }} />
         <Tabs.Screen name="settings" options={{ href: null }} />
         <Tabs.Screen name="more" options={{ href: null }} />
         <Tabs.Screen name="tables-plan" options={{ href: null }} />

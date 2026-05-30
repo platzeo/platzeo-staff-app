@@ -6,10 +6,21 @@ import {
   Text,
   View,
 } from 'react-native';
-import Svg, { Circle, Line } from 'react-native-svg';
+import Svg, {
+  Circle,
+  G,
+  Line,
+  Path,
+  Polygon,
+  Polyline,
+  Rect,
+  Text as SvgText,
+} from 'react-native-svg';
 import { Armchair } from 'lucide-react-native';
 import type {
+  Area,
   FloorPlanElement,
+  FloorPoint,
   Table,
   TableShape,
   TableSize,
@@ -46,6 +57,52 @@ const TABLE_DIMS: Record<TableShape, Record<TableSize, { w: number; h: number }>
     lg: { w: 10, h: 10 },
   },
 };
+
+// Same auto-color palette the web editor uses, so mobile renders the same
+// fallback colour when an area has no explicit `color` set yet.
+const AREA_COLOR_PALETTE = [
+  '#ef4444',
+  '#f97316',
+  '#eab308',
+  '#22c55e',
+  '#06b6d4',
+  '#3b82f6',
+  '#8b5cf6',
+  '#ec4899',
+];
+
+function pickAreaColor(seed: string): string {
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) | 0;
+  return AREA_COLOR_PALETTE[Math.abs(h) % AREA_COLOR_PALETTE.length];
+}
+
+function polygonCentroid(points: FloorPoint[]): FloorPoint {
+  if (points.length === 0) return { x: 0, y: 0 };
+  let area = 0;
+  let cx = 0;
+  let cy = 0;
+  for (let i = 0; i < points.length; i++) {
+    const p1 = points[i];
+    const p2 = points[(i + 1) % points.length];
+    const cross = p1.x * p2.y - p2.x * p1.y;
+    area += cross;
+    cx += (p1.x + p2.x) * cross;
+    cy += (p1.y + p2.y) * cross;
+  }
+  area /= 2;
+  if (Math.abs(area) < 1e-6) {
+    // Degenerate polygon — fall back to bounding-box centre.
+    let sx = 0;
+    let sy = 0;
+    for (const p of points) {
+      sx += p.x;
+      sy += p.y;
+    }
+    return { x: sx / points.length, y: sy / points.length };
+  }
+  return { x: cx / (6 * area), y: cy / (6 * area) };
+}
 
 function getTableDims(table: Table): { w: number; h: number } {
   if (table.floorWidth != null && table.floorHeight != null) {
@@ -127,17 +184,21 @@ function getSeatPositions(
 interface FloorPlanViewProps {
   tables: Table[];
   elements: FloorPlanElement[];
+  areas?: Area[];
   selectedTableId: string | null;
   onSelectTable: (table: Table) => void;
   showSeats?: boolean;
+  activeAreaId?: string;
 }
 
 export function FloorPlanView({
   tables,
   elements,
+  areas = [],
   selectedTableId,
   onSelectTable,
   showSeats = true,
+  activeAreaId = 'all',
 }: FloorPlanViewProps) {
   const [canvas, setCanvas] = useState({ w: 0, h: 0 });
 
@@ -153,27 +214,56 @@ export function FloorPlanView({
     [tables],
   );
 
+  const areaById = useMemo(() => {
+    const m = new Map<string, Area>();
+    for (const a of areas) m.set(a.id, a);
+    return m;
+  }, [areas]);
+
+  // Convert world-unit coords (0-100ish, matching legacy data) to canvas pixels.
+  const wx = (x: number) => (x / 100) * canvas.w;
+  const wy = (y: number) => (y / 100) * canvas.h;
+
+  // Bucket elements by type so we can layer them in the right z-order:
+  // areaShape (under) → walls/dividers → doors → labels.
+  const { areaShapes, walls, dividers, doors, labels } = useMemo(() => {
+    const areaShapes: Array<Extract<FloorPlanElement, { type: 'areaShape' }>> = [];
+    const walls: Array<Extract<FloorPlanElement, { type: 'wall' }>> = [];
+    const dividers: Array<Extract<FloorPlanElement, { type: 'divider' }>> = [];
+    const doors: Array<Extract<FloorPlanElement, { type: 'door' }>> = [];
+    const labels: Array<Extract<FloorPlanElement, { type: 'label' }>> = [];
+    for (const el of elements) {
+      if (el.type === 'areaShape') areaShapes.push(el);
+      else if (el.type === 'wall') walls.push(el);
+      else if (el.type === 'divider') dividers.push(el);
+      else if (el.type === 'door') doors.push(el);
+      else if (el.type === 'label') labels.push(el);
+    }
+    return { areaShapes, walls, dividers, doors, labels };
+  }, [elements]);
+
   const comboLines = useMemo(() => {
     const lines: { x1: number; y1: number; x2: number; y2: number }[] = [];
     if (!canvas.w || !canvas.h) return lines;
     const drawn = new Set<string>();
     for (const t of placed) {
       const dims = getTableDims(t);
-      const cx1 = ((t.posX! + dims.w / 2) / 100) * canvas.w;
-      const cy1 = ((t.posY! + dims.h / 2) / 100) * canvas.h;
+      const cx1 = wx(t.posX! + dims.w / 2);
+      const cy1 = wy(t.posY! + dims.h / 2);
       for (const otherId of t.combinableWith ?? []) {
         const pairKey = [t.id, otherId].sort().join(':');
         if (drawn.has(pairKey)) continue;
         const other = placed.find((o) => o.id === otherId);
         if (!other) continue;
         const od = getTableDims(other);
-        const cx2 = ((other.posX! + od.w / 2) / 100) * canvas.w;
-        const cy2 = ((other.posY! + od.h / 2) / 100) * canvas.h;
+        const cx2 = wx(other.posX! + od.w / 2);
+        const cy2 = wy(other.posY! + od.h / 2);
         lines.push({ x1: cx1, y1: cy1, x2: cx2, y2: cy2 });
         drawn.add(pairKey);
       }
     }
     return lines;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placed, canvas.w, canvas.h]);
 
   return (
@@ -186,28 +276,135 @@ export function FloorPlanView({
             style={StyleSheet.absoluteFill}
             pointerEvents="none"
           >
-            {elements.map((el) => {
-              const x1 = (el.x1 / 100) * canvas.w;
-              const y1 = (el.y1 / 100) * canvas.h;
-              const x2 = (el.x2 / 100) * canvas.w;
-              const y2 = (el.y2 / 100) * canvas.h;
-              const isWall = el.type === 'wall';
-              const isDivider = el.type === 'divider';
+            {/* Layer 1 — area shape fills (below everything) */}
+            {areaShapes.map((s) => {
+              const area = areaById.get(s.areaId);
+              const color = s.fillColor ?? area?.color ?? pickAreaColor(s.areaId);
+              const dim = activeAreaId !== 'all' && s.areaId !== activeAreaId;
+              const ptStr = s.points.map((p) => `${wx(p.x)},${wy(p.y)}`).join(' ');
+              const centroid = polygonCentroid(s.points);
               return (
-                <Line
+                <G key={s.id} opacity={dim ? 0.35 : 1}>
+                  <Polygon
+                    points={ptStr}
+                    fill={color}
+                    fillOpacity={0.12}
+                    stroke={color}
+                    strokeOpacity={0.6}
+                    strokeWidth={1.5}
+                    strokeDasharray="6,4"
+                  />
+                  {area && (
+                    <SvgText
+                      x={wx(centroid.x)}
+                      y={wy(centroid.y)}
+                      textAnchor="middle"
+                      fontSize={Math.max(10, canvas.w * 0.025)}
+                      fontWeight="700"
+                      fill={color}
+                      opacity={0.7}
+                    >
+                      {area.name.toUpperCase()}
+                    </SvgText>
+                  )}
+                </G>
+              );
+            })}
+
+            {/* Layer 2 — walls (solid) and dividers (dashed) as polylines */}
+            {dividers.map((el) => {
+              if (el.points.length < 2) return null;
+              const ptStr = el.points.map((p) => `${wx(p.x)},${wy(p.y)}`).join(' ');
+              return (
+                <Polyline
                   key={el.id}
-                  x1={x1}
-                  y1={y1}
-                  x2={x2}
-                  y2={y2}
-                  stroke={isWall ? colors.onSurface : isDivider ? colors.outlineVariant : 'transparent'}
-                  strokeWidth={isWall ? 4 : 2}
-                  strokeDasharray={isDivider ? '6,4' : undefined}
-                  strokeOpacity={isWall ? 0.7 : 0.5}
+                  points={ptStr}
+                  fill="none"
+                  stroke={colors.outlineVariant}
+                  strokeWidth={2}
+                  strokeDasharray="6,4"
+                  strokeOpacity={0.5}
                   strokeLinecap="round"
+                  strokeLinejoin="round"
                 />
               );
             })}
+            {walls.map((el) => {
+              if (el.points.length < 2) return null;
+              const ptStr = el.points.map((p) => `${wx(p.x)},${wy(p.y)}`).join(' ');
+              return (
+                <Polyline
+                  key={el.id}
+                  points={ptStr}
+                  fill="none"
+                  stroke={colors.onSurface}
+                  strokeWidth={4}
+                  strokeOpacity={0.7}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              );
+            })}
+
+            {/* Layer 3 — doors (rect break + swing arc + panel) */}
+            {doors.map((d) => {
+              const cx = wx(d.x);
+              const cy = wy(d.y);
+              const w = (d.width / 100) * canvas.w; // door width in px
+              const half = w / 2;
+              return (
+                <G
+                  key={d.id}
+                  transform={`translate(${cx} ${cy}) rotate(${d.angle})`}
+                >
+                  <Rect
+                    x={-half}
+                    y={-1.5}
+                    width={w}
+                    height={3}
+                    fill={colors.surfaceDim}
+                  />
+                  <Path
+                    d={`M ${half} 0 A ${w} ${w} 0 0 1 ${-half} ${w}`}
+                    fill="none"
+                    stroke={colors.onSurfaceVariant}
+                    strokeWidth={1}
+                    strokeOpacity={0.8}
+                  />
+                  <Line
+                    x1={-half}
+                    y1={0}
+                    x2={-half}
+                    y2={w}
+                    stroke={colors.onSurface}
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                  />
+                </G>
+              );
+            })}
+
+            {/* Layer 4 — text labels */}
+            {labels.map((l) => {
+              const fs = Math.max(10, ((l.fontSize ?? 2.6) / 100) * canvas.w);
+              return (
+                <G
+                  key={l.id}
+                  transform={`translate(${wx(l.x)} ${wy(l.y)}) rotate(${l.rotation ?? 0})`}
+                >
+                  <SvgText
+                    textAnchor="middle"
+                    fontSize={fs}
+                    fontWeight="700"
+                    fill={colors.onSurfaceVariant}
+                  >
+                    {l.text}
+                  </SvgText>
+                </G>
+              );
+            })}
+
+            {/* Layer 5 — combination dotted lines between paired tables */}
             {comboLines.map((l, i) => (
               <Line
                 key={`combo-${i}`}
@@ -237,8 +434,8 @@ export function FloorPlanView({
 
           {placed.map((t) => {
             const dims = getTableDims(t);
-            const leftPx = (t.posX! / 100) * canvas.w;
-            const topPx = (t.posY! / 100) * canvas.h;
+            const leftPx = wx(t.posX!);
+            const topPx = wy(t.posY!);
             const rectW = (dims.w / 100) * canvas.w;
             const rectH = (dims.h / 100) * canvas.h;
             const isRound = (t.shape ?? 'rect') === 'round';
@@ -251,6 +448,8 @@ export function FloorPlanView({
             const subPx = Math.max(8, rectW * 0.09);
             const dotPx = Math.max(4, rectW * 0.07);
             const seats = showSeats ? getSeatPositions(t, widthPx, heightPx) : [];
+            const dim =
+              activeAreaId !== 'all' && (t.areaId ?? null) !== activeAreaId;
 
             return (
               <View
@@ -264,6 +463,7 @@ export function FloorPlanView({
                   height: heightPx,
                   transform: [{ rotate: `${rotation}deg` }],
                   zIndex: isSelected ? 10 : 2,
+                  opacity: dim ? 0.4 : 1,
                 }}
               >
                 {seats.map((s, i) => (
@@ -390,4 +590,4 @@ const styles = StyleSheet.create({
   },
 });
 
-export { STATUS_COLOR, STATUS_TINT };
+export { STATUS_COLOR, STATUS_TINT, pickAreaColor };

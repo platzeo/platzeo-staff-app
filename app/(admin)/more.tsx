@@ -8,6 +8,7 @@ import {
   LogOut,
   QrCode,
   Shield,
+  Gamepad2,
 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { useAuth } from '../../lib/auth-context';
@@ -31,6 +32,12 @@ export default function MoreScreen() {
       label: 'Gäste',
       icon: Users,
       onPress: () => router.push('/(admin)/guests'),
+    },
+    {
+      key: 'activities',
+      label: 'Aktivitäten',
+      icon: Gamepad2,
+      onPress: () => router.push('/(admin)/activities'),
     },
     {
       key: 'scan',

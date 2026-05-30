@@ -103,6 +103,7 @@ export interface Table {
   id: string;
   name: string;
   area: string | null;
+  areaId?: string | null;
   minCapacity: number;
   maxCapacity: number;
   status: TableStatus;
@@ -118,19 +119,64 @@ export interface Table {
   floorHeight?: number | null;
   seatLayout?: SeatLayout | null;
   combinableWith?: string[];
+  combiSeatsLost?: Record<string, number>;
   // Legacy aliases kept for backwards-compat with call sites that predate posX/posY
   positionX?: number | null;
   positionY?: number | null;
 }
 
-export interface FloorPlanElement {
+export interface FloorPoint {
+  x: number;
+  y: number;
+}
+
+export type FloorPlanElement =
+  | {
+      id: string;
+      type: 'wall';
+      points: FloorPoint[];
+      thickness?: number;
+    }
+  | {
+      id: string;
+      type: 'divider';
+      points: FloorPoint[];
+    }
+  | {
+      id: string;
+      type: 'door';
+      x: number;
+      y: number;
+      width: number;
+      angle: number;
+      wallId?: string;
+    }
+  | {
+      id: string;
+      type: 'label';
+      x: number;
+      y: number;
+      text: string;
+      fontSize?: number;
+      rotation?: number;
+    }
+  | {
+      id: string;
+      type: 'areaShape';
+      areaId: string;
+      points: FloorPoint[];
+      fillColor?: string;
+    };
+
+export type FloorPlanElementType = FloorPlanElement['type'];
+
+export interface Area {
   id: string;
-  type: 'wall' | 'divider' | 'label';
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  label?: string;
+  restaurantId: string;
+  name: string;
+  isActive: boolean;
+  isOnlineBookable: boolean;
+  color: string | null;
 }
 
 export interface Restaurant {
@@ -231,7 +277,174 @@ function normalizeTable(raw: any): Table {
       : area && typeof area === 'object' && typeof area.name === 'string'
         ? area.name
         : null;
-  return { ...raw, area: areaName };
+  const areaId =
+    raw?.areaId ??
+    (area && typeof area === 'object' && typeof area.id === 'string'
+      ? area.id
+      : null);
+  return { ...raw, area: areaName, areaId };
+}
+
+// Old DB rows used a line shape: { type, x1, y1, x2, y2, label? }.
+// The new editor stores polylines, doors, point labels, and area shapes.
+// Migrate on read so the mobile app handles both at once.
+function migrateFloorPlanElement(raw: any): FloorPlanElement | null {
+  if (!raw || typeof raw !== 'object' || !raw.id || !raw.type) return null;
+
+  if (Array.isArray(raw.points)) return raw as FloorPlanElement;
+  if (raw.type === 'door' && typeof raw.width === 'number') return raw as FloorPlanElement;
+  if (raw.type === 'areaShape' && typeof raw.areaId === 'string') return raw as FloorPlanElement;
+  if (raw.type === 'label' && typeof raw.text === 'string' && typeof raw.x === 'number') {
+    return raw as FloorPlanElement;
+  }
+
+  const x1 = typeof raw.x1 === 'number' ? raw.x1 : null;
+  const y1 = typeof raw.y1 === 'number' ? raw.y1 : null;
+  const x2 = typeof raw.x2 === 'number' ? raw.x2 : null;
+  const y2 = typeof raw.y2 === 'number' ? raw.y2 : null;
+  if (x1 == null || y1 == null || x2 == null || y2 == null) return null;
+  const id = String(raw.id);
+  if (raw.type === 'wall') {
+    return { id, type: 'wall', points: [{ x: x1, y: y1 }, { x: x2, y: y2 }] };
+  }
+  if (raw.type === 'divider') {
+    return { id, type: 'divider', points: [{ x: x1, y: y1 }, { x: x2, y: y2 }] };
+  }
+  if (raw.type === 'label') {
+    const text = typeof raw.label === 'string' ? raw.label : '';
+    return { id, type: 'label', x: (x1 + x2) / 2, y: (y1 + y2) / 2, text };
+  }
+  return null;
+}
+
+export function migrateFloorPlanElements(raw: unknown): FloorPlanElement[] {
+  if (!Array.isArray(raw)) return [];
+  const out: FloorPlanElement[] = [];
+  for (const r of raw) {
+    const m = migrateFloorPlanElement(r);
+    if (m) out.push(m);
+  }
+  return out;
+}
+
+// ── Aktivitäten (resource) types ──────────────────────────────────
+
+export type ResourcePriceMode =
+  | 'free'
+  | 'per_hour'
+  | 'per_booking'
+  | 'per_person';
+
+export type ResourceBookingStatus =
+  | 'pending'
+  | 'confirmed'
+  | 'cancelled'
+  | 'completed'
+  | 'no_show';
+
+export interface ResourceCategory {
+  id: string;
+  restaurantId: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  icon: string | null;
+  sortOrder: number;
+  isActive: boolean;
+}
+
+export interface Resource {
+  id: string;
+  restaurantId: string;
+  categoryId: string | null;
+  name: string;
+  description: string | null;
+  imageUrl: string | null;
+  quantity: number;
+  maxPartySize: number;
+  minDurationMinutes: number;
+  maxDurationMinutes: number;
+  slotIntervalMinutes: number;
+  minAdvanceHours: number;
+  maxAdvanceDays: number;
+  bufferMinutes: number;
+  priceMode: ResourcePriceMode;
+  priceCents: number;
+  taxRate: number;
+  cancellationHours: number;
+  confirmationMode: 'instant' | 'request';
+  isOnlineBookable: boolean;
+  isActive: boolean;
+  useRestaurantHours: boolean;
+  sortOrder: number;
+}
+
+export interface ResourceBookingGuest {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  phone: string | null;
+}
+
+export interface ResourceBooking {
+  id: string;
+  restaurantId: string;
+  resourceId: string;
+  guestId: string;
+  startsAt: string; // ISO timestamp
+  endsAt: string;   // ISO timestamp
+  partySize: number;
+  status: ResourceBookingStatus;
+  priceCents: number;
+  notes: string | null;
+  source: 'online' | 'phone' | 'walkin' | 'google' | 'api';
+  createdAt: string;
+  updatedAt: string;
+  resource: { id: string; name: string } | null;
+  guest: ResourceBookingGuest | null;
+}
+
+export function resourceBookingStatusLabel(s: ResourceBookingStatus | string) {
+  switch (s) {
+    case 'pending':
+      return 'Offen';
+    case 'confirmed':
+      return 'Bestätigt';
+    case 'cancelled':
+      return 'Storniert';
+    case 'completed':
+      return 'Abgeschlossen';
+    case 'no_show':
+      return 'No-Show';
+    default:
+      return String(s);
+  }
+}
+
+export function formatPriceCents(cents: number) {
+  return new Intl.NumberFormat('de-DE', {
+    style: 'currency',
+    currency: 'EUR',
+  }).format(cents / 100);
+}
+
+export function priceLabelFor(
+  mode: ResourcePriceMode,
+  cents: number,
+): string | null {
+  if (mode === 'free' || cents === 0) return null;
+  const formatted = formatPriceCents(cents);
+  switch (mode) {
+    case 'per_hour':
+      return `${formatted} / Stunde`;
+    case 'per_booking':
+      return `${formatted} pro Buchung`;
+    case 'per_person':
+      return `${formatted} pro Person`;
+    default:
+      return formatted;
+  }
 }
 
 export const api = {
@@ -264,7 +477,14 @@ export const api = {
     const raw = await request<any[]>('/api/admin/tables');
     return raw.map(normalizeTable);
   },
-  restaurant: () => request<Restaurant>('/api/admin/restaurant'),
+  restaurant: async () => {
+    const raw = await request<any>('/api/admin/restaurant');
+    return {
+      ...raw,
+      floorPlanElements: migrateFloorPlanElements(raw?.floorPlanElements),
+    } as Restaurant;
+  },
+  areas: () => request<Area[]>('/api/admin/areas'),
   tableAvailability: (date: string, time: string, partySize: number) =>
     request<AvailabilityResponse>(
       `/api/admin/tables/availability?date=${date}&time=${time}&partySize=${partySize}`,
@@ -300,6 +520,30 @@ export const api = {
         body: JSON.stringify({ delta, type, note }),
       },
     ),
+  resources: () => request<Resource[]>('/api/admin/resources'),
+  resourceCategories: () =>
+    request<ResourceCategory[]>('/api/admin/resource-categories'),
+  resourceBookings: (opts: { from?: string; limit?: number } = {}) => {
+    const params = new URLSearchParams();
+    if (opts.from) params.set('from', opts.from);
+    if (opts.limit) params.set('limit', String(opts.limit));
+    const qs = params.toString();
+    return request<ResourceBooking[]>(
+      `/api/admin/resource-bookings${qs ? `?${qs}` : ''}`,
+    );
+  },
+  updateResourceBooking: (
+    id: string,
+    input: { status?: ResourceBookingStatus; notes?: string; partySize?: number },
+  ) =>
+    request<ResourceBooking>(`/api/admin/resource-bookings/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    }),
+  deleteResourceBooking: (id: string) =>
+    request<{ success: boolean }>(`/api/admin/resource-bookings/${id}`, {
+      method: 'DELETE',
+    }),
 };
 
 export interface LoyaltyScanResult {
