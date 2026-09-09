@@ -1,10 +1,31 @@
 import { API_BASE } from './config';
-import { getSessionToken } from './auth';
+import { clearSession, getSessionToken } from './auth';
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(
+    public status: number,
+    message: string,
+    /** True when the server rejected the request because this device is locked. */
+    public locked = false,
+  ) {
     super(message);
   }
+}
+
+export const DEVICE_LOCKED_MESSAGE = 'Dieses Gerät wurde gesperrt.';
+
+/**
+ * Called when the server says our session is gone (401) or the device was
+ * locked (403 + `locked: true`). The AuthProvider registers a handler that
+ * drops the in-memory user so the router guard redirects to /login.
+ * The stored session has already been cleared by the time this fires.
+ */
+export type SessionLostHandler = (info: { status: number; locked: boolean; message: string }) => void;
+
+let sessionLostHandler: SessionLostHandler | null = null;
+
+export function setSessionLostHandler(handler: SessionLostHandler | null) {
+  sessionLostHandler = handler;
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -19,6 +40,15 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
+    const locked = res.status === 403 && body.locked === true;
+    if (res.status === 401 || locked) {
+      // Session token is dead server-side: revoked, expired, or device locked.
+      // Forget it locally and let the auth provider bounce the user to /login.
+      await clearSession().catch(() => {});
+      const message = locked ? DEVICE_LOCKED_MESSAGE : body.error || 'Sitzung abgelaufen.';
+      sessionLostHandler?.({ status: res.status, locked, message });
+      throw new ApiError(res.status, message, locked);
+    }
     throw new ApiError(res.status, body.error || `HTTP ${res.status}`);
   }
   if (res.status === 204) return undefined as T;
@@ -149,6 +179,7 @@ export type FloorPlanElement =
       y: number;
       width: number;
       angle: number;
+      flipped?: boolean;
       wallId?: string;
     }
   | {
@@ -502,9 +533,16 @@ export const api = {
     id: string,
     input: { status?: TableStatus; name?: string },
   ) => {
+    // The route only exports PUT. Ops roles (host/manager/owner) may send a
+    // status-only body `{ status }`; a full table body is reserved for admin
+    // roles. Only forward the fields actually given so a status change stays
+    // status-only.
+    const body: { status?: TableStatus; name?: string } = {};
+    if (input.status !== undefined) body.status = input.status;
+    if (input.name !== undefined) body.name = input.name;
     const raw = await request<any>(`/api/admin/tables/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(input),
+      method: 'PUT',
+      body: JSON.stringify(body),
     });
     return normalizeTable(raw);
   },

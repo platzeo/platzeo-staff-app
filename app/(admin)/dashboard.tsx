@@ -12,6 +12,7 @@ import { router } from 'expo-router';
 import { useAuth } from '../../lib/auth-context';
 import { api, DashboardSummary, UpcomingReservation } from '../../lib/api';
 import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
+import { todayISO } from '../../lib/dates';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
 import { StatusRibbon } from '../../components/dashboard/status-ribbon';
 import { StatsGrid } from '../../components/dashboard/stats-grid';
@@ -44,10 +45,6 @@ function todayString() {
     day: '2-digit',
     month: 'long',
   });
-}
-
-function todayISO() {
-  return new Date().toISOString().split('T')[0];
 }
 
 export default function DashboardScreen() {

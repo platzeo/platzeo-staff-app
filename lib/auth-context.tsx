@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import {
   User,
   Restaurant,
@@ -8,6 +9,19 @@ import {
   exchangeQrToken,
   clearSession,
 } from './auth';
+import { setSessionLostHandler } from './api';
+
+// Re-validate the session against the server at most this often when the
+// app returns to the foreground. Every API call already surfaces 401/403,
+// so this only needs to catch devices that sat idle on the dashboard.
+const REVALIDATE_MIN_INTERVAL_MS = 60 * 1000;
+
+type Session = {
+  user: User;
+  restaurant: Restaurant;
+  device: Device | null;
+  expiresAt: Date | null;
+};
 
 interface AuthContextType {
   user: User | null;
@@ -40,36 +54,68 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [expiresAt, setExpiresAt] = useState<Date | null>(null);
   const [loading, setLoading] = useState(true);
   const [lockedMessage, setLockedMessage] = useState<string | null>(null);
+  const lastValidatedAt = useRef(0);
+  const validating = useRef(false);
+
+  const applySession = useCallback((session: Session | null) => {
+    setUser(session?.user ?? null);
+    setRestaurant(session?.restaurant ?? null);
+    setDevice(session?.device ?? null);
+    setExpiresAt(session?.expiresAt ?? null);
+  }, []);
+
+  // Ask the server whether the stored session is still good and mirror the
+  // answer into state. A null result (401, or the 24h offline cap hit)
+  // drops the user so the route guards redirect to /login.
+  const revalidate = useCallback(async () => {
+    if (validating.current) return;
+    validating.current = true;
+    try {
+      const session = await validateSession();
+      applySession(session);
+      lastValidatedAt.current = Date.now();
+    } catch (err) {
+      if (err instanceof DeviceLockedError) {
+        setLockedMessage(err.message);
+        applySession(null);
+        lastValidatedAt.current = Date.now();
+      }
+    } finally {
+      validating.current = false;
+    }
+  }, [applySession]);
 
   useEffect(() => {
-    validateSession()
-      .then((session) => {
-        if (session) {
-          setUser(session.user);
-          setRestaurant(session.restaurant);
-          setDevice(session.device);
-          setExpiresAt(session.expiresAt);
-        }
-      })
-      .catch((err) => {
-        if (err instanceof DeviceLockedError) {
-          setLockedMessage(err.message);
-          setUser(null);
-          setRestaurant(null);
-          setDevice(null);
-          setExpiresAt(null);
-        }
-      })
-      .finally(() => setLoading(false));
-  }, []);
+    revalidate().finally(() => setLoading(false));
+  }, [revalidate]);
+
+  // Any API call that comes back 401 (or 403 + locked) has already wiped the
+  // stored session; drop the in-memory user so the guards send us to /login.
+  useEffect(() => {
+    setSessionLostHandler(({ locked, message }) => {
+      if (locked) setLockedMessage(message);
+      applySession(null);
+    });
+    return () => setSessionLostHandler(null);
+  }, [applySession]);
+
+  // Re-check the session when the app comes back to the foreground, at most
+  // once per minute, so a device locked while the tablet was asleep gets
+  // kicked out without waiting for the next user action.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      if (Date.now() - lastValidatedAt.current < REVALIDATE_MIN_INTERVAL_MS) return;
+      revalidate();
+    });
+    return () => sub.remove();
+  }, [revalidate]);
 
   const loginWithQr = async (token: string) => {
     try {
       const session = await exchangeQrToken(token);
-      setUser(session.user);
-      setRestaurant(session.restaurant);
-      setDevice(session.device);
-      setExpiresAt(session.expiresAt);
+      applySession(session);
+      lastValidatedAt.current = Date.now();
       setLockedMessage(null);
     } catch (err) {
       if (err instanceof DeviceLockedError) {
@@ -81,10 +127,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     await clearSession();
-    setUser(null);
-    setRestaurant(null);
-    setDevice(null);
-    setExpiresAt(null);
+    applySession(null);
   };
 
   const dismissLocked = () => setLockedMessage(null);

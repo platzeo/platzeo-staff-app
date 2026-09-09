@@ -24,10 +24,7 @@
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
       "permissions": [
-        "android.permission.CAMERA",
-        "android.permission.RECORD_AUDIO",
-        "android.permission.CAMERA",
-        "android.permission.RECORD_AUDIO"
+        "android.permission.CAMERA"
       ],
       "package": "com.anonymous.platzeostaff"
     },
@@ -40,7 +37,8 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Kamera wird für den QR-Code-Login benötigt."
+          "cameraPermission": "Kamera wird für den QR-Code-Login benötigt.",
+          "recordAudioAndroid": false
         }
       ]
     ]

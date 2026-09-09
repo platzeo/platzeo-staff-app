@@ -381,7 +381,7 @@ export function FloorPlanView({
               return (
                 <G
                   key={d.id}
-                  transform={`translate(${cx} ${cy}) rotate(${d.angle})`}
+                  transform={`translate(${cx} ${cy}) rotate(${d.angle})${d.flipped ? ' scale(-1, 1)' : ''}`}
                 >
                   <Rect
                     x={-half}

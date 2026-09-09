@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { QrCode, ChevronRight } from 'lucide-react-native';
 import { PlatzeoIcon } from '../components/platzeo-logo';
 import { Button } from '../components/ui/button';
@@ -17,16 +17,51 @@ import { Input } from '../components/ui/input';
 import { useAuth } from '../lib/auth-context';
 import { borderRadius, colors, fonts, fontSize, spacing } from '../lib/theme';
 
+// Same token shape the QR scanner accepts (see app/scan.tsx).
+const TOKEN_RE = /^[a-f0-9]{64}$/;
+
 export default function LoginScreen() {
-  const { loginWithQr } = useAuth();
+  const { loginWithQr, lockedMessage, dismissLocked } = useAuth();
+  // Deep link: platzeo-staff://login?token=<hex64> lands here with `token`.
+  const { token: linkToken } = useLocalSearchParams<{ token?: string | string[] }>();
   const [showManual, setShowManual] = useState(false);
   const [manualToken, setManualToken] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const attemptedLinkToken = useRef<string | null>(null);
 
   const handleScanQr = () => {
     router.push('/scan');
   };
+
+  // Auto-exchange a token that arrived via deep link, once per token.
+  useEffect(() => {
+    const token = Array.isArray(linkToken) ? linkToken[0] : linkToken;
+    if (!token || !TOKEN_RE.test(token)) return;
+    if (attemptedLinkToken.current === token) return;
+    attemptedLinkToken.current = token;
+
+    let cancelled = false;
+    setError('');
+    setLoading(true);
+    loginWithQr(token)
+      .then(() => {
+        if (!cancelled) router.replace('/(admin)/dashboard');
+      })
+      .catch((e: any) => {
+        if (cancelled) return;
+        setShowManual(true);
+        setError(e?.message || 'Login-Link ungültig oder abgelaufen.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // loginWithQr is stable enough for our purposes; re-run only on a new token.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkToken]);
 
   const handleManualLogin = async () => {
     const token = manualToken.trim();
@@ -66,6 +101,15 @@ export default function LoginScreen() {
               <Text style={styles.brand}>platzeo</Text>
               <Text style={styles.tagline}>Melden Sie sich an</Text>
             </View>
+
+            {lockedMessage ? (
+              <Pressable onPress={dismissLocked} style={styles.lockedBanner}>
+                <Text style={styles.lockedText}>{lockedMessage}</Text>
+                <Text style={styles.lockedHint}>
+                  Bitte wenden Sie sich an Ihre Restaurantleitung. Tippen zum Ausblenden.
+                </Text>
+              </Pressable>
+            ) : null}
 
             {/* Primary CTA - QR scan */}
             <Pressable
@@ -144,6 +188,23 @@ const styles = StyleSheet.create({
   logoBlock: {
     alignItems: 'center',
     marginBottom: 40,
+  },
+  lockedBanner: {
+    backgroundColor: colors.errorContainer,
+    borderRadius: borderRadius.sm,
+    padding: spacing.md,
+    marginBottom: spacing.lg,
+    gap: 2,
+  },
+  lockedText: {
+    fontFamily: fonts.sansSemibold,
+    fontSize: fontSize.sm,
+    color: colors.onErrorContainer,
+  },
+  lockedHint: {
+    fontFamily: fonts.sans,
+    fontSize: fontSize.xs,
+    color: colors.onErrorContainer,
   },
   brand: {
     fontFamily: fonts.displayBold,

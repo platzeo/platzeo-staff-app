@@ -12,6 +12,7 @@ import {
   tableLabel,
 } from '../../lib/api';
 import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
+import { todayISO } from '../../lib/dates';
 import { TagFilter } from './tag-filter';
 
 interface NewReservationModalProps {
@@ -19,10 +20,6 @@ interface NewReservationModalProps {
   onClose: () => void;
   initialDate?: string;
   onCreated?: (id: string) => void;
-}
-
-function todayISO() {
-  return new Date().toISOString().split('T')[0];
 }
 
 function validateEmail(e: string) {

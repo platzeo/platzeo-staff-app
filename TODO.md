@@ -63,13 +63,15 @@ Tracking what's still missing. Organized by priority.
 - [ ] **Theme variants** — multi-tenant primary colour override (design system supports it via `--color-primary`).
 - [ ] **Status bar tint** on scan screen (currently light content on dark overlay — verify).
 - [ ] **Tab bar badge** on Reservierungen for pending count.
-- [ ] **Deep linking** — `platzeo-staff://reservation/:id` to jump straight to detail.
+- [x] **Deep linking (login)** — `platzeo-staff://login?token=<hex64>` opens `app/login.tsx`, which reads `token` via `useLocalSearchParams()` and runs the QR exchange automatically.
+- [ ] **Deep linking (reservation)** — `platzeo-staff://reservation/:id` to jump straight to detail.
 
 ---
 
 ## P2 - Infrastructure
 
-- [ ] **Session refresh / renewal** — current session token has no refresh logic; auto-reauth if server rejects.
+- [x] **Session handling** — no refresh token; the QR exchange issues a 365-day bearer that is re-validated against `GET /api/admin/staff-app/session` on cold start and whenever the app returns to the foreground (throttled to once a minute, `lib/auth-context.tsx`). Only a 401 (or 403 + `locked: true`) clears the stored session; 5xx/429/network errors fall back to the cached session, which is refused after 24h without server contact (`MAX_OFFLINE_MS` in `lib/auth.ts`). Any API call that gets 401/locked wipes the session and notifies the `AuthProvider` via `setSessionLostHandler` so the route guards redirect to `/login`. There is no automatic renewal: after 365 days staff re-scan a QR code.
+- [ ] **Android package id** — `app.json` / `build.gradle` still use `com.anonymous.platzeostaff`. Changing it means a new app identity on the device (already-installed APKs would not update in place and the release keystore/upload pairing would need to be redone), so it stays as-is until we deliberately migrate with a fresh install on all tablets.
 - [ ] **Push notifications** — new reservation, cancellation, guest arrival (requires `expo-notifications` + server hooks).
 - [ ] **Realtime updates** — SSE or WebSocket for shift-time changes instead of polling.
 - [ ] **API error mapping** — translate server error codes to German user-facing messages centrally.

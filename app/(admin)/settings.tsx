@@ -98,7 +98,7 @@ export default function SettingsScreen() {
           <Row label="Läuft ab" value={formatDate(expiresAt)} />
           <Row
             label="Hinweis"
-            value="Bei Inaktivität wird das Gerät automatisch abgemeldet."
+            value="Die Sitzung gilt 365 Tage ab QR-Anmeldung. Ohne Serverkontakt läuft sie nach 24 Stunden ab; eine automatische Abmeldung bei Inaktivität gibt es nicht. Der Betreiber kann das Gerät jederzeit im Dashboard sperren."
             wrap
           />
         </Section>

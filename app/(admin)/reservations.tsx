@@ -15,6 +15,7 @@ import { ReservationDetailSheet } from '../../components/reservations/reservatio
 import { NewReservationModal } from '../../components/reservations/new-reservation-modal';
 import { api, UpcomingReservation } from '../../lib/api';
 import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
+import { todayISO, toLocalISODate } from '../../lib/dates';
 
 type Filter = 'today' | 'upcoming' | 'past';
 type StatusFilter =
@@ -26,14 +27,10 @@ type StatusFilter =
   | 'no_show'
   | 'completed';
 
-function todayISO() {
-  return new Date().toISOString().split('T')[0];
-}
-
 function addDays(iso: string, days: number) {
   const d = new Date(iso + 'T00:00:00');
   d.setDate(d.getDate() + days);
-  return d.toISOString().split('T')[0];
+  return toLocalISODate(d);
 }
 
 export default function ReservationsScreen() {

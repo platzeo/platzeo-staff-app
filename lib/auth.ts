@@ -28,7 +28,7 @@ export type UserRole =
   | 'platform_admin'
   | 'org_owner'
   | 'restaurant_owner'
-  | 'restaurant_manager'
+  | 'manager'
   | 'host'
   | 'viewer';
 
@@ -139,7 +139,11 @@ export async function exchangeQrToken(token: string): Promise<{
 
 /**
  * Validate the stored session against the server.
- * Returns null (cleared) if server rejects, or a locked marker if device was locked.
+ *
+ * - 401 → the token is revoked/expired/unknown: clear the stored session, return null.
+ * - 403 with `locked: true` (or `revoked: true`) → device locked: clear, throw DeviceLockedError.
+ * - anything else (5xx, 429, other 403s, timeouts, no network) → treat as
+ *   transient and fall back to the cached session, bounded by MAX_OFFLINE_MS.
  */
 export async function validateSession(): Promise<{
   user: User;
@@ -155,14 +159,26 @@ export async function validateSession(): Promise<{
       headers: { Authorization: `Bearer ${sessionToken}` },
     });
 
-    if (res.status === 403) {
+    if (res.status === 401) {
       await clearSession();
-      throw new DeviceLockedError();
+      return null;
+    }
+
+    if (res.status === 403) {
+      const body = await res.json().catch(() => ({}));
+      if (body?.locked === true || body?.revoked === true) {
+        await clearSession();
+        throw new DeviceLockedError();
+      }
+      // Some other 403 (e.g. tenant suspended): keep the session so the
+      // per-request error can be shown; the offline cap still applies.
+      return getStoredSession();
     }
 
     if (!res.ok) {
-      await clearSession();
-      return null;
+      // 5xx / 429 / anything unexpected: the server is unhappy, not our
+      // session. Do not log the user out over a transient outage.
+      return getStoredSession();
     }
 
     const data = await res.json();

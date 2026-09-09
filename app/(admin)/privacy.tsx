@@ -29,7 +29,7 @@ const sections: Section[] = [
   {
     title: '3. Anmeldung und Sitzung',
     paragraphs: [
-      'Zur Nutzung der App ist eine Anmeldung mit den von Ihrem Arbeitgeber bereitgestellten Zugangsdaten (E-Mail und Passwort) oder per QR-Code-Login erforderlich.',
+      'Zur Nutzung der App ist eine Anmeldung per QR-Code-Login erforderlich: Ihr Arbeitgeber erzeugt im platzeo Dashboard einen einmalig gültigen Login-Code, den Sie mit der App scannen (alternativ kann der Login-Link bzw. das Token manuell eingegeben werden). Dabei wird das Gerät dem Restaurant zugeordnet; der Betreiber kann es jederzeit im Dashboard sperren.',
       'Nach erfolgreicher Anmeldung speichern wir ein Sitzungs-Token sowie Basisinformationen zu Ihrem Konto (Vor- und Nachname, E-Mail, zugeordnete Rolle, Restaurant-ID) verschlüsselt auf Ihrem Gerät über das Betriebssystem-eigene sichere Speichersystem (iOS Keychain bzw. Android Keystore via expo-secure-store).',
       'Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO (Durchführung des Arbeits- bzw. Nutzungsverhältnisses) sowie Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse an sicherer Authentifizierung).',
     ],
@@ -68,7 +68,6 @@ const sections: Section[] = [
     ],
     bullets: [
       'Kamera: für QR-Code-Login und Check-in (siehe Abschnitt 5)',
-      'Mikrofon: wird von der Kamera-Komponente systembedingt mit angefordert, jedoch nicht verwendet und nicht aufgezeichnet',
       'Netzwerk: für die Kommunikation mit der platzeo-API',
       'Sicherer Speicher (Keychain / Keystore): für das Sitzungs-Token',
     ],
@@ -88,7 +87,7 @@ const sections: Section[] = [
   {
     title: '10. Speicherdauer',
     paragraphs: [
-      'Das Sitzungs-Token bleibt bis zum manuellen Abmelden, maximal jedoch 30 Tage, auf Ihrem Gerät gespeichert. Beim Abmelden werden das Token und alle zugehörigen Profildaten aus dem sicheren Speicher entfernt.',
+      'Das Sitzungs-Token bleibt bis zum manuellen Abmelden oder bis zur Sperrung des Gerätes durch den Betreiber, maximal jedoch 365 Tage ab Anmeldung, auf Ihrem Gerät gespeichert. Kann die App den Server länger als 24 Stunden nicht erreichen, wird die zwischengespeicherte Sitzung verworfen und eine erneute Anmeldung ist erforderlich. Eine automatische Abmeldung bei Inaktivität findet nicht statt. Beim Abmelden werden das Token und alle zugehörigen Profildaten aus dem sicheren Speicher entfernt.',
       'Reservierungs- und Gästedaten werden serverseitig entsprechend den Einstellungen des jeweiligen Restaurants aufbewahrt; die App selbst speichert keine dauerhaften Kopien.',
     ],
   },
@@ -103,7 +102,7 @@ const sections: Section[] = [
     title: '12. Änderungen',
     paragraphs: [
       'Diese Datenschutzerklärung wird bei Änderungen unserer Verarbeitung oder der rechtlichen Rahmenbedingungen aktualisiert. Die jeweils aktuelle Fassung ist in der App unter „Menü → Datenschutz" sowie unter www.platzeo.de/datenschutz abrufbar.',
-      'Stand: 17. April 2026',
+      'Stand: 26. August 2026',
     ],
   },
 ];
