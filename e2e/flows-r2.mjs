@@ -1169,8 +1169,19 @@ export const r2Flows = {
   /** "Abmelden" ends the session on the server too (needs the DELETE route). */
   async signout() {
     await this.ensureDashboard();
-    const deviceId = this.deviceId();
-    const live = () => Number(sql(`select count(*) from oauth_tokens where device_id = '${deviceId}' and revoked_at is null`)[0]);
+    // Counted over every Android device of the restaurant: with a second
+    // emulator logged in at the same restaurant, "the device seen last" can
+    // be the other one. Nothing else may sign in or out there meanwhile.
+    const slug = this.opts.slug || 'alte-muehle';
+    const live = () =>
+      Number(
+        sql(
+          `select count(*) from oauth_tokens t
+             join staff_devices d on d.id = t.device_id
+             join restaurants r on r.id = d.restaurant_id
+            where r.slug = '${slug}' and d.platform = 'android' and t.revoked_at is null`,
+        )[0],
+      );
     const before = live();
     await tapId(this.serial, 'open-menu');
     await waitForId(this.serial, 'menu-logout');
@@ -1182,7 +1193,7 @@ export const r2Flows = {
     await sleep(1500);
     const after = live();
     this.check('Abmelden returns to the login', true);
-    this.check('Abmelden ends the session on the server', before > 0 && after === before - 1, `live sessions of the device: ${before} -> ${after}`);
+    this.check('Abmelden ends the session on the server', before > 0 && after === before - 1, `live sessions of the restaurant's Android devices: ${before} -> ${after}`);
     await this.login();
   },
 };
