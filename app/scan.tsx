@@ -12,7 +12,10 @@ import { goBack } from '../components/dashboard/screen-header';
 import { borderRadius, cameraColors, fonts, fontSize, spacing, type Palette } from '../lib/theme';
 import { useStyles, useTheme } from '../lib/theme-context';
 
-const LOGIN_QR = /^platzeo-staff:\/\/login\?token=([a-f0-9]{64})$/;
+// Both link forms carry the same code. `platzeo-staff://` is what the
+// dashboard shows today and what the old apps also claim; only this app
+// answers to `com.platzeo.staff://` (the two schemes of app.json).
+const LOGIN_QR = /^(?:platzeo-staff|com\.platzeo\.staff):\/\/login\?token=([a-f0-9]{64})$/;
 
 /** Scans the login QR code from the web dashboard. */
 export default function ScanScreen() {
