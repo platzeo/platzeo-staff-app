@@ -1,10 +1,15 @@
 /**
  * One place that turns a failed request into something staff can read.
  *
- * The server answers with `{ error, code? }`. Codes exist on the permission
- * layer only; many routes still send a bare English or German sentence. So
- * the order here is: code, then known English sentences, then a German
- * sentence from the server as it is, then the HTTP status.
+ * The server answers with `{ error, code }`: `code` is stable, `error` is a
+ * German sentence that can be shown as it is and is often more exact than
+ * the default of its code ("Tisch nicht gefunden"). The list of codes is
+ * `.full-pass/reports/admin-api-error-codes.md`.
+ *
+ * So the order is: the codes this app has a sentence of its own for
+ * (`OWN_SENTENCE`: where the app knows more than the server, or has to say
+ * what to do next on this device), then the server's sentence, then the
+ * default of the code (`CODES`), then the HTTP status.
  */
 import { refusedMessage } from './permissions';
 
@@ -81,19 +86,93 @@ export const MESSAGES = {
     'Der Server hat nicht rechtzeitig geantwortet. Bitte versuchen Sie es erneut. Falls der Code dann nicht mehr gilt, scannen Sie bitte einen neuen QR-Code.',
 } as const;
 
-const BY_CODE: Record<string, string> = {
+/**
+ * Codes for which the app's sentence wins over the server's: it names what
+ * to do on this device, which the server's general sentence cannot.
+ */
+const OWN_SENTENCE: Record<string, string> = {
   UNAUTHENTICATED: MESSAGES.unauthorized,
-  FORBIDDEN: MESSAGES.forbidden,
+  DEVICE_LOCKED: MESSAGES.locked,
+  LOGIN_CODE_INVALID: MESSAGES.loginCodeSpent,
+  NOT_A_MEMBER: MESSAGES.sessionRemovedFromTeam,
   NOT_FOUND: MESSAGES.not_found,
   RATE_LIMITED: MESSAGES.rate_limited,
   NO_RESTAURANT: 'Diesem Gerät ist kein Restaurant mehr zugeordnet. Bitte melden Sie sich neu an.',
-  TENANT_LOCKED: 'Dieses Restaurant ist gesperrt. Bitte wenden Sie sich an den Platzeo-Support.',
   BILLING_PAUSED:
     'Das Abonnement des Restaurants ist pausiert. Neue Reservierungen und Walk-ins können erst wieder eingetragen werden, wenn ein Tarif aktiv ist. Bestehende Reservierungen bleiben bearbeitbar.',
-  LOYALTY_ADDON_REQUIRED: 'Das Treueprogramm ist für dieses Restaurant nicht gebucht.',
-  DEVICE_LOCKED: MESSAGES.locked,
-  RESTAURANT_ARCHIVED:
-    'Dieses Restaurant ist archiviert. Neue Einträge sind nicht mehr möglich.',
+  INTERNAL_ERROR: MESSAGES.server,
+  INVALID_JSON: MESSAGES.unknown,
+  INVALID_PATH: MESSAGES.unknown,
+  MISSING_PARAMETER: MESSAGES.unknown,
+  INVALID_PARAMETER: MESSAGES.unknown,
+  STREAM_UNAVAILABLE: MESSAGES.server,
+  TOO_MANY_STREAMS: MESSAGES.rate_limited,
+};
+
+/**
+ * Every code a route the app calls can answer with, and the sentence shown
+ * when the server sent none. Codes of routes the app never calls (team,
+ * roles, webhooks, analytics, platform, uploads) are not listed: they fall
+ * through to the server's sentence like any code that is added later.
+ */
+const CODES: Record<string, { kind: ErrorKind; message: string }> = {
+  // Permission layer and tenant gate
+  UNAUTHENTICATED: { kind: 'unauthorized', message: MESSAGES.unauthorized },
+  FORBIDDEN: { kind: 'forbidden', message: MESSAGES.forbidden },
+  NO_RESTAURANT: { kind: 'forbidden', message: OWN_SENTENCE.NO_RESTAURANT },
+  TENANT_LOCKED: {
+    kind: 'forbidden',
+    message: 'Dieses Restaurant ist gesperrt. Bitte wenden Sie sich an den Platzeo-Support.',
+  },
+  RESTAURANT_ARCHIVED: {
+    kind: 'forbidden',
+    message: 'Dieses Restaurant ist archiviert. Neue Einträge sind nicht mehr möglich.',
+  },
+  BILLING_PAUSED: { kind: 'forbidden', message: OWN_SENTENCE.BILLING_PAUSED },
+  LOYALTY_ADDON_REQUIRED: { kind: 'forbidden', message: 'Das Treueprogramm ist für dieses Restaurant nicht gebucht.' },
+  NOT_FOUND: { kind: 'not_found', message: MESSAGES.not_found },
+  // Any route
+  INVALID_JSON: { kind: 'validation', message: MESSAGES.unknown },
+  INVALID_PATH: { kind: 'validation', message: MESSAGES.unknown },
+  VALIDATION_FAILED: { kind: 'validation', message: MESSAGES.validation },
+  MISSING_PARAMETER: { kind: 'validation', message: MESSAGES.unknown },
+  INVALID_PARAMETER: { kind: 'validation', message: MESSAGES.unknown },
+  NO_CHANGES: { kind: 'validation', message: 'Es wurde nichts geändert.' },
+  RATE_LIMITED: { kind: 'rate_limited', message: MESSAGES.rate_limited },
+  MAIL_FAILED: {
+    kind: 'server',
+    message: 'Die E-Mail konnte nicht gesendet werden. Bitte versuchen Sie es später erneut.',
+  },
+  INTERNAL_ERROR: { kind: 'server', message: MESSAGES.server },
+  // Login and session
+  DEVICE_LOCKED: { kind: 'locked', message: MESSAGES.locked },
+  LOGIN_CODE_INVALID: { kind: 'unauthorized', message: MESSAGES.loginCodeSpent },
+  NOT_A_MEMBER: { kind: 'forbidden', message: MESSAGES.sessionRemovedFromTeam },
+  // Reservations and tables
+  INVALID_TABLE: { kind: 'validation', message: 'Dieser Tisch kann nicht gewählt werden.' },
+  TABLE_NOT_AVAILABLE: { kind: 'conflict', message: 'Dieser Tisch ist zu dieser Zeit nicht frei.' },
+  TABLE_OCCUPIED: {
+    kind: 'conflict',
+    message: 'An diesem Tisch sitzt noch eine Gruppe. Die Reservierung muss zuerst abgeschlossen werden.',
+  },
+  INVALID_STATUS_CHANGE: {
+    kind: 'conflict',
+    message: 'Dieser Schritt ist beim jetzigen Status der Reservierung nicht möglich. Bitte laden Sie neu.',
+  },
+  // Guests and loyalty
+  EMAIL_TAKEN: { kind: 'conflict', message: 'Diese E-Mail-Adresse gehört bereits zu einem anderen Gast.' },
+  GUEST_HAS_NO_EMAIL: { kind: 'validation', message: 'Für diesen Gast ist keine E-Mail-Adresse gespeichert.' },
+  CARD_EXPIRED: { kind: 'conflict', message: 'Diese Treuekarte ist abgelaufen.' },
+  // Activities and events
+  RESOURCE_FULL: { kind: 'conflict', message: 'In dieser Zeit ist die Aktivität schon ausgebucht.' },
+  RESOURCE_INACTIVE: {
+    kind: 'conflict',
+    message: 'Diese Aktivität ist deaktiviert und kann nicht gebucht werden.',
+  },
+  EVENT_FULL: { kind: 'conflict', message: 'So viele Plätze sind bei dieser Veranstaltung nicht mehr frei.' },
+  // Event stream
+  STREAM_UNAVAILABLE: { kind: 'server', message: MESSAGES.server },
+  TOO_MANY_STREAMS: { kind: 'rate_limited', message: MESSAGES.rate_limited },
 };
 
 /**
@@ -113,36 +192,9 @@ export function sessionEndMessage(reason: unknown): string {
   }
 }
 
-/** English sentences the server still sends, lower-cased. */
-const BY_SERVER_SENTENCE: Record<string, string> = {
-  'validation failed': MESSAGES.validation,
-  'invalid payload': MESSAGES.validation,
-  'invalid table': 'Dieser Tisch kann nicht gewählt werden.',
-  'invalid or expired token': MESSAGES.loginCodeSpent,
-  'invalid token': MESSAGES.loginCodeSpent,
-  'token is required': 'Bitte geben Sie einen Code ein.',
-  'session expired': MESSAGES.unauthorized,
-  'too many requests': MESSAGES.rate_limited,
-  'rate limit exceeded. try again later.': MESSAGES.rate_limited,
-  'device is locked': MESSAGES.locked,
-  'device is locked. contact your manager.': MESSAGES.locked,
-  'device is locked. unlock it before re-authenticating.': MESSAGES.locked,
-  'device not found': 'Dieses Gerät ist dem Restaurant nicht mehr bekannt. Bitte melden Sie sich neu an.',
-  'device fingerprint is required': MESSAGES.unknown,
-  'device upsert failed': MESSAGES.server,
-  'user not found': 'Das Konto zu diesem Code gibt es nicht mehr.',
-  'no restaurant assigned': BY_CODE.NO_RESTAURANT,
-  'no fields to update': 'Es wurde nichts geändert.',
-  'no changes': 'Es wurde nichts geändert.',
-  'guest has no email': 'Für diesen Gast ist keine E-Mail-Adresse hinterlegt.',
-  unauthorized: MESSAGES.unauthorized,
-  forbidden: MESSAGES.forbidden,
-  'not found': MESSAGES.not_found,
-  'internal server error': MESSAGES.server,
-};
-
-// Words that give an English sentence away. A German sentence from the
-// server is shown as it is; an unknown English one falls back to the status.
+// Words that give an English sentence away. The admin API answers in German;
+// a sentence from somewhere else (a gateway, a framework error page) is not
+// shown and the code or the status decides instead.
 const ENGLISH_HINT =
   /\b(the|is|are|not|required|invalid|failed|found|must|too|already|cannot|can't|unauthorized|forbidden|expired|error|missing|query|parameter|parameters|please|try|later|unknown|denied)\b/i;
 
@@ -172,22 +224,19 @@ export function errorFromResponse(status: number, body: unknown): ApiError {
   const locked =
     code === 'DEVICE_LOCKED' || (status === 403 && (data.locked === true || data.revoked === true));
 
-  let kind = locked ? 'locked' : kindForStatus(status);
+  const known = code ? CODES[code] : undefined;
+  let kind: ErrorKind = locked ? 'locked' : (known?.kind ?? kindForStatus(status));
   let message: string | undefined;
+  const fromServer = serverSentence && status < 500 && looksGerman(serverSentence) ? serverSentence : undefined;
 
   if (locked) message = MESSAGES.locked;
   // A missing permission: say which one, when the server names it.
   if (!message && code === 'FORBIDDEN') message = refusedMessage(data.permission) ?? undefined;
-  // Refused because the restaurant is archived: the server's sentence says
-  // what exactly cannot be done any more, so it goes first.
-  if (!message && code === 'RESTAURANT_ARCHIVED' && serverSentence && looksGerman(serverSentence)) {
-    message = serverSentence;
-  }
-  if (!message && code) message = BY_CODE[code];
-  if (!message && serverSentence) message = BY_SERVER_SENTENCE[serverSentence.toLowerCase()];
-  if (!message && serverSentence && status < 500 && looksGerman(serverSentence)) {
-    message = serverSentence;
-  }
+  if (!message && code) message = OWN_SENTENCE[code];
+  // The server's sentence is the most exact one: it names the table, the
+  // field, or what an archived restaurant can still do.
+  if (!message) message = fromServer;
+  if (!message) message = known?.message;
   if (!message) message = MESSAGES[kind];
   if (message === MESSAGES.locked) kind = 'locked';
 

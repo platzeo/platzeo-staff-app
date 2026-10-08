@@ -712,7 +712,7 @@ export const api = {
       body: JSON.stringify(input),
     }),
   updateReservation: (id: string, input: UpdateReservationInput) =>
-    request<Reservation & { guestNotified?: GuestNotified }>(`/api/admin/reservations/${id}`, {
+    request<Reservation & { guestNotified?: GuestNotified; declined?: boolean }>(`/api/admin/reservations/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(input),
     }),
@@ -836,7 +836,7 @@ export const api = {
     ),
   updateResourceBooking: (
     id: string,
-    input: { status?: ResourceBookingStatus; notes?: string; partySize?: number },
+    input: { status?: ResourceBookingStatus; notes?: string; partySize?: number; force?: boolean },
   ) =>
     request<ResourceBooking>(`/api/admin/resource-bookings/${id}`, {
       method: 'PATCH',

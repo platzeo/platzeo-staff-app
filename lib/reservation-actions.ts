@@ -93,6 +93,8 @@ export function wayBack(current: ReservationStatus): { to: ReservationStatus; la
 }
 
 const NOTIFIED = ' Der Gast wurde per E-Mail informiert.';
+/** Cancelling a request that was never confirmed turns it down. */
+const DECLINED_MESSAGE = 'Anfrage abgelehnt.';
 
 type Row = Pick<UpcomingReservation, 'id' | 'time' | 'partySize' | 'guest' | 'status'>;
 
@@ -124,8 +126,9 @@ export function useReservationActions(onChanged?: (updated: Reservation) => void
             canFollow(status, previous) &&
             can(PERMISSION.reservationsStatus) &&
             (status !== 'cancelled' || can(PERMISSION.reservationsCancel));
+          const done = updated.declined ? DECLINED_MESSAGE : (DONE_MESSAGE[status] ?? 'Gespeichert.');
           toast.success(
-            `${DONE_MESSAGE[status] ?? 'Gespeichert.'}${told}`,
+            `${done}${told}`,
             undoable
               ? { label: 'Rückgängig', onPress: () => void apply({ ...r, status }, previous, true) }
               : undefined,
@@ -151,13 +154,20 @@ export function useReservationActions(onChanged?: (updated: Reservation) => void
       if (status !== 'cancelled' && status !== 'no_show') return apply(r, status);
       return new Promise((resolve) => {
         const cancel = status === 'cancelled';
+        // A request that waits for an answer is turned down, not cancelled:
+        // the guest's mail says so too.
+        const decline = cancel && r.status === 'pending';
         Alert.alert(
-          cancel ? 'Reservierung absagen?' : 'Als No-Show markieren?',
+          decline ? 'Anfrage ablehnen?' : cancel ? 'Reservierung absagen?' : 'Als No-Show markieren?',
           who,
           [
-            { text: cancel ? 'Nicht absagen' : 'Abbrechen', style: 'cancel', onPress: () => resolve(null) },
             {
-              text: cancel ? 'Absagen' : 'No-Show',
+              text: decline ? 'Nicht ablehnen' : cancel ? 'Nicht absagen' : 'Abbrechen',
+              style: 'cancel',
+              onPress: () => resolve(null),
+            },
+            {
+              text: decline ? 'Ablehnen' : cancel ? 'Absagen' : 'No-Show',
               style: 'destructive',
               onPress: () => resolve(apply(r, status)),
             },

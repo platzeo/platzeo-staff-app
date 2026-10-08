@@ -229,7 +229,10 @@ export async function exchangeQrToken(token: string): Promise<Session> {
         continue;
       }
       if (err.kind === 'timeout') throw new ApiError('timeout', MESSAGES.loginTimeout);
-      if (err.status === 403 || err.code === 'DEVICE_LOCKED') throw new DeviceLockedError(MESSAGES.locked);
+      // 403 or 409 `DEVICE_LOCKED`. Another 403 (the person left the team,
+      // the restaurant is locked) keeps its own sentence.
+      if (err.locked || err.code === 'DEVICE_LOCKED') throw new DeviceLockedError(MESSAGES.locked);
+      if (err.status === 403 && !err.code) throw new DeviceLockedError(MESSAGES.locked);
       // 401: unknown, expired or already used. The user needs a new code.
       if (err.status === 401) {
         throw new ApiError('unauthorized', MESSAGES.loginCodeSpent, { status: 401 });

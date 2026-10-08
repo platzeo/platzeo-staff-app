@@ -26,7 +26,7 @@ import {
 } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
 import { instantToISODate, todayISO } from '../../lib/dates';
-import { messageFor } from '../../lib/errors';
+import { ApiError, messageFor } from '../../lib/errors';
 import { useAppEvent } from '../../lib/events';
 import { haptics } from '../../lib/haptics';
 import { useLayout } from '../../lib/layout';
@@ -414,16 +414,25 @@ function BookingSheet({
   const mayDelete = can(PERMISSION.resourceBookingsDelete);
   const [working, setWorking] = useState<string | null>(null);
 
-  async function setStatus(status: ResourceBookingStatus) {
+  async function setStatus(status: ResourceBookingStatus, force = false) {
     if (!booking) return;
     setWorking(status);
     try {
-      const updated = await api.updateResourceBooking(booking.id, { status });
+      const updated = await api.updateResourceBooking(booking.id, force ? { status, force: true } : { status });
       // The answer has no resource and guest objects; keep the ones we have.
       onUpdated({ ...booking, ...updated, resource: booking.resource, guest: booking.guest });
       haptics.success();
       toast.success(DONE_MESSAGE[status]);
     } catch (e) {
+      if (e instanceof ApiError && e.code === 'RESOURCE_FULL' && !force) {
+        // Bringing a cancelled booking back while its place is taken: staff
+        // may know that the other guests have left.
+        Alert.alert('Trotzdem zurückholen?', `${e.message} Sie können die Buchung trotzdem wieder eintragen.`, [
+          { text: 'Abbrechen', style: 'cancel' },
+          { text: 'Zurückholen', onPress: () => void setStatus(status, true) },
+        ]);
+        return;
+      }
       haptics.warning();
       toast.error(messageFor(e, 'Die Buchung konnte nicht geändert werden.'));
     } finally {
