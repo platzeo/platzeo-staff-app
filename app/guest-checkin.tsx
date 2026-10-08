@@ -220,6 +220,9 @@ export default function GuestCheckinScreen() {
               : prev,
           )
         }
+        onReplaced={(fresh) =>
+          setOutcome((prev) => (prev && prev.kind === 'loyalty' ? { kind: 'loyalty', data: fresh } : prev))
+        }
       />
     ) : outcome.kind === 'seat' ? (
       <View style={styles.card} testID="checkin-seat">
@@ -322,6 +325,7 @@ function LoyaltyCard({
   onDone,
   onAgain,
   onUpdated,
+  onReplaced,
 }: {
   data: LoyaltyScanResult;
   onDone: () => void;
@@ -331,6 +335,8 @@ function LoyaltyCard({
     pointsBalance: number;
     redeemedCount: number;
   }) => void;
+  /** Put a freshly read card in place of this one (after a write). */
+  onReplaced?: (data: LoyaltyScanResult) => void;
 }) {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
@@ -339,6 +345,20 @@ function LoyaltyCard({
   const mayRedeem = can(PERMISSION.loyaltyRedeem);
   const [working, setWorking] = useState<'stamp' | 'redeem' | null>(null);
   const { card, program, guest } = data;
+  // The server lists what the card can redeem, with the reason when it
+  // cannot. An older server sends no list; then only the main reward is
+  // offered and the server decides when the button is pressed.
+  const rewards = data.rewards ?? null;
+
+  // After a write the balance decides again what can be redeemed.
+  async function refresh() {
+    if (!rewards || !onReplaced) return;
+    try {
+      onReplaced(await api.loyaltyCardByNumber(card.cardNumber));
+    } catch {
+      // The balance on screen is already the new one.
+    }
+  }
   const isStamp = program.mode === 'stamp';
   // What the main reward costs in points is not part of the scan answer.
   const full = useQuery(() => api.loyaltyProgram(), [program.id], {
@@ -359,6 +379,7 @@ function LoyaltyCard({
       onUpdated(updated);
       haptics.success();
       toast.success(isStamp ? 'Stempel eingetragen.' : `${delta} Punkte gutgeschrieben.`);
+      void refresh();
     } catch (e) {
       haptics.warning();
       toast.error(messageFor(e, 'Die Karte konnte nicht gestempelt werden.'));
@@ -367,14 +388,15 @@ function LoyaltyCard({
     }
   }
 
-  async function redeem() {
+  async function redeem(rewardId: string | null = null) {
     setWorking('redeem');
     try {
       // The server checks the balance and books the redemption.
-      const updated = await api.loyaltyRedeem(card.id);
+      const updated = await api.loyaltyRedeem(card.id, rewardId);
       onUpdated(updated);
       haptics.success();
       toast.success(`Prämie eingelöst: ${updated.reward?.title || program.rewardTitle || 'Prämie'}.`);
+      void refresh();
     } catch (e) {
       haptics.warning();
       toast.error(messageFor(e, 'Die Prämie konnte nicht eingelöst werden.'));
@@ -391,7 +413,21 @@ function LoyaltyCard({
       }`,
       [
         { text: 'Abbrechen', style: 'cancel' },
-        { text: 'Einlösen', onPress: redeem },
+        { text: 'Einlösen', onPress: () => void redeem(null) },
+      ],
+    );
+  }
+
+  function askRedeemReward(reward: NonNullable<LoyaltyScanResult['rewards']>[number]) {
+    const unit = isStamp ? 'Stempel' : 'Punkte';
+    Alert.alert(
+      'Prämie einlösen?',
+      `${reward.title} für ${guestName(guest)}${
+        reward.deducts > 0 ? `. ${reward.deducts} ${unit} werden abgezogen.` : '. Das Guthaben bleibt.'
+      }${reward.couponCode ? ` Gutscheincode: ${reward.couponCode}` : ''}`,
+      [
+        { text: 'Abbrechen', style: 'cancel' },
+        { text: 'Einlösen', onPress: () => void redeem(reward.id) },
       ],
     );
   }
@@ -451,7 +487,7 @@ function LoyaltyCard({
             {isStamp ? '1 Stempel eintragen' : `${perVisit} Punkte gutschreiben`}
           </Button>
         ) : null}
-        {canRedeem ? (
+        {canRedeem && !rewards ? (
           <Button
             onPress={askRedeem}
             loading={working === 'redeem'}
@@ -464,6 +500,37 @@ function LoyaltyCard({
           </Button>
         ) : null}
       </View>
+      {rewards && mayRedeem && rewards.length ? (
+        <View style={{ gap: spacing.sm }} testID="loyalty-rewards">
+          <Text style={styles.cardMeta}>Prämien</Text>
+          {rewards.map((r, index) => (
+            <View key={r.id ?? 'main'} style={styles.rewardRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.rewardTitle}>{r.title}</Text>
+                <Text style={styles.cardMeta}>
+                  {r.available
+                    ? r.cost > 0
+                      ? `${r.cost} ${isStamp ? 'Stempel' : 'Punkte'}`
+                      : 'ohne Abzug'
+                    : (r.reason ?? 'Zurzeit nicht einlösbar')}
+                </Text>
+              </View>
+              {r.available ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={() => askRedeemReward(r)}
+                  disabled={working !== null || !usable}
+                  testID={index === 0 ? 'loyalty-redeem' : `loyalty-redeem-${index}`}
+                >
+                  Einlösen
+                </Button>
+              ) : null}
+            </View>
+          ))}
+        </View>
+      ) : null}
+
       <View style={styles.btnRow}>
         <Button onPress={onAgain} variant="ghost" style={{ flex: 1 }} testID="checkin-again">
           Weiterer Code
@@ -478,6 +545,16 @@ function LoyaltyCard({
 
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
+    rewardRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    rewardTitle: {
+      fontFamily: fonts.sansSemibold,
+      fontSize: fontSize.sm,
+      color: colors.onSurface,
+    },
     container: {
       flex: 1,
       backgroundColor: cameraColors.backdrop,
