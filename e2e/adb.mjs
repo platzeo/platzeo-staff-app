@@ -1,0 +1,285 @@
+// Thin adb helpers for scripting the staff app on an emulator or device.
+// No dependencies; every function takes the device serial first so two
+// people (or agents) can drive one device each.
+
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import net from 'node:net';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const APP_ID = 'de.platzeo.staff';
+export const SCHEME = 'platzeo-staff';
+
+const SDK =
+  process.env.ANDROID_HOME ||
+  process.env.ANDROID_SDK_ROOT ||
+  join(process.env.LOCALAPPDATA || '', 'Android', 'Sdk');
+
+export const ADB =
+  process.env.ADB || join(SDK, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb');
+
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Run adb against one device and return stdout as text. */
+export function adb(serial, args, { allowFail = false } = {}) {
+  try {
+    return execFileSync(ADB, ['-s', serial, ...args], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: 64 * 1024 * 1024,
+    });
+  } catch (err) {
+    if (allowFail) return `${err.stdout || ''}${err.stderr || ''}`;
+    throw new Error(`adb ${args.join(' ')} failed: ${err.stderr || err.message}`);
+  }
+}
+
+export function shell(serial, command, opts) {
+  return adb(serial, ['shell', command], opts);
+}
+
+const API_PORT = 3000;
+const METRO_PORT = 8081;
+const PROXY_PORT = Number(process.env.STAFF_E2E_PROXY_PORT || 3100);
+
+/** True when something accepts TCP connections on 127.0.0.1:<port>. */
+function listensOnIpv4(port) {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host: '127.0.0.1', port });
+    const done = (ok) => {
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.setTimeout(1500, () => done(false));
+    socket.on('connect', () => done(true));
+    socket.on('error', () => done(false));
+  });
+}
+
+/**
+ * Make the device's localhost:3000 (web dev server) and localhost:8081
+ * (Metro) reach the host.
+ *
+ * adb reverse connects to 127.0.0.1 on the host. The web dev server listens
+ * on [::1] only, so when 127.0.0.1:3000 is closed this starts
+ * host-proxy.mjs (127.0.0.1:3100 -> [::1]:3000) and reverses to that.
+ * Returns the host port the device's 3000 is mapped to.
+ */
+export async function reversePorts(serial) {
+  let apiHostPort = API_PORT;
+  if (!(await listensOnIpv4(API_PORT))) {
+    if (!(await listensOnIpv4(PROXY_PORT))) {
+      const script = join(dirname(fileURLToPath(import.meta.url)), 'host-proxy.mjs');
+      spawn(process.execPath, [script], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      for (let i = 0; i < 20 && !(await listensOnIpv4(PROXY_PORT)); i++) await sleep(250);
+    }
+    apiHostPort = PROXY_PORT;
+  }
+  adb(serial, ['reverse', `tcp:${API_PORT}`, `tcp:${apiHostPort}`]);
+  adb(serial, ['reverse', `tcp:${METRO_PORT}`, `tcp:${METRO_PORT}`]);
+  return apiHostPort;
+}
+
+/**
+ * Set the three system animation scales (1 = normal, 0 = off).
+ *
+ * Leave them at 1 for normal runs: with the scales at 0 Reanimated switches
+ * to reduced-motion mode, so the app no longer behaves the way staff see it
+ * and the dev build shows a warning badge in every screenshot.
+ */
+export function setAnimationScale(serial, scale) {
+  for (const key of ['window_animation_scale', 'transition_animation_scale', 'animator_duration_scale']) {
+    shell(serial, `settings put global ${key} ${scale}`);
+  }
+}
+
+/** Physical panel size as reported by `wm size`, before rotation. */
+export function physicalSize(serial) {
+  const m = shell(serial, 'wm size').match(/Physical size: (\d+)x(\d+)/);
+  if (!m) throw new Error('could not read wm size');
+  return { width: Number(m[1]), height: Number(m[2]) };
+}
+
+/** "phone" or "tablet", from the smallest screen width in dp. */
+export function deviceKind(serial) {
+  const { width, height } = physicalSize(serial);
+  const density = Number((shell(serial, 'wm density').match(/density: (\d+)/) || [])[1] || 160);
+  const smallestDp = (Math.min(width, height) * 160) / density;
+  return smallestDp >= 600 ? 'tablet' : 'phone';
+}
+
+/**
+ * Rotate to "portrait" or "landscape". Tablets are landscape at rotation 0
+ * and phones are portrait at rotation 0, so the rotation value depends on
+ * the panel.
+ */
+export async function rotate(serial, orientation) {
+  const { width, height } = physicalSize(serial);
+  const natural = width > height ? 'landscape' : 'portrait';
+  const rotation = orientation === natural ? 0 : 1;
+  shell(serial, 'settings put system accelerometer_rotation 0');
+  shell(serial, `settings put system user_rotation ${rotation}`);
+  await sleep(1500);
+}
+
+export function forceStop(serial) {
+  shell(serial, `am force-stop ${APP_ID}`);
+}
+
+/** Wipes app data: logs out and forgets the device fingerprint. */
+export function clearAppData(serial) {
+  shell(serial, `pm clear ${APP_ID}`);
+}
+
+export function launch(serial) {
+  shell(serial, `am start -n ${APP_ID}/.MainActivity`);
+}
+
+export function openDeepLink(serial, url) {
+  // Quote for the device shell: `&` in a URL would otherwise background it.
+  shell(serial, `am start -a android.intent.action.VIEW -d '${url}' ${APP_ID}`);
+}
+
+export function pressBack(serial) {
+  shell(serial, 'input keyevent KEYCODE_BACK');
+}
+
+export function tap(serial, x, y) {
+  shell(serial, `input tap ${Math.round(x)} ${Math.round(y)}`);
+}
+
+export function swipe(serial, x1, y1, x2, y2, ms = 300) {
+  shell(serial, `input swipe ${Math.round(x1)} ${Math.round(y1)} ${Math.round(x2)} ${Math.round(y2)} ${ms}`);
+}
+
+/** Type plain ASCII text into the focused field. */
+export function typeText(serial, text) {
+  shell(serial, `input text '${text.replace(/ /g, '%s').replace(/'/g, '')}'`);
+}
+
+/** Save a PNG screenshot. Works on headless emulators. */
+export function screenshot(serial, file) {
+  mkdirSync(dirname(file), { recursive: true });
+  const png = execFileSync(ADB, ['-s', serial, 'exec-out', 'screencap', '-p'], {
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  writeFileSync(file, png);
+  return file;
+}
+
+const unescapeXml = (s) =>
+  s
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+
+/**
+ * Dump the view hierarchy and return a flat list of nodes:
+ * { text, desc, cls, clickable, bounds: { x1, y1, x2, y2 }, cx, cy }.
+ *
+ * uiautomator refuses to dump while something animates (a spinner, for
+ * example), so this retries for a few seconds.
+ */
+export async function dumpUi(serial, { retries = 8 } = {}) {
+  let last = '';
+  for (let i = 0; i < retries; i++) {
+    // Dump to a file and read it back: `dump /dev/tty` is cut short on some
+    // images when the hierarchy is large.
+    last = shell(serial, 'uiautomator dump /sdcard/window_dump.xml', { allowFail: true });
+    if (/dumped to/.test(last)) {
+      const xml = adb(serial, ['exec-out', 'cat', '/sdcard/window_dump.xml']);
+      return parseNodes(xml);
+    }
+    await sleep(700);
+  }
+  throw new Error(`uiautomator dump failed: ${last.trim()}`);
+}
+
+function parseNodes(xml) {
+  const nodes = [];
+  const re = /<node\b([^>]*?)\/?>/g;
+  let m;
+  while ((m = re.exec(xml))) {
+    const attrs = {};
+    const attrRe = /([\w-]+)="([^"]*)"/g;
+    let a;
+    while ((a = attrRe.exec(m[1]))) attrs[a[1]] = unescapeXml(a[2]);
+    const b = (attrs.bounds || '').match(/\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]/);
+    if (!b) continue;
+    const bounds = { x1: Number(b[1]), y1: Number(b[2]), x2: Number(b[3]), y2: Number(b[4]) };
+    nodes.push({
+      text: attrs.text || '',
+      desc: attrs['content-desc'] || '',
+      cls: attrs.class || '',
+      pkg: attrs.package || '',
+      clickable: attrs.clickable === 'true',
+      bounds,
+      cx: (bounds.x1 + bounds.x2) / 2,
+      cy: (bounds.y1 + bounds.y2) / 2,
+    });
+  }
+  return nodes;
+}
+
+function matches(node, wanted, exact) {
+  const hay = [node.text, node.desc];
+  if (wanted instanceof RegExp) return hay.some((h) => wanted.test(h));
+  return hay.some((h) => (exact ? h === wanted : h.includes(wanted)));
+}
+
+/** All nodes whose text or content description matches. */
+export function findAll(nodes, wanted, { exact = true } = {}) {
+  return nodes.filter((n) => matches(n, wanted, exact));
+}
+
+/** All visible text on screen, top to bottom. Handy for assertions and logs. */
+export function visibleText(nodes) {
+  return nodes
+    .filter((n) => n.text || n.desc)
+    .sort((a, b) => a.cy - b.cy || a.cx - b.cx)
+    .map((n) => n.text || n.desc);
+}
+
+/** Poll until a node with this text shows up. Returns the node. */
+export async function waitForText(serial, wanted, { timeout = 30000, exact = true } = {}) {
+  const deadline = Date.now() + timeout;
+  let lastError;
+  while (Date.now() < deadline) {
+    try {
+      const found = findAll(await dumpUi(serial, { retries: 2 }), wanted, { exact });
+      if (found.length) return found[0];
+    } catch (err) {
+      lastError = err;
+    }
+    await sleep(800);
+  }
+  throw new Error(`timed out waiting for "${wanted}"${lastError ? ` (${lastError.message})` : ''}`);
+}
+
+/**
+ * Tap the node with this text. `pick` chooses among several matches:
+ * "first", "last", or a function (nodes) => node.
+ */
+export async function tapText(serial, wanted, { timeout = 15000, exact = true, pick = 'first' } = {}) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    let found = [];
+    try {
+      found = findAll(await dumpUi(serial, { retries: 2 }), wanted, { exact });
+    } catch {
+      // retry below
+    }
+    if (found.length) {
+      const node =
+        typeof pick === 'function' ? pick(found) : pick === 'last' ? found[found.length - 1] : found[0];
+      tap(serial, node.cx, node.cy);
+      return node;
+    }
+    await sleep(800);
+  }
+  throw new Error(`could not find "${wanted}" to tap`);
+}

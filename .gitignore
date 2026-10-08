@@ -43,3 +43,6 @@ yarn-error.*
 # local build artifacts
 *.apk
 build-apk.log
+
+# screenshots written by e2e/flows.mjs
+e2e/screenshots/
