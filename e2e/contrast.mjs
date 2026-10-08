@@ -4,7 +4,8 @@
 //   node e2e/contrast.mjs
 //
 // Body text needs 4.5:1. Large or bold text, icons and the status ribbon
-// need 3:1. Exits with 1 when a pair is below its target.
+// need 3:1. Exits with 1 when a pair is below its target. Also checks the
+// tokens lib/brand.ts derives from a restaurant's own colour.
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -110,5 +111,62 @@ for (const name of ['lightColors', 'darkColors']) {
     console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${value.toFixed(2).padStart(5)} (min ${min})  ${fg} on ${bg}`);
   }
 }
+// ── The restaurant's own colour as accent (lib/brand.ts) ───────────
+//
+// Any colour a restaurant can pick in the web admin is bent into tokens
+// that must meet the same targets on the same surfaces. Checked for the
+// colours of the seeded restaurants and for the extremes.
+const { brandTokens } = await import('../lib/brand.ts');
+
+const BRAND_COLOURS = [
+  '#14422b', '#0f4c5c', '#7a4a21', '#2f6b3a', '#b8860b', '#c2553f', '#d9477a', '#2e7d4f',
+  '#8c2f1b', '#b22222', '#6b1f3a',
+  // Extremes: white, black, pure and pale colours, a mid grey.
+  '#ffffff', '#000000', '#ffff00', '#00ffff', '#ff00ff', '#ff0000', '#00ff00', '#0000ff',
+  '#f5f5dc', '#ffe4e1', '#808080', '#1a1a1a',
+];
+
+const BRAND_PAIRS = [
+  ['accent', 'surface', 4.5],
+  ['accent', 'surfaceContainerLowest', 4.5],
+  ['accent', 'surfaceContainerLow', 4.5],
+  ['accent', 'surfaceContainerHigh', 4.5],
+  ['accent', 'surfaceBright', 4.5],
+  ['accent', 'accentContainer', 4.5],
+  ['onPrimary', 'primary', 4.5],
+  ['onPrimary', 'primaryContainer', 4.5],
+  ['onPrimaryMuted', 'primary', 4.5],
+  ['onPrimaryMuted', 'primaryContainer', 4.5],
+];
+
+let brandFailures = 0;
+let brandChecks = 0;
+for (const [name, scheme] of [['lightColors', 'light'], ['darkColors', 'dark']]) {
+  const base = palette(name);
+  for (const hex of BRAND_COLOURS) {
+    const tokens = brandTokens(hex, scheme);
+    if (!tokens) throw new Error(`brandTokens returned nothing for ${hex}`);
+    const p = { ...base, ...tokens };
+    for (const [fg, bg, min] of BRAND_PAIRS) {
+      brandChecks++;
+      const value = ratio(p[fg], p[bg], p.surfaceContainerLowest);
+      if (value < min) {
+        brandFailures++;
+        console.log(
+          `  FAIL ${value.toFixed(2).padStart(5)} (min ${min})  ${scheme} ${hex}: ${fg} ${p[fg]} on ${bg} ${p[bg]}`,
+        );
+      }
+    }
+  }
+}
+console.log(
+  `\nrestaurant colours: ${BRAND_COLOURS.length} colours x 2 schemes, ${brandChecks} pairs, ${brandFailures} below the target`,
+);
+for (const hex of ['#0f4c5c', '#b8860b', '#ffff00']) {
+  console.log(`  ${hex} -> light ${JSON.stringify(brandTokens(hex, 'light'))}`);
+  console.log(`  ${hex} -> dark  ${JSON.stringify(brandTokens(hex, 'dark'))}`);
+}
+failures += brandFailures;
+
 console.log(failures ? `\n${failures} pair(s) below the target` : '\nall pairs meet their target');
 process.exit(failures ? 1 : 0);
