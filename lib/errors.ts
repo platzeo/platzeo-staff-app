@@ -66,6 +66,12 @@ export const MESSAGES = {
   /** Shown on the login screen after the server ended the session. */
   sessionEnded:
     'Die Sitzung dieses Geräts wurde beendet oder ist abgelaufen. Bitte melden Sie sich mit einem neuen QR-Code aus dem Dashboard an.',
+  sessionExpired:
+    'Die Sitzung dieses Geräts ist abgelaufen. Bitte melden Sie sich mit einem neuen QR-Code aus dem Dashboard an.',
+  sessionSignedOut:
+    'Dieses Gerät wurde abgemeldet. Bitte melden Sie sich mit einem neuen QR-Code aus dem Dashboard an.',
+  sessionRemovedFromTeam:
+    'Die Person, für die dieses Gerät angemeldet war, gehört nicht mehr zum Team des Restaurants. Bitte melden Sie das Gerät mit einem neuen QR-Code an.',
   /** A write that timed out may or may not have reached the server. */
   writeUncertain:
     'Der Server hat nicht geantwortet. Bitte prüfen Sie, ob die Änderung gespeichert wurde, bevor Sie es erneut versuchen.',
@@ -85,7 +91,27 @@ const BY_CODE: Record<string, string> = {
   BILLING_PAUSED:
     'Das Abonnement des Restaurants ist pausiert. Neue Reservierungen und Walk-ins können erst wieder eingetragen werden, wenn ein Tarif aktiv ist. Bestehende Reservierungen bleiben bearbeitbar.',
   LOYALTY_ADDON_REQUIRED: 'Das Treueprogramm ist für dieses Restaurant nicht gebucht.',
+  DEVICE_LOCKED: MESSAGES.locked,
+  RESTAURANT_ARCHIVED:
+    'Dieses Restaurant wurde archiviert und kann in der App nicht mehr geöffnet werden. Bitte wenden Sie sich an den Platzeo-Support.',
 };
+
+/**
+ * Why the session route says a session is over (`reason` of its 401), as
+ * the sentence for the login screen.
+ */
+export function sessionEndMessage(reason: unknown): string {
+  switch (reason) {
+    case 'expired':
+      return MESSAGES.sessionExpired;
+    case 'signed_out':
+      return MESSAGES.sessionSignedOut;
+    case 'removed_from_team':
+      return MESSAGES.sessionRemovedFromTeam;
+    default:
+      return MESSAGES.sessionEnded;
+  }
+}
 
 /** English sentences the server still sends, lower-cased. */
 const BY_SERVER_SENTENCE: Record<string, string> = {
@@ -141,7 +167,10 @@ export function errorFromResponse(status: number, body: unknown): ApiError {
   const data = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
   const serverSentence = typeof data.error === 'string' ? data.error.trim() : '';
   const code = typeof data.code === 'string' ? data.code : null;
-  const locked = status === 403 && (data.locked === true || data.revoked === true);
+  // A locked device: the session route keeps `locked: true`, every route
+  // sends the code (403, or 409 on the login exchange).
+  const locked =
+    code === 'DEVICE_LOCKED' || (status === 403 && (data.locked === true || data.revoked === true));
 
   let kind = locked ? 'locked' : kindForStatus(status);
   let message: string | undefined;

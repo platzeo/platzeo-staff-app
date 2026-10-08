@@ -1,7 +1,7 @@
 import { apiBase } from './config';
 import { clearSession, getSessionToken } from './session-store';
 import { noteServerTime } from './clock';
-import { ApiError, errorFromFailure, errorFromResponse, MESSAGES } from './errors';
+import { ApiError, errorFromFailure, errorFromResponse, MESSAGES, sessionEndMessage } from './errors';
 import { netStatus } from './net-status';
 
 export { ApiError } from './errors';
@@ -79,23 +79,26 @@ async function attempt(url: string, init: RequestInit, timeoutMs: number): Promi
 
 /**
  * A 401 on an ordinary route does not say why the session is gone. The
- * session route does: it answers 403 with `locked: true` for a device that
- * was locked in the dashboard. Asked once, so the login screen can say
- * "gesperrt" instead of "Sitzung beendet".
+ * session route does: 403 `DEVICE_LOCKED` for a device that was locked in
+ * the dashboard, 401 with a `reason` otherwise. Asked once, so the login
+ * screen can say what happened.
  */
-async function deviceIsLocked(token: string | null): Promise<boolean> {
-  if (!token) return false;
+async function whySessionEnded(token: string | null): Promise<{ locked: boolean; reason: unknown }> {
+  if (!token) return { locked: false, reason: null };
   try {
     const res = await attempt(
       `${apiBase()}/api/admin/staff-app/session`,
       { headers: { Authorization: `Bearer ${token}` } },
       6000,
     );
-    if (res.status !== 403) return false;
     const body = await res.json().catch(() => ({}));
-    return body?.locked === true || body?.revoked === true;
+    if (res.status === 403) {
+      return { locked: body?.locked === true || body?.revoked === true || body?.code === 'DEVICE_LOCKED', reason: null };
+    }
+    // 401: `reason` is signed_out, expired, removed_from_team or unknown.
+    return { locked: false, reason: res.status === 401 ? body?.reason : null };
   } catch {
-    return false;
+    return { locked: false, reason: null };
   }
 }
 
@@ -162,12 +165,13 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       // Session token is dead server-side: revoked, expired, or device locked.
       // Forget it locally and let the auth provider bounce the user to /login.
       if (!silent) netStatus.reportSuccess();
-      const locked = error.locked || (await deviceIsLocked(token));
+      const why = error.locked ? { locked: true, reason: null } : await whySessionEnded(token);
+      const locked = why.locked;
       await clearSession().catch(() => {});
       sessionLostHandler?.({
         status: res.status,
         locked,
-        message: locked ? MESSAGES.locked : error.message,
+        message: locked ? MESSAGES.locked : sessionEndMessage(why.reason),
       });
       throw locked && !error.locked ? new ApiError('locked', MESSAGES.locked, { status: 403, locked: true }) : error;
     }
@@ -472,7 +476,7 @@ export interface CreateReservationInput {
 }
 
 /** Whether and why the server mailed the guest after a change. */
-export type GuestNotified = 'confirmed' | 'declined' | 'cancelled' | 'changed' | null;
+export type GuestNotified = 'confirmed' | 'declined' | 'cancelled' | 'changed' | 'reopened' | null;
 
 export interface UpdateReservationInput {
   status?: ReservationStatus;
@@ -631,6 +635,8 @@ export interface ResourceBooking {
   updatedAt: string;
   resource: { id: string; name: string } | null;
   guest: ResourceBookingGuest | null;
+  /** A mail can reach the guest: cancelling or deleting tells them. */
+  guestHasEmail?: boolean;
 }
 
 export interface CreateResourceBookingInput {
@@ -864,6 +870,8 @@ export interface LoyaltyScanResult {
     stampsRequired: number;
     pointsPerVisit: number;
     rewardTitle: string;
+    /** What one visit is worth; a credit is one visit per call. */
+    visitAmount?: number;
   };
   guest: {
     id: string;

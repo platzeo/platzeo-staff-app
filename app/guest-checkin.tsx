@@ -369,7 +369,8 @@ function LoyaltyCard({
   // Without a known cost the server decides when the button is pressed.
   const canRedeem = mayRedeem && (cost == null ? !isStamp : cost > 0 && balance >= cost);
   const usable = card.status === 'active';
-  const perVisit = program.pointsPerVisit || 1;
+  // One visit per credit; the server says what a visit is worth.
+  const perVisit = program.visitAmount || program.pointsPerVisit || 1;
 
   async function stamp() {
     setWorking('stamp');

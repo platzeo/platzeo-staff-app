@@ -140,6 +140,15 @@ async function storeSession(data: {
   await SecureStore.setItemAsync(SESSION_LAST_VALIDATED_KEY, String(Date.now()));
 }
 
+/** `reason` of the last 401 of the session route, for the login screen. */
+let lastEndReason: unknown = null;
+
+export function takeSessionEndReason(): unknown {
+  const reason = lastEndReason;
+  lastEndReason = null;
+  return reason;
+}
+
 export class DeviceLockedError extends Error {
   constructor(message: string = MESSAGES.locked) {
     super(message);
@@ -215,7 +224,7 @@ export async function exchangeQrToken(token: string): Promise<Session> {
         continue;
       }
       if (err.kind === 'timeout') throw new ApiError('timeout', MESSAGES.loginTimeout);
-      if (err.status === 403) throw new DeviceLockedError(err.message);
+      if (err.status === 403 || err.code === 'DEVICE_LOCKED') throw new DeviceLockedError(MESSAGES.locked);
       // 401: unknown, expired or already used. The user needs a new code.
       if (err.status === 401) {
         throw new ApiError('unauthorized', MESSAGES.loginCodeSpent, { status: 401 });
@@ -264,13 +273,16 @@ export async function validateSession(): Promise<Session | null> {
     else netStatus.reportSuccess();
 
     if (res.status === 401) {
+      // The server says why: signed out, expired, removed from the team.
+      const body = await res.json().catch(() => ({}));
+      lastEndReason = body?.reason ?? null;
       await clearSession();
       return null;
     }
 
     if (res.status === 403) {
       const body = await res.json().catch(() => ({}));
-      if (body?.locked === true || body?.revoked === true) {
+      if (body?.locked === true || body?.revoked === true || body?.code === 'DEVICE_LOCKED') {
         await clearSession();
         throw new DeviceLockedError();
       }

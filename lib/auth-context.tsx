@@ -10,10 +10,11 @@ import {
   exchangeQrToken,
   clearSession,
   endSessionOnServer,
+  takeSessionEndReason,
 } from './auth';
 import { setForbiddenHandler, setSessionLostHandler } from './api';
 import { has } from './permissions';
-import { MESSAGES } from './errors';
+import { MESSAGES, sessionEndMessage } from './errors';
 import { getSessionToken } from './session-store';
 
 // Re-validate the session against the server at most this often when the
@@ -91,7 +92,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const session = await validateSession();
       // There was a session and the server (or the 24 h offline limit) ended
       // it: the login screen says so instead of appearing without a word.
-      if (hadToken && !session) setEndedMessage(MESSAGES.sessionEnded);
+      if (hadToken && !session) setEndedMessage(sessionEndMessage(takeSessionEndReason()));
       applySession(session);
       lastValidatedAt.current = Date.now();
     } catch (err) {

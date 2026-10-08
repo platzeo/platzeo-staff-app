@@ -433,7 +433,9 @@ function BookingSheet({
 
   function confirmThen(title: string, action: string, run: () => void) {
     if (!booking) return;
-    Alert.alert(title, `${booking.resource?.name ?? 'Aktivität'}, ${guestName(booking.guest)}`, [
+    // The server mails the guest when a booking is cancelled or deleted.
+    const mail = booking.guestHasEmail && action !== 'No-Show' ? ' Der Gast wird per E-Mail informiert.' : '';
+    Alert.alert(title, `${booking.resource?.name ?? 'Aktivität'}, ${guestName(booking.guest)}.${mail}`, [
       { text: 'Abbrechen', style: 'cancel' },
       { text: action, style: 'destructive', onPress: run },
     ]);
