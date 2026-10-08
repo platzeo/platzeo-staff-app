@@ -90,6 +90,11 @@ export interface Restaurant {
   name: string;
   /** Locked by the platform: every other call answers 403 TENANT_LOCKED. */
   locked?: boolean;
+  /**
+   * Archived: existing bookings can still be worked on, new entries are
+   * refused (403 RESTAURANT_ARCHIVED). Only a newer server sends it.
+   */
+  archived?: boolean;
 }
 
 export interface Device {
@@ -286,9 +291,15 @@ export async function validateSession(): Promise<Session | null> {
         await clearSession();
         throw new DeviceLockedError();
       }
-      // Some other 403 (e.g. tenant suspended): keep the session so the
-      // per-request error can be shown; the offline cap still applies.
-      return getStoredSession();
+      // Some other 403: keep the session so the per-request error can be
+      // shown; the offline cap still applies. A server that refuses even
+      // this route for a locked restaurant is taken at its word, so the
+      // app can say so on one screen.
+      const stored = await getStoredSession();
+      if (stored && body?.code === 'TENANT_LOCKED') {
+        return { ...stored, restaurant: { ...stored.restaurant, locked: true } };
+      }
+      return stored;
     }
 
     if (!res.ok) {

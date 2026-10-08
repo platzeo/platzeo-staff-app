@@ -28,9 +28,10 @@ export function setSessionLostHandler(handler: SessionLostHandler | null) {
  * since the app last asked, so the AuthProvider fetches them again and the
  * screens hide what is no longer allowed.
  */
-let forbiddenHandler: (() => void) | null = null;
+let forbiddenHandler: ((restaurantState: boolean) => void) | null = null;
 
-export function setForbiddenHandler(handler: (() => void) | null) {
+/** `restaurantState`: the refusal was about the restaurant, not about a right. */
+export function setForbiddenHandler(handler: ((restaurantState: boolean) => void) | null) {
   forbiddenHandler = handler;
 }
 
@@ -176,7 +177,12 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       throw locked && !error.locked ? new ApiError('locked', MESSAGES.locked, { status: 403, locked: true }) : error;
     }
 
-    if (res.status === 403 && error.code === 'FORBIDDEN') forbiddenHandler?.();
+    // The rights of the device changed, or the restaurant was locked or
+    // archived while the app was open: the session is read again.
+    if (res.status === 403) {
+      if (error.code === 'FORBIDDEN') forbiddenHandler?.(false);
+      else if (error.code === 'TENANT_LOCKED' || error.code === 'RESTAURANT_ARCHIVED') forbiddenHandler?.(true);
+    }
 
     // A gateway that cannot reach the app server is worth another try.
     const transient = res.status === 502 || res.status === 503 || res.status === 504;

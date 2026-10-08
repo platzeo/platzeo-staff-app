@@ -93,7 +93,7 @@ const BY_CODE: Record<string, string> = {
   LOYALTY_ADDON_REQUIRED: 'Das Treueprogramm ist für dieses Restaurant nicht gebucht.',
   DEVICE_LOCKED: MESSAGES.locked,
   RESTAURANT_ARCHIVED:
-    'Dieses Restaurant wurde archiviert und kann in der App nicht mehr geöffnet werden. Bitte wenden Sie sich an den Platzeo-Support.',
+    'Dieses Restaurant ist archiviert. Neue Einträge sind nicht mehr möglich.',
 };
 
 /**
@@ -178,6 +178,11 @@ export function errorFromResponse(status: number, body: unknown): ApiError {
   if (locked) message = MESSAGES.locked;
   // A missing permission: say which one, when the server names it.
   if (!message && code === 'FORBIDDEN') message = refusedMessage(data.permission) ?? undefined;
+  // Refused because the restaurant is archived: the server's sentence says
+  // what exactly cannot be done any more, so it goes first.
+  if (!message && code === 'RESTAURANT_ARCHIVED' && serverSentence && looksGerman(serverSentence)) {
+    message = serverSentence;
+  }
   if (!message && code) message = BY_CODE[code];
   if (!message && serverSentence) message = BY_SERVER_SENTENCE[serverSentence.toLowerCase()];
   if (!message && serverSentence && status < 500 && looksGerman(serverSentence)) {

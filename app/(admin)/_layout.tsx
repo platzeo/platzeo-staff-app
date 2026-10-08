@@ -20,6 +20,7 @@ import { useQuery } from '../../lib/use-query';
 import { fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
 import { SessionExpiryBanner, sessionExpiryVisible } from '../../components/session-expiry-banner';
+import { ArchivedBanner, RestaurantLockedScreen } from '../../components/restaurant-notice';
 import { OfflineBanner } from '../../components/ui/offline-banner';
 import { useNetState } from '../../lib/net-status';
 
@@ -115,12 +116,12 @@ function usePendingCount(enabled: boolean, allDays: boolean): number {
 export default function AdminLayout() {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
-  const { user, loading, expiresAt, can } = useAuth();
+  const { user, restaurant, loading, expiresAt, can } = useAuth();
   const insets = useSafeAreaInsets();
   const netState = useNetState();
   const { sideTabs, compactHeight, fontScale, width } = useLayout();
   const pending = usePendingCount(
-    !!user && can(PERMISSION.reservationsRead),
+    !!user && !restaurant?.locked && can(PERMISSION.reservationsRead),
     can(PERMISSION.reservationsReadAll),
   );
 
@@ -134,6 +135,10 @@ export default function AdminLayout() {
 
   if (!user) return <Redirect href="/login" />;
 
+  // A locked restaurant answers 403 to everything: one screen says so
+  // instead of an error state on every tab.
+  if (restaurant?.locked) return <RestaurantLockedScreen />;
+
   const bottomInset = Math.max(insets.bottom, 8);
   const barContentHeight = 56;
   // Four labels share the width of the bar, and "Reservierungen" at 11 px
@@ -146,13 +151,15 @@ export default function AdminLayout() {
   // it (a second banner, the screen headers) must not add it again.
   const showExpiry = sessionExpiryVisible(expiresAt);
   const showOffline = netState !== 'online';
-  const bannerShown = showExpiry || showOffline;
+  const showArchived = !!restaurant?.archived;
+  const bannerShown = showExpiry || showOffline || showArchived;
   const insetsBelow = bannerShown ? { ...insets, top: 0 } : insets;
 
   return (
     <View style={styles.root}>
       <SessionExpiryBanner />
       <OfflineBanner topInset={!showExpiry} />
+      <ArchivedBanner topInset={!showExpiry && !showOffline} />
       <SafeAreaInsetsContext.Provider value={insetsBelow}>
       <Tabs
         // Back returns to the screen you came from: from Gäste to the menu,

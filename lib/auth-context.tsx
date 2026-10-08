@@ -71,6 +71,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [lockedMessage, setLockedMessage] = useState<string | null>(null);
   const [endedMessage, setEndedMessage] = useState<string | null>(null);
   const lastValidatedAt = useRef(0);
+  const restaurantStateAskedAt = useRef(0);
   const validating = useRef(false);
 
   const applySession = useCallback((session: Session | null) => {
@@ -126,8 +127,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // A refused action usually means the device's rights were changed in the
   // dashboard. Fetch them again so the screens stop offering it.
   useEffect(() => {
-    setForbiddenHandler(() => {
-      if (Date.now() - lastValidatedAt.current < 5000) return;
+    setForbiddenHandler((restaurantState) => {
+      // Right after a login the session is fresh, but the login answer does
+      // not say that the restaurant is locked or archived: ask once more.
+      const known = restaurantState ? restaurantStateAskedAt.current : lastValidatedAt.current;
+      if (Date.now() - known < 5000) return;
+      if (restaurantState) restaurantStateAskedAt.current = Date.now();
       revalidate();
     });
     return () => setForbiddenHandler(null);
