@@ -1,347 +1,273 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  Alert,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { LayoutGrid } from 'lucide-react-native';
+import { Armchair, LayoutGrid, SearchX } from 'lucide-react-native';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
 import { TableInfoSheet } from '../../components/floor-plan/table-info-sheet';
+import { Button } from '../../components/ui/button';
+import { FilterTabs } from '../../components/ui/filter-tabs';
+import { IconButton } from '../../components/ui/icon-button';
+import { Screen, ScreenScroll } from '../../components/ui/screen';
+import { EmptyState, ErrorState, SkeletonCards } from '../../components/ui/states';
 import {
   api,
+  countTableStatuses,
   Area,
   Reservation,
   Table,
   TableStatus,
+  tableLabel,
   tableStatusLabel,
 } from '../../lib/api';
-import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
+import { messageFor } from '../../lib/errors';
+import { gridColumns } from '../../lib/layout';
+import { toast } from '../../lib/toast';
+import { useQuery } from '../../lib/use-query';
+import { borderRadius, fonts, fontSize, spacing, tableStatusColor, type Palette } from '../../lib/theme';
+import { useStyles, useTheme } from '../../lib/theme-context';
 import { todayISO } from '../../lib/dates';
-
-const STATUS_COLOR: Record<TableStatus, string> = {
-  free: colors.statusConfirmed,
-  reserved: colors.statusPending,
-  occupied: colors.statusSeated,
-  maintenance: colors.statusCancelled,
-};
 
 type Filter = 'all' | TableStatus;
 
+const FILTERS: Filter[] = ['all', 'free', 'reserved', 'occupied', 'maintenance'];
+const GAP = spacing.sm + 4;
+
+interface TablesData {
+  tables: Table[];
+  reservations: Reservation[];
+  areas: Area[];
+}
+
 export default function TablesScreen() {
-  const [tables, setTables] = useState<Table[]>([]);
-  const [reservations, setReservations] = useState<Reservation[]>([]);
-  const [areas, setAreas] = useState<Area[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const { colors } = useTheme();
+  const styles = useStyles(makeStyles);
   const [filter, setFilter] = useState<Filter>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Width of the list, measured: card widths are computed from it so they
+  // are right again after a rotation.
+  const [listWidth, setListWidth] = useState(0);
+
+  const query = useQuery<TablesData>(
+    async () => {
+      const [tables, reservations, areas] = await Promise.all([
+        api.tables(),
+        api.reservationsByDate(todayISO()),
+        // Areas only add colours and names to the sheet.
+        api.areas().catch(() => [] as Area[]),
+      ]);
+      return { tables, reservations, areas };
+    },
+    [],
+    { refreshMs: 30_000 },
+  );
+  const tables = useMemo(() => query.data?.tables ?? [], [query.data]);
 
   const selected = useMemo(
     () => tables.find((t) => t.id === selectedId) ?? null,
     [selectedId, tables],
   );
 
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      const [t, r, a] = await Promise.all([
-        api.tables(),
-        api.reservationsByDate(todayISO()),
-        api.areas().catch(() => [] as Area[]),
-      ]);
-      setTables(t);
-      setReservations(r);
-      setAreas(a);
-    } catch (e: any) {
-      setError(e.message || 'Fehler beim Laden');
-    }
-  }, []);
-
-  useEffect(() => {
-    (async () => {
-      setLoading(true);
-      await load();
-      setLoading(false);
-    })();
-  }, [load]);
-
   const grouped = useMemo(() => {
-    const filtered =
-      filter === 'all' ? tables : tables.filter((t) => t.status === filter);
+    const filtered = filter === 'all' ? tables : tables.filter((t) => t.status === filter);
     const byArea: Record<string, Table[]> = {};
     for (const t of filtered) {
-      const key = t.area ?? 'Allgemein';
+      const key = t.area ?? 'Ohne Bereich';
       if (!byArea[key]) byArea[key] = [];
       byArea[key].push(t);
     }
-    return Object.entries(byArea).sort(([a], [b]) => a.localeCompare(b));
+    return Object.entries(byArea).sort(([a], [b]) => a.localeCompare(b, 'de'));
   }, [tables, filter]);
 
-  const counts = useMemo(() => {
-    const c: Record<TableStatus, number> = {
-      free: 0,
-      reserved: 0,
-      occupied: 0,
-      maintenance: 0,
-    };
-    for (const t of tables) c[t.status]++;
-    return c;
-  }, [tables]);
+  const counts = useMemo(() => countTableStatuses(tables), [tables]);
 
   async function changeStatus(id: string, status: TableStatus) {
     setWorking(true);
     try {
       const updated = await api.updateTable(id, { status });
-      setTables((prev) => prev.map((t) => (t.id === id ? updated : t)));
-    } catch (e: any) {
-      Alert.alert('Fehler', e.message || 'Aktion fehlgeschlagen');
+      query.setData((prev) =>
+        prev
+          ? { ...prev, tables: prev.tables.map((t) => (t.id === id ? { ...t, ...updated } : t)) }
+          : { tables: [updated], reservations: [], areas: [] },
+      );
+      toast.success(`${tableLabel(updated.name)}: ${tableStatusLabel(updated.status)}.`);
+    } catch (e) {
+      toast.error(messageFor(e, 'Der Tischstatus konnte nicht geändert werden.'));
     } finally {
       setWorking(false);
     }
   }
 
-  async function onRefresh() {
-    setRefreshing(true);
-    await load();
-    setRefreshing(false);
-  }
+  const { itemWidth } = gridColumns(listWidth, 150, GAP, 6);
+  const ready = query.status === 'ready';
 
   return (
-    <View style={styles.root}>
+    <Screen>
       <ScreenHeader
         title="Tische"
-        subtitle={`${counts.free} frei · ${counts.occupied} besetzt · ${counts.reserved} reserviert`}
+        subtitle={
+          ready
+            ? `${counts.free} frei · ${counts.occupied} besetzt · ${counts.reserved} reserviert`
+            : undefined
+        }
         action={
-          <Pressable
+          <IconButton
+            icon={LayoutGrid}
+            label="Raumplan anzeigen"
+            testID="open-floor-plan"
             onPress={() => router.push('/(admin)/tables-plan')}
-            style={({ pressed }) => [
-              styles.planBtn,
-              pressed && { opacity: 0.75 },
-            ]}
-            hitSlop={8}
-          >
-            <LayoutGrid size={18} color={colors.onSurface} />
-          </Pressable>
+          />
         }
       />
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.filterRow}
-      >
-        {(['all', 'free', 'reserved', 'occupied', 'maintenance'] as Filter[]).map(
-          (f) => (
-            <Pressable
-              key={f}
-              onPress={() => setFilter(f)}
-              style={({ pressed }) => [
-                styles.chip,
-                filter === f && styles.chipActive,
-                pressed && { opacity: 0.85 },
-              ]}
-            >
-              <Text
-                style={[styles.chipText, filter === f && styles.chipTextActive]}
-              >
-                {f === 'all' ? 'Alle' : tableStatusLabel(f)}
+      <FilterTabs<Filter>
+        testID="table-filter"
+        value={filter}
+        onChange={setFilter}
+        options={FILTERS.map((f) => ({
+          value: f,
+          label: f === 'all' ? 'Alle' : tableStatusLabel(f),
+          count: ready ? (f === 'all' ? tables.length : counts[f]) : undefined,
+        }))}
+      />
+
+      <ScreenScroll refreshing={query.refreshing} onRefresh={query.refresh} testID="tables-scroll">
+        <View
+          style={styles.measure}
+          onLayout={(e) => {
+            const w = Math.round(e.nativeEvent.layout.width);
+            if (w !== listWidth) setListWidth(w);
+          }}
+        />
+
+        {query.status === 'loading' ? <SkeletonCards count={6} /> : null}
+
+        {query.status === 'error' ? (
+          <ErrorState message={query.error ?? ''} offline={query.offline} onRetry={query.refresh} />
+        ) : null}
+
+        {ready && !tables.length ? (
+          <EmptyState
+            icon={Armchair}
+            title="Noch keine Tische angelegt"
+            hint="Tische und Bereiche richten Sie im Platzeo-Dashboard im Browser ein."
+          />
+        ) : null}
+
+        {ready && tables.length > 0 && !grouped.length ? (
+          <EmptyState
+            icon={SearchX}
+            title={`Kein Tisch ist gerade „${tableStatusLabel(filter)}“`}
+            action={
+              <Button variant="secondary" onPress={() => setFilter('all')} testID="clear-filters">
+                Alle Tische zeigen
+              </Button>
+            }
+          />
+        ) : null}
+
+        {listWidth > 0 &&
+          grouped.map(([area, list]) => (
+            <View key={area} style={styles.area}>
+              <Text style={styles.areaLabel} accessibilityRole="header">
+                {area}
               </Text>
-            </Pressable>
-          ),
-        )}
-      </ScrollView>
-
-      <ScrollView
-        contentContainerStyle={styles.content}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
-        }
-      >
-        {error ? (
-          <View style={styles.errorBox}>
-            <Text style={styles.errorText}>{error}</Text>
-          </View>
-        ) : null}
-
-        {loading && !tables.length ? (
-          <Text style={styles.muted}>Wird geladen…</Text>
-        ) : null}
-
-        {!loading && !tables.length ? (
-          <Text style={styles.muted}>Keine Tische angelegt</Text>
-        ) : null}
-
-        {grouped.map(([area, list]) => (
-          <View key={area} style={{ gap: spacing.sm }}>
-            <Text style={styles.areaLabel}>{area.toUpperCase()}</Text>
-            <View style={styles.grid}>
-              {list.map((t) => {
-                const accent = STATUS_COLOR[t.status];
-                return (
-                  <Pressable
-                    key={t.id}
-                    onPress={() => setSelectedId(t.id)}
-                    style={({ pressed }) => [
-                      styles.card,
-                      pressed && { opacity: 0.85 },
-                    ]}
-                  >
-                    <View style={[styles.accent, { backgroundColor: accent }]} />
-                    <View style={styles.cardBody}>
-                      <Text style={styles.cardName}>{t.name}</Text>
-                      <Text style={styles.cardMeta}>
-                        {t.minCapacity}–{t.maxCapacity} Pers.
-                      </Text>
-                      <View
-                        style={[
-                          styles.statusPill,
-                          { backgroundColor: accent + '18' },
-                        ]}
-                      >
-                        <Text style={[styles.statusText, { color: accent }]}>
+              <View style={styles.grid}>
+                {list.map((t) => {
+                  const accent = tableStatusColor(colors, t.status);
+                  return (
+                    <Pressable
+                      key={t.id}
+                      onPress={() => setSelectedId(t.id)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${tableLabel(t.name)}, ${t.minCapacity} bis ${t.maxCapacity} Personen, ${tableStatusLabel(t.status)}`}
+                      testID={`table-card-${t.name}`}
+                      style={({ pressed }) => [
+                        styles.card,
+                        { width: itemWidth },
+                        pressed && { opacity: 0.85 },
+                      ]}
+                    >
+                      <View style={[styles.ribbon, { backgroundColor: accent }]} />
+                      <View style={styles.cardBody}>
+                        <Text style={styles.cardName} numberOfLines={1}>
+                          {t.name}
+                        </Text>
+                        <Text style={styles.cardMeta}>
+                          {t.minCapacity}–{t.maxCapacity} Pers.
+                        </Text>
+                        <Text style={[styles.cardStatus, { color: accent }]}>
                           {tableStatusLabel(t.status)}
                         </Text>
                       </View>
-                    </View>
-                  </Pressable>
-                );
-              })}
+                    </Pressable>
+                  );
+                })}
+              </View>
             </View>
-          </View>
-        ))}
-      </ScrollView>
+          ))}
+      </ScreenScroll>
 
       <TableInfoSheet
         table={selected}
         tables={tables}
-        reservations={reservations}
-        areas={areas}
+        reservations={query.data?.reservations ?? []}
+        areas={query.data?.areas ?? []}
         onClose={() => setSelectedId(null)}
         onChangeStatus={changeStatus}
         working={working}
       />
-    </View>
+    </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: colors.surface,
-  },
-  filterRow: {
-    gap: spacing.xs + 2,
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
-  },
-  chip: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-    borderRadius: borderRadius.full,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-  },
-  chipActive: {
-    backgroundColor: colors.onSurface,
-    borderColor: colors.onSurface,
-  },
-  chipText: {
-    fontFamily: fonts.sansMedium,
-    fontSize: fontSize.tiny,
-    color: colors.onSurfaceVariant,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-  },
-  chipTextActive: {
-    color: colors.surface,
-  },
-  content: {
-    padding: spacing.lg,
-    paddingBottom: spacing.xxl,
-    gap: spacing.lg,
-  },
-  areaLabel: {
-    fontFamily: fonts.sansBold,
-    fontSize: fontSize.tiny,
-    color: colors.onSurfaceVariant,
-    letterSpacing: 1,
-  },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm + 4,
-  },
-  card: {
-    flexBasis: '47%',
-    flexGrow: 1,
-    backgroundColor: colors.surfaceContainerLowest,
-    borderRadius: borderRadius.md,
-    overflow: 'hidden',
-    flexDirection: 'row',
-  },
-  accent: {
-    width: 4,
-    alignSelf: 'stretch',
-  },
-  cardBody: {
-    flex: 1,
-    padding: spacing.md,
-    gap: 4,
-  },
-  cardName: {
-    fontFamily: fonts.displayBold,
-    fontSize: fontSize.lg,
-    color: colors.onSurface,
-    letterSpacing: -0.3,
-  },
-  cardMeta: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.xs,
-    color: colors.onSurfaceVariant,
-  },
-  statusPill: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: borderRadius.full,
-    marginTop: 4,
-  },
-  statusText: {
-    fontFamily: fonts.sansBold,
-    fontSize: fontSize.tiny,
-    textTransform: 'uppercase',
-    letterSpacing: 0.3,
-  },
-  muted: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.sm,
-    color: colors.onSurfaceVariant,
-    textAlign: 'center',
-    paddingVertical: spacing.lg,
-  },
-  errorBox: {
-    backgroundColor: colors.errorContainer,
-    padding: spacing.sm + 4,
-    borderRadius: borderRadius.sm,
-  },
-  errorText: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.xs,
-    color: colors.onErrorContainer,
-  },
-  planBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: borderRadius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surfaceContainerLow,
-  },
-});
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    // Zero-height row that reports the width available to the grids.
+    measure: {
+      height: 0,
+      marginBottom: -spacing.md,
+    },
+    area: {
+      gap: spacing.sm,
+    },
+    areaLabel: {
+      fontFamily: fonts.sansMedium,
+      fontSize: fontSize.sm,
+      color: colors.onSurfaceVariant,
+    },
+    grid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: GAP,
+    },
+    card: {
+      flexDirection: 'row',
+      backgroundColor: colors.surfaceContainerLowest,
+      borderRadius: borderRadius.md,
+      overflow: 'hidden',
+    },
+    ribbon: {
+      width: 4,
+    },
+    cardBody: {
+      flex: 1,
+      padding: spacing.md,
+      gap: 2,
+    },
+    cardName: {
+      fontFamily: fonts.displaySemibold,
+      fontSize: fontSize.lg,
+      color: colors.onSurface,
+    },
+    cardMeta: {
+      fontFamily: fonts.sans,
+      fontSize: fontSize.xs,
+      color: colors.onSurfaceVariant,
+    },
+    cardStatus: {
+      fontFamily: fonts.sansSemibold,
+      fontSize: fontSize.xs,
+      marginTop: 6,
+    },
+  });

@@ -1,45 +1,34 @@
 import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { Clock, Gamepad2, Tag, Users } from 'lucide-react-native';
+import { Clock, Layers, Users } from 'lucide-react-native';
 import { Sheet } from '../ui/sheet';
-import type {
-  Resource,
-  ResourceBooking,
-  TableStatus,
-} from '../../lib/api';
-import {
-  formatPriceCents,
-  resourceBookingStatusLabel,
-  tableStatusLabel,
-} from '../../lib/api';
-import {
-  borderRadius,
-  colors,
-  fonts,
-  fontSize,
-  spacing,
-} from '../../lib/theme';
-import { STATUS_COLOR, STATUS_TINT } from './floor-plan-view';
+import type { Resource, ResourceBooking, TableStatus } from '../../lib/api';
+import { formatPriceCents, guestName, statusLabel } from '../../lib/api';
+import { serverNow } from '../../lib/clock';
+import { formatDateRelative, formatInstantTime, instantToISODate } from '../../lib/dates';
+import { fonts, fontSize, spacing, tableStatusColor, type Palette } from '../../lib/theme';
+import { useStyles, useTheme } from '../../lib/theme-context';
+import { Block, DetailRow, SectionTitle, SlotRow, StatusLine } from './sheet-parts';
 
-function formatRange(startsAt: string, endsAt: string) {
-  const s = new Date(startsAt);
-  const e = new Date(endsAt);
-  const timeOpts: Intl.DateTimeFormatOptions = {
-    hour: '2-digit',
-    minute: '2-digit',
-  };
-  const dateStr = s.toLocaleDateString('de-DE', {
-    weekday: 'short',
-    day: '2-digit',
-    month: '2-digit',
-  });
-  return `${dateStr} · ${s.toLocaleTimeString('de-DE', timeOpts)}–${e.toLocaleTimeString('de-DE', timeOpts)}`;
+/** "Heute, 19:00–21:00" for a booking, in the restaurant's time zone. */
+export function formatBookingRange(startsAt: string, endsAt: string) {
+  const day = formatDateRelative(instantToISODate(startsAt));
+  return `${day}, ${formatInstantTime(startsAt)}–${formatInstantTime(endsAt)} Uhr`;
 }
 
-function guestName(b: ResourceBooking) {
-  const g = b.guest;
-  if (!g) return 'Gast';
-  return [g.firstName, g.lastName].filter(Boolean).join(' ') || g.email || 'Gast';
+// The floor status of an activity uses the table words, except that a
+// booked activity is "Belegt" rather than "Besetzt".
+function activityStatusLabel(s: TableStatus) {
+  switch (s) {
+    case 'free':
+      return 'Frei';
+    case 'reserved':
+      return 'Reserviert';
+    case 'occupied':
+      return 'Belegt';
+    default:
+      return 'Gesperrt';
+  }
 }
 
 interface ActivityInfoSheetProps {
@@ -48,15 +37,14 @@ interface ActivityInfoSheetProps {
   onClose: () => void;
 }
 
-export function ActivityInfoSheet({
-  activity,
-  bookings,
-  onClose,
-}: ActivityInfoSheetProps) {
+/** Detail of one activity on the floor plan: current and next booking. */
+export function ActivityInfoSheet({ activity, bookings, onClose }: ActivityInfoSheetProps) {
+  const { colors } = useTheme();
+  const styles = useStyles(makeStyles);
   const { current, next } = useMemo(() => {
     if (!activity)
       return { current: null as ResourceBooking | null, next: null as ResourceBooking | null };
-    const now = Date.now();
+    const now = serverNow().getTime();
     const forResource = bookings
       .filter(
         (b) =>
@@ -70,244 +58,82 @@ export function ActivityInfoSheet({
         const e = new Date(b.endsAt).getTime();
         return s <= now && now < e;
       }) ?? null;
-    const next =
-      forResource.find((b) => new Date(b.startsAt).getTime() > now) ?? null;
+    const next = forResource.find((b) => new Date(b.startsAt).getTime() > now) ?? null;
     return { current, next };
   }, [activity, bookings]);
 
   const status: TableStatus = activity?.floorStatus ?? 'free';
 
+  const lines = (b: ResourceBooking) => {
+    const out = [
+      formatBookingRange(b.startsAt, b.endsAt),
+      b.partySize === 1 ? '1 Person' : `${b.partySize} Personen`,
+      statusLabel(b.status),
+    ];
+    if (b.priceCents > 0) out.push(formatPriceCents(b.priceCents));
+    return out;
+  };
+
   return (
     <Sheet
       visible={!!activity}
       onClose={onClose}
+      testID="activity-sheet"
       title={activity?.name ?? ''}
       subtitle="Aktivität"
     >
       {activity && (
         <View style={{ gap: spacing.lg }}>
-          <View style={styles.chipRow}>
-            <View
-              style={[
-                styles.statusChip,
-                {
-                  backgroundColor: STATUS_TINT[status],
-                  borderColor: STATUS_COLOR[status],
-                },
-              ]}
-            >
-              <Gamepad2 size={13} color={STATUS_COLOR[status]} />
-              <Text style={[styles.chipText, { color: STATUS_COLOR[status] }]}>
-                {tableStatusLabel(status)}
-              </Text>
-            </View>
-          </View>
+          <StatusLine color={tableStatusColor(colors, status)} text={activityStatusLabel(status)} />
 
-          {current ? (
-            <BookingRow
-              label="Aktuell belegt"
-              booking={current}
-              accent={STATUS_COLOR.occupied}
-            />
-          ) : null}
-          {next ? (
-            <BookingRow
-              label="Nächste Buchung"
-              booking={next}
-              accent={STATUS_COLOR.reserved}
-            />
-          ) : null}
-          {!current && !next ? (
+          {current || next ? (
+            <Block>
+              {current ? (
+                <SlotRow
+                  label="Läuft gerade"
+                  title={guestName(current.guest)}
+                  lines={lines(current)}
+                  note={current.notes}
+                  accent={colors.statusSeated}
+                />
+              ) : null}
+              {next ? (
+                <SlotRow
+                  label="Nächste Buchung"
+                  title={guestName(next.guest)}
+                  lines={lines(next)}
+                  note={next.notes}
+                  accent={colors.statusPending}
+                />
+              ) : null}
+            </Block>
+          ) : (
             <Text style={styles.emptyText}>Keine anstehenden Buchungen</Text>
-          ) : null}
+          )}
 
-          <View style={{ gap: spacing.sm }}>
-            <Text style={styles.sectionLabel}>Details</Text>
+          <Block>
+            <SectionTitle>Details</SectionTitle>
+            <DetailRow icon={Users} label="Höchstens" value={`${activity.maxPartySize} Personen`} />
+            {activity.quantity > 1 ? (
+              <DetailRow icon={Layers} label="Anzahl" value={`${activity.quantity} Stück`} />
+            ) : null}
             <DetailRow
-              icon={<Users size={14} color={colors.onSurfaceVariant} />}
-              label="Max. Personen"
-              value={`${activity.maxPartySize}`}
-            />
-            <DetailRow
-              icon={<Tag size={14} color={colors.onSurfaceVariant} />}
-              label="Anzahl"
-              value={`${activity.quantity}×`}
-            />
-            <DetailRow
-              icon={<Clock size={14} color={colors.onSurfaceVariant} />}
+              icon={Clock}
               label="Dauer"
-              value={`${activity.minDurationMinutes}–${activity.maxDurationMinutes} min`}
+              value={`${activity.minDurationMinutes}–${activity.maxDurationMinutes} Minuten`}
             />
-          </View>
+          </Block>
         </View>
       )}
     </Sheet>
   );
 }
 
-function BookingRow({
-  label,
-  booking,
-  accent,
-}: {
-  label: string;
-  booking: ResourceBooking;
-  accent: string;
-}) {
-  return (
-    <View
-      style={[
-        styles.bookingCard,
-        { backgroundColor: accent + '14', borderColor: accent + '55' },
-      ]}
-    >
-      <Text style={[styles.bookingLabel, { color: accent }]}>{label}</Text>
-      <Text style={styles.bookingName}>{guestName(booking)}</Text>
-      <View style={styles.metaRow}>
-        <View style={styles.meta}>
-          <Clock size={12} color={colors.onSurfaceVariant} />
-          <Text style={styles.metaText}>
-            {formatRange(booking.startsAt, booking.endsAt)}
-          </Text>
-        </View>
-        <View style={styles.meta}>
-          <Users size={12} color={colors.onSurfaceVariant} />
-          <Text style={styles.metaText}>
-            {booking.partySize} {booking.partySize === 1 ? 'Person' : 'Personen'}
-          </Text>
-        </View>
-      </View>
-      <View style={styles.metaRow}>
-        <Text style={styles.statusLine}>
-          {resourceBookingStatusLabel(booking.status)}
-        </Text>
-        {booking.priceCents > 0 ? (
-          <Text style={styles.price}>{formatPriceCents(booking.priceCents)}</Text>
-        ) : null}
-      </View>
-    </View>
-  );
-}
-
-function DetailRow({
-  icon,
-  label,
-  value,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-}) {
-  return (
-    <View style={styles.detailRow}>
-      <View style={styles.detailLabelWrap}>
-        {icon}
-        <Text style={styles.detailLabel}>{label}</Text>
-      </View>
-      <Text style={styles.detailValue}>{value}</Text>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  statusChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs + 2,
-    paddingHorizontal: spacing.sm + 2,
-    paddingVertical: 5,
-    borderRadius: borderRadius.full,
-    borderWidth: 1,
-  },
-  chipText: {
-    fontFamily: fonts.sansBold,
-    fontSize: fontSize.tiny,
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-  },
-  sectionLabel: {
-    fontFamily: fonts.sansBold,
-    fontSize: fontSize.tiny,
-    color: colors.onSurfaceVariant,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  emptyText: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.sm,
-    color: colors.onSurfaceVariant,
-  },
-  bookingCard: {
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    padding: spacing.md,
-    gap: 2,
-  },
-  bookingLabel: {
-    fontFamily: fonts.sansBold,
-    fontSize: 10,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-    marginBottom: 2,
-  },
-  bookingName: {
-    fontFamily: fonts.displaySemibold,
-    fontSize: fontSize.md,
-    color: colors.onSurface,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    marginTop: 4,
-    flexWrap: 'wrap',
-  },
-  meta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  metaText: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.xs,
-    color: colors.onSurfaceVariant,
-  },
-  statusLine: {
-    fontFamily: fonts.sansMedium,
-    fontSize: fontSize.xs,
-    color: colors.onSurfaceVariant,
-  },
-  price: {
-    fontFamily: fonts.sansBold,
-    fontSize: fontSize.xs,
-    color: colors.onSurface,
-  },
-  detailRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.md,
-  },
-  detailLabelWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    width: 130,
-  },
-  detailLabel: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.xs,
-    color: colors.onSurfaceVariant,
-  },
-  detailValue: {
-    flex: 1,
-    fontFamily: fonts.sans,
-    fontSize: fontSize.sm,
-    color: colors.onSurface,
-  },
-});
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    emptyText: {
+      fontFamily: fonts.sans,
+      fontSize: fontSize.sm,
+      color: colors.onSurfaceVariant,
+    },
+  });

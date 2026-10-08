@@ -1,340 +1,208 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { Plus, Search } from 'lucide-react-native';
+import { useMemo, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { Plus, SearchX } from 'lucide-react-native';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
 import { UpcomingList } from '../../components/dashboard/upcoming-list';
 import { ReservationDetailSheet } from '../../components/reservations/reservation-detail-sheet';
 import { NewReservationModal } from '../../components/reservations/new-reservation-modal';
-import { api, UpcomingReservation } from '../../lib/api';
-import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
-import { todayISO, toLocalISODate } from '../../lib/dates';
+import { Button } from '../../components/ui/button';
+import { FilterTabs } from '../../components/ui/filter-tabs';
+import { IconButton } from '../../components/ui/icon-button';
+import { Screen, ScreenScroll, useContentInsets } from '../../components/ui/screen';
+import { SearchBox } from '../../components/ui/search-box';
+import { ErrorState } from '../../components/ui/states';
+import { api, statusLabel, UpcomingReservation } from '../../lib/api';
+import { addDays, todayISO } from '../../lib/dates';
+import { useLayout } from '../../lib/layout';
+import { useQuery } from '../../lib/use-query';
+import { spacing } from '../../lib/theme';
 
-type Filter = 'today' | 'upcoming' | 'past';
+type Scope = 'today' | 'upcoming' | 'yesterday';
 type StatusFilter =
   | 'all'
   | 'pending'
   | 'confirmed'
   | 'seated'
+  | 'completed'
   | 'cancelled'
-  | 'no_show'
-  | 'completed';
+  | 'no_show';
 
-function addDays(iso: string, days: number) {
-  const d = new Date(iso + 'T00:00:00');
-  d.setDate(d.getDate() + days);
-  return toLocalISODate(d);
-}
+const STATUSES: StatusFilter[] = ['all', 'pending', 'confirmed', 'seated', 'completed', 'cancelled', 'no_show'];
+
+const SCOPES: { value: Scope; label: string }[] = [
+  { value: 'today', label: 'Heute' },
+  { value: 'upcoming', label: 'Demnächst' },
+  { value: 'yesterday', label: 'Gestern' },
+];
 
 export default function ReservationsScreen() {
-  const [filter, setFilter] = useState<Filter>('today');
+  const sides = useContentInsets();
+  const { compactHeight } = useLayout();
+  const [scope, setScope] = useState<Scope>('today');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [search, setSearch] = useState('');
-  const [items, setItems] = useState<UpcomingReservation[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [newOpen, setNewOpen] = useState(false);
 
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      if (filter === 'today') {
-        const list = await api.reservationsByDate(todayISO());
-        setItems(list);
-      } else if (filter === 'upcoming') {
-        const list = await api.upcoming(50, true);
-        setItems(list);
-      } else {
-        // past: approximate via yesterday's date (real impl would need range endpoint)
-        const list = await api.reservationsByDate(addDays(todayISO(), -1));
-        setItems(list);
-      }
-    } catch (e: any) {
-      setError(e.message || 'Fehler beim Laden');
-    }
-  }, [filter]);
+  const query = useQuery<UpcomingReservation[]>(
+    () => {
+      const today = todayISO();
+      if (scope === 'today') return api.reservationsByDate(today);
+      if (scope === 'upcoming') return api.upcoming(50, true);
+      return api.reservationsByDate(addDays(today, -1));
+    },
+    [scope],
+    { refreshMs: 60_000 },
+  );
+  const items = useMemo(() => query.data ?? [], [query.data]);
 
-  useEffect(() => {
-    (async () => {
-      setLoading(true);
-      await load();
-      setLoading(false);
-    })();
-  }, [load]);
-
-  const filtered = useMemo(() => {
+  const searched = useMemo(() => {
     const q = search.trim().toLowerCase();
+    if (!q) return items;
     return items.filter((r) => {
-      if (statusFilter !== 'all' && r.status !== statusFilter) return false;
-      if (!q) return true;
-      const name = `${r.guest?.firstName ?? ''} ${r.guest?.lastName ?? ''}`
-        .toLowerCase();
+      const name = `${r.guest?.firstName ?? ''} ${r.guest?.lastName ?? ''}`.toLowerCase();
       const email = r.guest?.email?.toLowerCase() ?? '';
       const phone = r.guest?.phone ?? '';
       const tbl = r.table?.name?.toLowerCase() ?? '';
-      return (
-        name.includes(q) ||
-        email.includes(q) ||
-        phone.includes(q) ||
-        tbl.includes(q)
-      );
+      return name.includes(q) || email.includes(q) || phone.includes(q) || tbl.includes(q);
     });
-  }, [items, statusFilter, search]);
+  }, [items, search]);
 
-  async function onRefresh() {
-    setRefreshing(true);
-    await load();
-    setRefreshing(false);
-  }
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { all: searched.length };
+    for (const r of searched) c[r.status] = (c[r.status] ?? 0) + 1;
+    return c;
+  }, [searched]);
+
+  const filtered = useMemo(
+    () => (statusFilter === 'all' ? searched : searched.filter((r) => r.status === statusFilter)),
+    [searched, statusFilter],
+  );
+
+  const narrowed = search.trim() !== '' || statusFilter !== 'all';
+
+  const toolbar = (
+    <View style={[styles.toolbar, compactHeight ? null : sides]}>
+      <SearchBox
+        value={search}
+        onChangeText={setSearch}
+        placeholder="Name, E-Mail, Telefon, Tisch"
+        label="Reservierungen durchsuchen"
+        testID="reservations-search"
+      />
+      <IconButton
+        icon={Plus}
+        tone="primary"
+        label="Neue Reservierung"
+        testID="new-reservation"
+        onPress={() => setNewOpen(true)}
+      />
+    </View>
+  );
+
+  const filters = (
+    <>
+      <FilterTabs<Scope>
+        testID="scope"
+        value={scope}
+        onChange={setScope}
+        options={SCOPES}
+        flush={compactHeight}
+      />
+      <FilterTabs<StatusFilter>
+        testID="status"
+        value={statusFilter}
+        onChange={setStatusFilter}
+        flush={compactHeight}
+        options={STATUSES.map((s) => ({
+          value: s,
+          label: s === 'all' ? 'Alle' : statusLabel(s),
+          count: query.status === 'ready' ? (counts[s] ?? 0) : undefined,
+        }))}
+      />
+    </>
+  );
 
   return (
-    <View style={styles.root}>
+    <Screen>
       <ScreenHeader title="Reservierungen" />
 
-      <View style={styles.toolbar}>
-        <View style={styles.searchBox}>
-          <Search size={16} color={colors.onSurfaceVariant} />
-          <TextInput
-            value={search}
-            onChangeText={setSearch}
-            placeholder="Name, E-Mail, Telefon…"
-            placeholderTextColor={colors.outline}
-            style={styles.searchInput}
-          />
-        </View>
-        <Pressable
-          onPress={() => setNewOpen(true)}
-          style={({ pressed }) => [styles.fab, pressed && { opacity: 0.85 }]}
-        >
-          <Plus size={20} color={colors.onPrimary} />
-        </Pressable>
-      </View>
+      {compactHeight ? null : (
+        <>
+          {toolbar}
+          {filters}
+        </>
+      )}
 
-      <View style={styles.tabRow}>
-        {(['today', 'upcoming', 'past'] as Filter[]).map((f) => (
-          <Pressable
-            key={f}
-            onPress={() => setFilter(f)}
-            style={({ pressed }) => [
-              styles.tab,
-              filter === f && styles.tabActive,
-              pressed && { opacity: 0.85 },
-            ]}
-          >
-            <Text
-              style={[styles.tabText, filter === f && styles.tabTextActive]}
-            >
-              {f === 'today' ? 'Heute' : f === 'upcoming' ? 'Demnächst' : 'Gestern'}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.statusScroll}
-        contentContainerStyle={styles.statusRow}
-      >
-        {(
-          [
-            'all',
-            'pending',
-            'confirmed',
-            'seated',
-            'completed',
-            'cancelled',
-            'no_show',
-          ] as StatusFilter[]
-        ).map((s) => (
-          <Pressable
-            key={s}
-            onPress={() => setStatusFilter(s)}
-            style={({ pressed }) => [
-              styles.chip,
-              statusFilter === s && styles.chipActive,
-              pressed && { opacity: 0.85 },
-            ]}
-          >
-            <Text
-              style={[
-                styles.chipText,
-                statusFilter === s && styles.chipTextActive,
-              ]}
-            >
-              {statusFilterLabel(s)}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
-
-      <ScrollView
-        contentContainerStyle={styles.content}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
-        }
-      >
-        {error ? (
-          <View style={styles.errorBox}>
-            <Text style={styles.errorText}>{error}</Text>
-          </View>
+      <ScreenScroll refreshing={query.refreshing} onRefresh={query.refresh} testID="reservations-scroll">
+        {compactHeight ? (
+          <>
+            {toolbar}
+            {filters}
+          </>
         ) : null}
-        <UpcomingList
-          items={filtered}
-          loading={loading && !items.length}
-          onPressItem={(id) => setDetailId(id)}
-        />
-      </ScrollView>
+
+        {query.status === 'error' ? (
+          <ErrorState message={query.error ?? ''} offline={query.offline} onRetry={query.refresh} />
+        ) : (
+          <UpcomingList
+            items={filtered}
+            loading={query.status === 'loading'}
+            emptyIcon={narrowed ? SearchX : undefined}
+            emptyText={
+              narrowed
+                ? 'Keine Reservierung passt zu Ihrer Suche'
+                : scope === 'today'
+                  ? 'Heute keine Reservierungen'
+                  : scope === 'upcoming'
+                    ? 'Keine anstehenden Reservierungen'
+                    : 'Gestern gab es keine Reservierungen'
+            }
+            emptyHint={narrowed ? 'Ändern Sie den Suchbegriff oder den Statusfilter.' : undefined}
+            emptyAction={
+              narrowed ? (
+                <Button
+                  variant="secondary"
+                  testID="clear-filters"
+                  onPress={() => {
+                    setSearch('');
+                    setStatusFilter('all');
+                  }}
+                >
+                  Filter zurücksetzen
+                </Button>
+              ) : scope !== 'yesterday' ? (
+                <Button variant="secondary" onPress={() => setNewOpen(true)} testID="empty-new-reservation">
+                  Reservierung anlegen
+                </Button>
+              ) : undefined
+            }
+            onPressItem={setDetailId}
+          />
+        )}
+      </ScreenScroll>
 
       <ReservationDetailSheet
         visible={!!detailId}
         reservationId={detailId}
         onClose={() => setDetailId(null)}
-        onChanged={() => load()}
+        onChanged={query.reload}
       />
       <NewReservationModal
         visible={newOpen}
         onClose={() => setNewOpen(false)}
-        onCreated={() => load()}
+        onCreated={query.reload}
       />
-    </View>
+    </Screen>
   );
 }
 
-function statusFilterLabel(s: StatusFilter) {
-  switch (s) {
-    case 'all':
-      return 'Alle';
-    case 'pending':
-      return 'Offen';
-    case 'confirmed':
-      return 'Bestätigt';
-    case 'seated':
-      return 'Sitzt';
-    case 'completed':
-      return 'Fertig';
-    case 'cancelled':
-      return 'Abgesagt';
-    case 'no_show':
-      return 'No-Show';
-  }
-}
-
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: colors.surface,
-  },
   toolbar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
-  },
-  searchBox: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    height: 40,
-    paddingHorizontal: spacing.md,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.surfaceContainerLow,
-  },
-  searchInput: {
-    flex: 1,
-    fontFamily: fonts.sans,
-    fontSize: fontSize.sm,
-    color: colors.onSurface,
-    padding: 0,
-  },
-  fab: {
-    width: 40,
-    height: 40,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tabRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
-  },
-  tab: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.surfaceContainerLow,
-  },
-  tabActive: {
-    backgroundColor: colors.primary,
-  },
-  tabText: {
-    fontFamily: fonts.sansSemibold,
-    fontSize: fontSize.xs,
-    color: colors.onSurface,
-  },
-  tabTextActive: {
-    color: colors.onPrimary,
-  },
-  statusScroll: {
-    flexGrow: 0,
-    maxHeight: 36,
-  },
-  statusRow: {
-    gap: spacing.xs + 2,
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
-    alignItems: 'center',
-  },
-  chip: {
-    height: 28,
-    paddingHorizontal: spacing.md,
-    justifyContent: 'center',
-    borderRadius: borderRadius.full,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-    backgroundColor: 'transparent',
-  },
-  chipActive: {
-    backgroundColor: colors.onSurface,
-    borderColor: colors.onSurface,
-  },
-  chipText: {
-    fontFamily: fonts.sansMedium,
-    fontSize: fontSize.tiny,
-    color: colors.onSurfaceVariant,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-  },
-  chipTextActive: {
-    color: colors.surface,
-  },
-  content: {
-    padding: spacing.lg,
-    paddingBottom: spacing.xxl,
-    gap: spacing.md,
-  },
-  errorBox: {
-    backgroundColor: colors.errorContainer,
-    padding: spacing.sm + 4,
-    borderRadius: borderRadius.sm,
-  },
-  errorText: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.xs,
-    color: colors.onErrorContainer,
+    paddingTop: spacing.sm + 4,
+    paddingBottom: spacing.xs,
   },
 });

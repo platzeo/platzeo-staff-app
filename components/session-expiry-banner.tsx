@@ -1,33 +1,45 @@
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlertTriangle } from 'lucide-react-native';
 import { router } from 'expo-router';
 import { useAuth } from '../lib/auth-context';
-import { colors, fonts, fontSize, spacing } from '../lib/theme';
+import { serverNow } from '../lib/clock';
+import { fonts, fontSize, spacing, type Palette } from '../lib/theme';
+import { useStyles, useTheme } from '../lib/theme-context';
 
 const WARN_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** True while the banner shows: the session ends within 30 days. */
+export function sessionExpiryVisible(expiresAt: Date | null): boolean {
+  if (!expiresAt) return false;
+  return Math.ceil((expiresAt.getTime() - serverNow().getTime()) / DAY_MS) <= WARN_DAYS;
+}
+
+/** Warns in the last 30 days before the 365-day session runs out. */
 export function SessionExpiryBanner() {
+  const { colors } = useTheme();
+  const styles = useStyles(makeStyles);
   const { expiresAt, logout } = useAuth();
   const insets = useSafeAreaInsets();
   if (!expiresAt) return null;
 
-  const msRemaining = expiresAt.getTime() - Date.now();
-  const daysRemaining = Math.ceil(msRemaining / (24 * 60 * 60 * 1000));
+  const msRemaining = expiresAt.getTime() - serverNow().getTime();
+  const daysRemaining = Math.ceil(msRemaining / DAY_MS);
 
   if (daysRemaining > WARN_DAYS) return null;
 
   const expired = msRemaining <= 0;
   const label = expired
-    ? 'Sitzung abgelaufen - bitte erneut anmelden.'
+    ? 'Ihre Sitzung ist abgelaufen. Bitte melden Sie sich neu an.'
     : daysRemaining <= 1
-      ? 'Sitzung läuft heute ab - bitte erneut anmelden.'
-      : `Sitzung läuft in ${daysRemaining} Tagen ab - bitte erneut anmelden.`;
+      ? 'Ihre Sitzung läuft heute ab. Bitte melden Sie sich neu an.'
+      : `Ihre Sitzung läuft in ${daysRemaining} Tagen ab. Bitte melden Sie sich rechtzeitig neu an.`;
 
   const handlePress = () => {
     Alert.alert(
       'Jetzt abmelden?',
-      'Sie werden abgemeldet und müssen sich mit dem QR-Code neu anmelden.',
+      'Sie werden abgemeldet und melden sich mit einem neuen QR-Code aus dem Dashboard wieder an.',
       [
         { text: 'Abbrechen', style: 'cancel' },
         {
@@ -45,48 +57,42 @@ export function SessionExpiryBanner() {
   return (
     <Pressable
       onPress={handlePress}
+      accessibilityRole="button"
+      accessibilityLabel={`${label} Neu anmelden`}
+      testID="session-expiry-banner"
       style={({ pressed }) => [
         styles.banner,
         { paddingTop: insets.top + spacing.sm },
         pressed && { opacity: 0.85 },
       ]}
     >
-      <AlertTriangle size={16} color={colors.onErrorContainer} />
-      <Text style={styles.text} numberOfLines={2}>
-        {label}
-      </Text>
-      <View style={styles.cta}>
-        <Text style={styles.ctaText}>Anmelden</Text>
-      </View>
+      <AlertTriangle size={18} color={colors.onErrorContainer} />
+      <Text style={styles.text}>{label}</Text>
+      <Text style={styles.action}>Neu anmelden</Text>
     </Pressable>
   );
 }
 
-const styles = StyleSheet.create({
-  banner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    backgroundColor: colors.errorContainer,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-  },
-  text: {
-    flex: 1,
-    fontFamily: fonts.sansMedium,
-    fontSize: fontSize.xs,
-    color: colors.onErrorContainer,
-  },
-  cta: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 4,
-    borderRadius: 6,
-    backgroundColor: colors.onErrorContainer,
-  },
-  ctaText: {
-    fontFamily: fonts.sansBold,
-    fontSize: fontSize.tiny,
-    color: colors.errorContainer,
-    letterSpacing: 0.5,
-  },
-});
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    banner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm + 4,
+      backgroundColor: colors.errorContainer,
+      paddingHorizontal: spacing.md,
+      paddingBottom: spacing.sm,
+    },
+    text: {
+      flex: 1,
+      fontFamily: fonts.sansMedium,
+      fontSize: fontSize.sm,
+      color: colors.onErrorContainer,
+    },
+    action: {
+      fontFamily: fonts.sansSemibold,
+      fontSize: fontSize.sm,
+      color: colors.onErrorContainer,
+      textDecorationLine: 'underline',
+    },
+  });

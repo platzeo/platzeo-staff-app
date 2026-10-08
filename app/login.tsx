@@ -1,26 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { QrCode, ChevronRight } from 'lucide-react-native';
 import { PlatzeoIcon } from '../components/platzeo-logo';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { useAuth } from '../lib/auth-context';
-import { borderRadius, colors, fonts, fontSize, spacing } from '../lib/theme';
+import { messageFor, MESSAGES } from '../lib/errors';
+import { useKeyboardOverlap } from '../lib/keyboard';
+import { useLayout } from '../lib/layout';
+import { borderRadius, fonts, fontSize, spacing, type Palette } from '../lib/theme';
+import { useStyles, useTheme } from '../lib/theme-context';
 
 // Same token shape the QR scanner accepts (see app/scan.tsx).
 const TOKEN_RE = /^[a-f0-9]{64}$/;
 
 export default function LoginScreen() {
+  const { colors } = useTheme();
+  const styles = useStyles(makeStyles);
+  const insets = useSafeAreaInsets();
+  const { landscape, compactHeight } = useLayout();
   const { loginWithQr, lockedMessage, dismissLocked } = useAuth();
   // Deep link: platzeo-staff://login?token=<hex64> lands here with `token`.
   const { token: linkToken } = useLocalSearchParams<{ token?: string | string[] }>();
@@ -29,10 +29,10 @@ export default function LoginScreen() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const attemptedLinkToken = useRef<string | null>(null);
+  const [rootHeight, setRootHeight] = useState(0);
+  const keyboardOverlap = useKeyboardOverlap(rootHeight);
 
-  const handleScanQr = () => {
-    router.push('/scan');
-  };
+  const sideBySide = landscape && compactHeight;
 
   // Auto-exchange a token that arrived via deep link, once per token.
   useEffect(() => {
@@ -48,10 +48,9 @@ export default function LoginScreen() {
       .then(() => {
         if (!cancelled) router.replace('/(admin)/dashboard');
       })
-      .catch((e: any) => {
+      .catch((e: unknown) => {
         if (cancelled) return;
-        setShowManual(true);
-        setError(e?.message || 'Login-Link ungültig oder abgelaufen.');
+        setError(messageFor(e, MESSAGES.loginCodeSpent));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -64,219 +63,292 @@ export default function LoginScreen() {
   }, [linkToken]);
 
   const handleManualLogin = async () => {
-    const token = manualToken.trim();
-    const match = token.match(/token=([a-f0-9]{64})/);
-    const actualToken = match ? match[1] : token;
+    const raw = manualToken.trim();
+    const match = raw.match(/token=([a-f0-9]{64})/i);
+    const token = (match ? match[1] : raw).toLowerCase();
 
-    if (!actualToken) {
-      setError('Bitte Token eingeben.');
+    if (!token) {
+      setError('Bitte geben Sie den Login-Link oder den Code ein.');
+      return;
+    }
+    if (!TOKEN_RE.test(token)) {
+      setError('Das ist kein gültiger Login-Link. Bitte kopieren Sie den Link vollständig.');
       return;
     }
     setError('');
     setLoading(true);
     try {
-      await loginWithQr(actualToken);
+      await loginWithQr(token);
       router.replace('/(admin)/dashboard');
-    } catch (e: any) {
-      setError(e.message || 'Token ungültig oder abgelaufen.');
+    } catch (e) {
+      setError(messageFor(e, MESSAGES.loginCodeSpent));
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <SafeAreaView style={styles.safe}>
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <ScrollView
-          contentContainerStyle={styles.scroll}
-          keyboardShouldPersistTaps="handled"
+  const brand = (
+    <View style={[styles.logoBlock, sideBySide && styles.logoBlockSide]}>
+      <PlatzeoIcon size={sideBySide ? 48 : 56} color={colors.accent} />
+      <Text style={styles.brand}>platzeo</Text>
+      <Text style={styles.tagline}>Melden Sie sich an</Text>
+    </View>
+  );
+
+  const form = (
+    <View style={styles.formColumn}>
+      {lockedMessage ? (
+        <Pressable
+          onPress={dismissLocked}
+          style={styles.lockedBanner}
+          accessibilityRole="alert"
+          accessibilityHint="Tippen zum Ausblenden"
+          testID="locked-banner"
         >
-          <View style={styles.container}>
-            {/* Logo */}
-            <View style={styles.logoBlock}>
-              <PlatzeoIcon size={56} color={colors.primary} />
-              <Text style={styles.brand}>platzeo</Text>
-              <Text style={styles.tagline}>Melden Sie sich an</Text>
-            </View>
+          <Text style={styles.lockedText}>{lockedMessage}</Text>
+          <Text style={styles.lockedHint}>
+            Bitte wenden Sie sich an Ihre Restaurantleitung. Tippen Sie hier, um den Hinweis auszublenden.
+          </Text>
+        </Pressable>
+      ) : null}
 
-            {lockedMessage ? (
-              <Pressable onPress={dismissLocked} style={styles.lockedBanner}>
-                <Text style={styles.lockedText}>{lockedMessage}</Text>
-                <Text style={styles.lockedHint}>
-                  Bitte wenden Sie sich an Ihre Restaurantleitung. Tippen zum Ausblenden.
-                </Text>
-              </Pressable>
-            ) : null}
-
-            {/* Primary CTA - QR scan */}
-            <Pressable
-              onPress={handleScanQr}
-              style={({ pressed }) => [styles.qrCard, pressed && { opacity: 0.85 }]}
-            >
-              <View style={styles.qrIconWrap}>
-                <QrCode size={22} color={colors.primary} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.qrTitle}>Mit QR-Code anmelden</Text>
-                <Text style={styles.qrSub}>QR-Code vom Dashboard scannen</Text>
-              </View>
-              <ChevronRight size={18} color={colors.outline} />
-            </Pressable>
-
-            {/* Divider */}
-            <View style={styles.divider}>
-              <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>ODER</Text>
-              <View style={styles.dividerLine} />
-            </View>
-
-            {showManual ? (
-              <View style={styles.form}>
-                <Input
-                  label="Login-Link oder Token"
-                  value={manualToken}
-                  onChangeText={setManualToken}
-                  placeholder="platzeo-staff://login?token=..."
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  error={error || undefined}
-                />
-                <Button
-                  onPress={handleManualLogin}
-                  loading={loading}
-                  disabled={loading}
-                  fullWidth
-                  size="lg"
-                >
-                  Anmelden
-                </Button>
-              </View>
-            ) : (
-              <Pressable
-                onPress={() => setShowManual(true)}
-                style={({ pressed }) => [styles.manualToggle, pressed && { opacity: 0.6 }]}
-              >
-                <Text style={styles.manualToggleText}>Token manuell eingeben</Text>
-              </Pressable>
-            )}
+      {loading && !showManual ? (
+        <View style={styles.progress} accessibilityRole="progressbar" testID="login-progress">
+          <ActivityIndicator color={colors.accent} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.progressTitle}>Sie werden angemeldet …</Text>
+            <Text style={styles.progressHint}>
+              Bitte lassen Sie die App geöffnet. Das kann bei langsamer Verbindung etwas dauern.
+            </Text>
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+        </View>
+      ) : (
+        <Pressable
+          onPress={() => router.push('/scan')}
+          accessibilityRole="button"
+          accessibilityLabel="Mit QR-Code anmelden"
+          accessibilityHint="Öffnet die Kamera"
+          testID="login-scan"
+          style={({ pressed }) => [styles.qrCard, pressed && { opacity: 0.85 }]}
+        >
+          <View style={styles.qrIconWrap}>
+            <QrCode size={22} color={colors.accent} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.qrTitle}>Mit QR-Code anmelden</Text>
+            <Text style={styles.qrSub}>Scannen Sie den Code aus dem Platzeo-Dashboard.</Text>
+          </View>
+          <ChevronRight size={18} color={colors.outline} />
+        </Pressable>
+      )}
+
+      {error && !showManual ? (
+        <Text style={styles.errorText} accessibilityRole="alert" testID="login-error">
+          {error}
+        </Text>
+      ) : null}
+
+      {showManual ? (
+        <View style={styles.form}>
+          <Input
+            label="Login-Link oder Code"
+            value={manualToken}
+            onChangeText={(t) => {
+              setManualToken(t);
+              if (error) setError('');
+            }}
+            placeholder="platzeo-staff://login?token=…"
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="off"
+            error={error || undefined}
+            returnKeyType="go"
+            onSubmitEditing={handleManualLogin}
+            testID="login-token"
+          />
+          <Button
+            onPress={handleManualLogin}
+            loading={loading}
+            disabled={loading}
+            fullWidth
+            size="lg"
+            testID="login-submit"
+          >
+            Anmelden
+          </Button>
+        </View>
+      ) : (
+        <Pressable
+          onPress={() => setShowManual(true)}
+          accessibilityRole="button"
+          testID="login-manual"
+          style={({ pressed }) => [styles.manualToggle, pressed && { opacity: 0.6 }]}
+        >
+          <Text style={styles.manualToggleText}>Login-Link von Hand eingeben</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+
+  return (
+    <View
+      style={[styles.safe, { paddingTop: insets.top }]}
+      onLayout={(e) => setRootHeight(e.nativeEvent.layout.height)}
+    >
+      <ScrollView
+        contentContainerStyle={[
+          styles.scroll,
+          {
+            paddingBottom: Math.max(insets.bottom, spacing.lg) + keyboardOverlap,
+            paddingLeft: insets.left,
+            paddingRight: insets.right,
+          },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={[styles.container, sideBySide && styles.containerSide]}>
+          {brand}
+          {form}
+        </View>
+      </ScrollView>
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: colors.surface,
-  },
-  scroll: {
-    flexGrow: 1,
-    justifyContent: 'center',
-  },
-  container: {
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.xxl,
-    maxWidth: 380,
-    width: '100%',
-    alignSelf: 'center',
-  },
-  logoBlock: {
-    alignItems: 'center',
-    marginBottom: 40,
-  },
-  lockedBanner: {
-    backgroundColor: colors.errorContainer,
-    borderRadius: borderRadius.sm,
-    padding: spacing.md,
-    marginBottom: spacing.lg,
-    gap: 2,
-  },
-  lockedText: {
-    fontFamily: fonts.sansSemibold,
-    fontSize: fontSize.sm,
-    color: colors.onErrorContainer,
-  },
-  lockedHint: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.xs,
-    color: colors.onErrorContainer,
-  },
-  brand: {
-    fontFamily: fonts.displayBold,
-    fontSize: 28,
-    color: colors.primary,
-    marginTop: spacing.md,
-    letterSpacing: -0.5,
-  },
-  tagline: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.sm,
-    color: colors.onSurfaceVariant,
-    marginTop: spacing.xs,
-  },
-  qrCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    backgroundColor: colors.surfaceContainerLowest,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-    borderRadius: borderRadius.sm,
-    // Ghost border
-    borderWidth: 1,
-    borderColor: 'rgba(190,200,207,0.15)',
-  },
-  qrIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: borderRadius.sm,
-    backgroundColor: colors.surfaceContainerLow,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  qrTitle: {
-    fontFamily: fonts.sansSemibold,
-    fontSize: fontSize.sm,
-    color: colors.onSurface,
-  },
-  qrSub: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.xs,
-    color: colors.onSurfaceVariant,
-    marginTop: 2,
-  },
-  divider: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginVertical: spacing.lg,
-  },
-  dividerLine: {
-    flex: 1,
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: colors.outlineVariant,
-  },
-  dividerText: {
-    fontFamily: fonts.sansBold,
-    fontSize: fontSize.tiny,
-    color: colors.onSurfaceVariant,
-    letterSpacing: 1,
-  },
-  form: {
-    gap: spacing.lg,
-  },
-  manualToggle: {
-    alignItems: 'center',
-    paddingVertical: spacing.sm,
-  },
-  manualToggleText: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.xs,
-    color: colors.onSurfaceVariant,
-  },
-});
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    safe: {
+      flex: 1,
+      backgroundColor: colors.surface,
+    },
+    scroll: {
+      flexGrow: 1,
+      justifyContent: 'center',
+    },
+    container: {
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.xl,
+      maxWidth: 420,
+      width: '100%',
+      alignSelf: 'center',
+    },
+    // Phone on its side: logo on the left, form on the right.
+    containerSide: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      maxWidth: 760,
+      gap: spacing.xl,
+      paddingVertical: spacing.md,
+    },
+    logoBlock: {
+      alignItems: 'center',
+      marginBottom: 40,
+    },
+    logoBlockSide: {
+      marginBottom: 0,
+      width: 200,
+    },
+    formColumn: {
+      flexGrow: 1,
+      flexShrink: 1,
+      flexBasis: 0,
+      gap: spacing.md,
+    },
+    lockedBanner: {
+      backgroundColor: colors.errorContainer,
+      borderRadius: borderRadius.sm,
+      padding: spacing.md,
+      gap: 2,
+    },
+    lockedText: {
+      fontFamily: fonts.sansSemibold,
+      fontSize: fontSize.sm,
+      color: colors.onErrorContainer,
+    },
+    lockedHint: {
+      fontFamily: fonts.sans,
+      fontSize: fontSize.xs,
+      color: colors.onErrorContainer,
+    },
+    brand: {
+      fontFamily: fonts.displayBold,
+      fontSize: 28,
+      color: colors.accent,
+      marginTop: spacing.md,
+      letterSpacing: -0.5,
+    },
+    tagline: {
+      fontFamily: fonts.sans,
+      fontSize: fontSize.sm,
+      color: colors.onSurfaceVariant,
+      marginTop: spacing.xs,
+    },
+    qrCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      backgroundColor: colors.surfaceContainerLowest,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.md,
+      borderRadius: borderRadius.md,
+    },
+    qrIconWrap: {
+      width: 44,
+      height: 44,
+      borderRadius: borderRadius.sm,
+      backgroundColor: colors.surfaceContainerLow,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    qrTitle: {
+      fontFamily: fonts.sansSemibold,
+      fontSize: fontSize.md,
+      color: colors.onSurface,
+    },
+    qrSub: {
+      fontFamily: fonts.sans,
+      fontSize: fontSize.xs,
+      color: colors.onSurfaceVariant,
+      marginTop: 2,
+    },
+    progress: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.md,
+      backgroundColor: colors.surfaceContainerLowest,
+      padding: spacing.md,
+      borderRadius: borderRadius.md,
+    },
+    progressTitle: {
+      fontFamily: fonts.sansSemibold,
+      fontSize: fontSize.md,
+      color: colors.onSurface,
+    },
+    progressHint: {
+      fontFamily: fonts.sans,
+      fontSize: fontSize.xs,
+      color: colors.onSurfaceVariant,
+      marginTop: 2,
+    },
+    errorText: {
+      fontFamily: fonts.sansMedium,
+      fontSize: fontSize.sm,
+      lineHeight: 20,
+      color: colors.error,
+    },
+    form: {
+      gap: spacing.lg,
+      marginTop: spacing.sm,
+    },
+    manualToggle: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      minHeight: 44,
+    },
+    manualToggleText: {
+      fontFamily: fonts.sansMedium,
+      fontSize: fontSize.sm,
+      color: colors.onSurfaceVariant,
+      textDecorationLine: 'underline',
+    },
+  });

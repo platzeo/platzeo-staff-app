@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Tag as TagIcon } from 'lucide-react-native';
-import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
+import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
+import { useStyles } from '../../lib/theme-context';
 import type { Tag } from '../../lib/api';
 
 interface TagFilterProps {
@@ -10,12 +10,14 @@ interface TagFilterProps {
   label?: string;
 }
 
+/** Table features the guest asked for ("Fensterplatz", "Terrasse"). Any number can be chosen. */
 export function TagFilter({
   tags,
   selectedTagIds,
   onChange,
-  label = 'MUSS-TAGS',
+  label = 'Gewünschte Merkmale',
 }: TagFilterProps) {
+  const styles = useStyles(makeStyles);
   if (tags.length === 0) return null;
 
   function toggle(id: string) {
@@ -27,32 +29,39 @@ export function TagFilter({
   }
 
   return (
-    <View>
+    <View style={styles.block}>
       <View style={styles.header}>
-        <TagIcon size={12} color={colors.onSurfaceVariant} />
         <Text style={styles.label}>{label}</Text>
         {selectedTagIds.length > 0 ? (
-          <Pressable onPress={() => onChange([])} hitSlop={8}>
+          <Pressable
+            onPress={() => onChange([])}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Merkmale zurücksetzen"
+            testID="tags-clear"
+          >
             <Text style={styles.clear}>Zurücksetzen</Text>
           </Pressable>
         ) : null}
       </View>
-      <View style={styles.chips}>
+      <View style={styles.options}>
         {tags.map((t) => {
           const active = selectedTagIds.includes(t.id);
           return (
             <Pressable
               key={t.id}
               onPress={() => toggle(t.id)}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: active }}
+              accessibilityLabel={t.name}
+              testID={`tag-${t.name}`}
               style={({ pressed }) => [
-                styles.chip,
-                active && styles.chipActive,
-                pressed && { opacity: 0.85 },
+                styles.option,
+                active && styles.optionActive,
+                pressed && { opacity: 0.7 },
               ]}
             >
-              <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                {t.name}
-              </Text>
+              <Text style={[styles.optionText, active && styles.optionTextActive]}>{t.name}</Text>
             </Pressable>
           );
         })}
@@ -61,53 +70,52 @@ export function TagFilter({
   );
 }
 
-const styles = StyleSheet.create({
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    marginBottom: spacing.sm,
-  },
-  label: {
-    fontFamily: fonts.sansBold,
-    fontSize: fontSize.tiny,
-    color: colors.onSurfaceVariant,
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-    flex: 1,
-  },
-  clear: {
-    fontFamily: fonts.sansSemibold,
-    fontSize: fontSize.tiny,
-    color: colors.primary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
-  },
-  chips: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.xs + 2,
-  },
-  chip: {
-    height: 32,
-    paddingHorizontal: 14,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.surfaceContainerLow,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'transparent',
-  },
-  chipActive: {
-    backgroundColor: colors.primaryContainer,
-    borderColor: colors.primary,
-  },
-  chipText: {
-    fontFamily: fonts.sansSemibold,
-    fontSize: fontSize.xs,
-    color: colors.onSurface,
-  },
-  chipTextActive: {
-    color: colors.onPrimary,
-  },
-});
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    block: {
+      gap: spacing.sm,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: spacing.sm,
+    },
+    label: {
+      fontFamily: fonts.sansMedium,
+      fontSize: fontSize.xs,
+      color: colors.onSurfaceVariant,
+    },
+    clear: {
+      fontFamily: fonts.sansMedium,
+      fontSize: fontSize.xs,
+      color: colors.accent,
+    },
+    options: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 6,
+    },
+    option: {
+      minHeight: 44,
+      paddingHorizontal: spacing.md,
+      borderRadius: borderRadius.sm,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.surfaceContainerLowest,
+      borderWidth: 1.5,
+      borderColor: 'transparent',
+    },
+    optionActive: {
+      borderColor: colors.accent,
+      backgroundColor: colors.accentContainer,
+    },
+    optionText: {
+      fontFamily: fonts.sansMedium,
+      fontSize: fontSize.sm,
+      color: colors.onSurface,
+    },
+    optionTextActive: {
+      color: colors.accent,
+    },
+  });

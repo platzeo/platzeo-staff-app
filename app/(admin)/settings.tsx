@@ -1,40 +1,15 @@
-import { useMemo } from 'react';
-import {
-  Linking,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import { router } from 'expo-router';
+import { ReactNode, useMemo } from 'react';
+import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Constants from 'expo-constants';
-import {
-  Building2,
-  ChevronLeft,
-  Globe,
-  Monitor,
-  Smartphone,
-  Timer,
-  User as UserIcon,
-} from 'lucide-react-native';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
+import { ChoiceRow } from '../../components/reservations/form-parts';
+import { Screen, ScreenScroll } from '../../components/ui/screen';
 import { useAuth } from '../../lib/auth-context';
+import { roleLabel } from '../../lib/auth';
 import { API_BASE } from '../../lib/config';
-import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
-
-function formatDate(d: Date | null) {
-  if (!d) return '–';
-  return d.toLocaleString('de-DE', {
-    weekday: 'short',
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
+import { formatDateTime } from '../../lib/dates';
+import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
+import { ThemePreference, useStyles, useTheme } from '../../lib/theme-context';
 
 function tail(value: string | undefined, n = 6) {
   if (!value) return '–';
@@ -42,7 +17,9 @@ function tail(value: string | undefined, n = 6) {
 }
 
 export default function SettingsScreen() {
+  const styles = useStyles(makeStyles);
   const { user, restaurant, device, expiresAt } = useAuth();
+  const { preference, setPreference, scheme } = useTheme();
 
   const apiHost = useMemo(() => {
     try {
@@ -54,197 +31,172 @@ export default function SettingsScreen() {
 
   const platformLabel =
     Platform.OS === 'ios' ? 'iOS' : Platform.OS === 'android' ? 'Android' : Platform.OS;
+  // The version of the installed app. The JS config is the fallback for
+  // development clients that report their own version.
   const appVersion =
+    (Constants.nativeAppVersion as string | null | undefined) ||
     Constants.expoConfig?.version ||
-    (Constants.nativeAppVersion as string | undefined) ||
     '–';
-  const buildEnv = __DEV__ ? 'Entwicklung' : 'Produktion';
+  const buildNumber = (Constants.nativeBuildVersion as string | null | undefined) || null;
 
   return (
-    <View style={styles.root}>
-      <ScreenHeader title="Einstellungen" showAvatar={false} />
+    <Screen>
+      <ScreenHeader title="Einstellungen" showBack backFallback="/(admin)/more" showAvatar={false} />
 
-      <ScrollView contentContainerStyle={styles.content}>
-        <Pressable
-          onPress={() => router.back()}
-          style={({ pressed }) => [styles.back, pressed && { opacity: 0.6 }]}
-        >
-          <ChevronLeft size={18} color={colors.onSurfaceVariant} />
-          <Text style={styles.backText}>Zurück</Text>
-        </Pressable>
+      <ScreenScroll testID="settings-scroll" contentStyle={{ gap: spacing.lg }}>
+        <Section label="Darstellung" bare>
+          <ChoiceRow<ThemePreference>
+            label="Farbschema"
+            testID="theme"
+            value={preference}
+            onChange={setPreference}
+            options={[
+              { value: 'system', label: 'System' },
+              { value: 'light', label: 'Hell' },
+              { value: 'dark', label: 'Dunkel' },
+            ]}
+          />
+          <Text style={styles.note} testID="theme-note">
+            {preference === 'system'
+              ? `Folgt der Einstellung des Geräts (zurzeit ${scheme === 'dark' ? 'dunkel' : 'hell'}).`
+              : 'Gilt für diese App auf diesem Gerät.'}
+          </Text>
+        </Section>
 
-        <Section icon={UserIcon} label="Konto">
+        <Section label="Konto">
           <Row label="Name" value={user ? `${user.firstName} ${user.lastName}` : '–'} />
           <Row label="E-Mail" value={user?.email ?? '–'} />
-          <Row
-            label="Rolle"
-            value={(user?.role ?? '–').replace(/_/g, ' ')}
-            valueStyle={{ textTransform: 'capitalize' }}
-          />
+          <Row label="Rolle" value={roleLabel(user) || '–'} testID="settings-role" />
         </Section>
 
-        <Section icon={Building2} label="Restaurant">
+        <Section label="Restaurant">
           <Row label="Name" value={restaurant?.name ?? '–'} />
-          <Row label="Restaurant-ID" value={tail(restaurant?.id, 8)} mono />
+          <Row label="Kennung" value={tail(restaurant?.id, 8)} />
         </Section>
 
-        <Section icon={Smartphone} label="Gerät">
+        <Section label="Gerät">
           <Row label="Gerätename" value={device?.name ?? '–'} />
-          <Row label="Geräte-ID" value={tail(device?.id, 8)} mono />
+          <Row label="Kennung" value={tail(device?.id, 8)} />
           <Row label="Betriebssystem" value={platformLabel} />
         </Section>
 
-        <Section icon={Timer} label="Sitzung">
-          <Row label="Läuft ab" value={formatDate(expiresAt)} />
+        <Section label="Sitzung">
+          <Row label="Gültig bis" value={expiresAt ? `${formatDateTime(expiresAt)} Uhr` : '–'} />
+          <Text style={styles.note}>
+            Die Sitzung gilt 365 Tage ab der Anmeldung mit dem QR-Code. Ohne Verbindung zum Server
+            endet sie nach 24 Stunden. Eine automatische Abmeldung bei Inaktivität gibt es nicht. Ihre
+            Restaurantleitung kann dieses Gerät jederzeit im Dashboard sperren.
+          </Text>
+        </Section>
+
+        <Section label="App">
           <Row
-            label="Hinweis"
-            value="Die Sitzung gilt 365 Tage ab QR-Anmeldung. Ohne Serverkontakt läuft sie nach 24 Stunden ab; eine automatische Abmeldung bei Inaktivität gibt es nicht. Der Betreiber kann das Gerät jederzeit im Dashboard sperren."
-            wrap
+            label="Version"
+            value={buildNumber ? `${appVersion} (${buildNumber})` : appVersion}
+            testID="settings-version"
           />
-        </Section>
-
-        <Section icon={Monitor} label="App">
-          <Row label="Version" value={appVersion} />
-          <Row label="Modus" value={buildEnv} />
-        </Section>
-
-        <Section icon={Globe} label="Server">
-          <Row label="API" value={apiHost} mono />
+          {__DEV__ ? <Row label="Modus" value="Entwicklung" /> : null}
+          <Row label="Server" value={apiHost} />
           <Pressable
             onPress={() => Linking.openURL('https://www.platzeo.de').catch(() => {})}
+            accessibilityRole="link"
+            testID="settings-website"
             style={({ pressed }) => [styles.link, pressed && { opacity: 0.7 }]}
           >
             <Text style={styles.linkText}>www.platzeo.de öffnen</Text>
           </Pressable>
         </Section>
-      </ScrollView>
-    </View>
+      </ScreenScroll>
+    </Screen>
   );
 }
 
 function Section({
-  icon: Icon,
   label,
   children,
+  bare,
 }: {
-  icon: React.ComponentType<{ size?: number; color?: string }>;
   label: string;
-  children: React.ReactNode;
+  children: ReactNode;
+  /** Controls sit directly on the screen instead of on a card. */
+  bare?: boolean;
 }) {
+  const styles = useStyles(makeStyles);
   return (
     <View style={styles.section}>
-      <View style={styles.sectionHeader}>
-        <Icon size={14} color={colors.onSurfaceVariant} />
-        <Text style={styles.sectionLabel}>{label}</Text>
-      </View>
-      <View style={styles.sectionBody}>{children}</View>
-    </View>
-  );
-}
-
-function Row({
-  label,
-  value,
-  mono = false,
-  wrap = false,
-  valueStyle,
-}: {
-  label: string;
-  value: string;
-  mono?: boolean;
-  wrap?: boolean;
-  valueStyle?: { [k: string]: any };
-}) {
-  return (
-    <View style={[styles.row, wrap && { alignItems: 'flex-start' }]}>
-      <Text style={styles.rowLabel}>{label}</Text>
-      <Text
-        numberOfLines={wrap ? 0 : 2}
-        style={[
-          styles.rowValue,
-          mono && { fontFamily: fonts.sans, letterSpacing: 0.5 },
-          wrap && { flex: 1, textAlign: 'left', marginLeft: spacing.md },
-          valueStyle,
-        ]}
-      >
-        {value}
+      <Text style={styles.sectionLabel} accessibilityRole="header">
+        {label}
       </Text>
+      <View style={bare ? styles.sectionBare : styles.sectionBody}>{children}</View>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: colors.surface,
-  },
-  content: {
-    padding: spacing.lg,
-    paddingBottom: spacing.xxl,
-    gap: spacing.lg,
-  },
-  back: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    gap: 4,
-    paddingVertical: 6,
-    paddingRight: spacing.sm,
-  },
-  backText: {
-    fontFamily: fonts.sansMedium,
-    fontSize: fontSize.sm,
-    color: colors.onSurfaceVariant,
-  },
-  section: {
-    gap: spacing.sm,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs + 2,
-    paddingHorizontal: spacing.xs,
-  },
-  sectionLabel: {
-    fontFamily: fonts.sansBold,
-    fontSize: fontSize.tiny,
-    color: colors.onSurfaceVariant,
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-  },
-  sectionBody: {
-    backgroundColor: colors.surfaceContainerLowest,
-    borderRadius: borderRadius.md,
-    paddingHorizontal: spacing.md,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.md,
-    paddingVertical: spacing.sm + 4,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.outlineVariant,
-  },
-  rowLabel: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.xs,
-    color: colors.onSurfaceVariant,
-  },
-  rowValue: {
-    flexShrink: 1,
-    fontFamily: fonts.sansMedium,
-    fontSize: fontSize.sm,
-    color: colors.onSurface,
-    textAlign: 'right',
-  },
-  link: {
-    paddingVertical: spacing.sm + 2,
-    alignItems: 'flex-start',
-  },
-  linkText: {
-    fontFamily: fonts.sansSemibold,
-    fontSize: fontSize.sm,
-    color: colors.primary,
-  },
-});
+function Row({ label, value, testID }: { label: string; value: string; testID?: string }) {
+  const styles = useStyles(makeStyles);
+  return (
+    <View style={styles.row} accessible accessibilityLabel={`${label}: ${value}`} testID={testID}>
+      <Text style={styles.rowLabel}>{label}</Text>
+      <Text style={styles.rowValue}>{value}</Text>
+    </View>
+  );
+}
+
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    section: {
+      gap: spacing.sm,
+    },
+    sectionLabel: {
+      fontFamily: fonts.sansMedium,
+      fontSize: fontSize.sm,
+      color: colors.onSurfaceVariant,
+    },
+    sectionBare: {
+      gap: spacing.sm,
+    },
+    sectionBody: {
+      backgroundColor: colors.surfaceContainerLowest,
+      borderRadius: borderRadius.md,
+      padding: spacing.md,
+      gap: spacing.sm + 4,
+    },
+    // Label and value share a line while they fit and wrap below each
+    // other with a large system font or a long value.
+    row: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'space-between',
+      columnGap: spacing.md,
+      rowGap: 2,
+    },
+    rowLabel: {
+      fontFamily: fonts.sans,
+      fontSize: fontSize.sm,
+      color: colors.onSurfaceVariant,
+    },
+    rowValue: {
+      flexShrink: 1,
+      fontFamily: fonts.sansMedium,
+      fontSize: fontSize.sm,
+      color: colors.onSurface,
+      textAlign: 'right',
+    },
+    note: {
+      fontFamily: fonts.sans,
+      fontSize: fontSize.xs,
+      lineHeight: 18,
+      color: colors.onSurfaceVariant,
+    },
+    link: {
+      minHeight: 44,
+      justifyContent: 'center',
+      alignSelf: 'flex-start',
+    },
+    linkText: {
+      fontFamily: fonts.sansMedium,
+      fontSize: fontSize.sm,
+      color: colors.accent,
+      textDecorationLine: 'underline',
+    },
+  });

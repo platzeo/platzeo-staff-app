@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Slot } from 'expo-router';
+import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -19,11 +19,21 @@ import {
   Manrope_700Bold,
 } from '@expo-google-fonts/manrope';
 import { AuthProvider } from '../lib/auth-context';
-import { colors } from '../lib/theme';
+import { ThemeProvider, useTheme } from '../lib/theme-context';
+import { ToastHost } from '../components/ui/toast-host';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout() {
+  return (
+    <ThemeProvider>
+      <ThemedRoot />
+    </ThemeProvider>
+  );
+}
+
+function ThemedRoot() {
+  const { colors, scheme, ready: themeReady } = useTheme();
   const [fontsLoaded] = useFonts({
     Inter_400Regular,
     Inter_500Medium,
@@ -35,22 +45,35 @@ export default function RootLayout() {
     Manrope_700Bold,
   });
 
+  // The splash stays until fonts and the stored theme choice are there, so
+  // the first frame is already in the right scheme.
+  const ready = fontsLoaded && themeReady;
+
   useEffect(() => {
-    if (fontsLoaded) {
+    if (ready) {
       SplashScreen.hideAsync().catch(() => {});
     }
-  }, [fontsLoaded]);
+  }, [ready]);
 
-  if (!fontsLoaded) {
+  if (!ready) {
     return <View style={{ flex: 1, backgroundColor: colors.surface }} />;
   }
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.surface }}>
       <SafeAreaProvider>
         <AuthProvider>
-          <StatusBar style="dark" />
-          <Slot />
+          <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+          {/* A stack, so Android Back returns from the scanner screens to
+              the screen that opened them. */}
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              animation: 'fade',
+              contentStyle: { backgroundColor: colors.surface },
+            }}
+          />
+          <ToastHost />
         </AuthProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

@@ -1,8 +1,8 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
-import { ChevronLeft } from 'lucide-react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
-import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
+import { Screen, ScreenScroll } from '../../components/ui/screen';
+import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
+import { useStyles } from '../../lib/theme-context';
 
 interface Section {
   title: string;
@@ -108,19 +108,12 @@ const sections: Section[] = [
 ];
 
 export default function PrivacyScreen() {
+  const styles = useStyles(makeStyles);
   return (
-    <View style={styles.root}>
-      <ScreenHeader title="Datenschutz" showAvatar={false} />
+    <Screen>
+      <ScreenHeader title="Datenschutz" showBack backFallback="/(admin)/more" showAvatar={false} />
 
-      <ScrollView contentContainerStyle={styles.content}>
-        <Pressable
-          onPress={() => router.back()}
-          style={({ pressed }) => [styles.back, pressed && { opacity: 0.6 }]}
-        >
-          <ChevronLeft size={18} color={colors.onSurfaceVariant} />
-          <Text style={styles.backText}>Zurück</Text>
-        </Pressable>
-
+      <ScreenScroll testID="privacy-scroll" contentStyle={styles.content}>
         <Text style={styles.lead}>
           Diese Erklärung beschreibt, wie platzeo personenbezogene Daten im
           Zusammenhang mit der App „platzeo Staff" verarbeitet. Für die
@@ -144,19 +137,18 @@ export default function PrivacyScreen() {
             ))}
           </View>
         ))}
-      </ScrollView>
-    </View>
+      </ScreenScroll>
+    </Screen>
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: colors.surface,
   },
   content: {
-    padding: spacing.lg,
-    paddingBottom: spacing.xxl,
     gap: spacing.lg,
   },
   back: {

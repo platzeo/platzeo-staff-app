@@ -2,11 +2,14 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { UserPlus, CalendarPlus, Search, QrCode } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { router } from 'expo-router';
-import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
+import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
+import { useStyles, useTheme } from '../../lib/theme-context';
 
 interface Action {
   key: string;
   label: string;
+  /** Spoken name, when the visible label is too short to explain itself. */
+  spoken?: string;
   icon: LucideIcon;
   onPress: () => void;
   tone?: 'primary' | 'neutral';
@@ -25,10 +28,13 @@ export function QuickActions({
   onScanQr,
   compact,
 }: QuickActionsProps) {
+  const { colors } = useTheme();
+  const styles = useStyles(makeStyles);
   const actions: Action[] = [
     {
       key: 'walkin',
       label: 'Walk-in',
+      spoken: 'Walk-in aufnehmen',
       icon: UserPlus,
       onPress: () => onWalkin?.(),
       tone: 'primary',
@@ -36,18 +42,20 @@ export function QuickActions({
     {
       key: 'reservation',
       label: 'Reservierung',
+      spoken: 'Neue Reservierung',
       icon: CalendarPlus,
       onPress: () => onNewReservation?.(),
     },
     {
-      key: 'search',
+      key: 'guests',
       label: 'Gast suchen',
       icon: Search,
       onPress: () => router.push('/(admin)/guests'),
     },
     {
-      key: 'qr',
-      label: 'QR scannen',
+      key: 'scan',
+      label: 'QR-Code scannen',
+      spoken: 'QR-Code einer Reservierung oder Treuekarte scannen',
       icon: QrCode,
       onPress: () => onScanQr?.(),
     },
@@ -62,79 +70,66 @@ export function QuickActions({
     <View style={styles.grid}>
       {rows.map((row, idx) => (
         <View key={idx} style={styles.row}>
-          {row.map(({ key, label, icon: Icon, onPress, tone }) => (
-            <Pressable
-              key={key}
-              onPress={onPress}
-              style={({ pressed }) => [
-                styles.tile,
-                compact && styles.tileCompact,
-                tone === 'primary' && styles.tilePrimary,
-                pressed && { opacity: 0.85 },
-              ]}
-            >
-              <View
-                style={[
-                  styles.iconWrap,
-                  tone === 'primary' && {
-                    backgroundColor: 'rgba(255,255,255,0.15)',
-                  },
+          {row.map(({ key, label, spoken, icon: Icon, onPress, tone }) => {
+            const primary = tone === 'primary';
+            return (
+              <Pressable
+                key={key}
+                onPress={onPress}
+                accessibilityRole="button"
+                accessibilityLabel={spoken ?? label}
+                testID={`quick-${key}`}
+                style={({ pressed }) => [
+                  styles.tile,
+                  compact && styles.tileCompact,
+                  primary && styles.tilePrimary,
+                  pressed && { opacity: 0.85 },
                 ]}
               >
-                <Icon
-                  size={20}
-                  color={tone === 'primary' ? '#fff' : colors.primary}
-                />
-              </View>
-              <Text
-                style={[styles.label, tone === 'primary' && { color: '#fff' }]}
-                numberOfLines={1}
-              >
-                {label}
-              </Text>
-            </Pressable>
-          ))}
+                <Icon size={22} color={primary ? colors.onPrimary : colors.accent} />
+                <Text
+                  style={[styles.label, primary && { color: colors.onPrimary }]}
+                  numberOfLines={2}
+                >
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
       ))}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  grid: {
-    gap: spacing.sm + 4,
-  },
-  row: {
-    flexDirection: 'row',
-    gap: spacing.sm + 4,
-  },
-  tile: {
-    flex: 1,
-    minHeight: 88,
-    backgroundColor: colors.surfaceContainerLowest,
-    borderRadius: borderRadius.md,
-    padding: spacing.md,
-    gap: spacing.sm,
-    justifyContent: 'center',
-  },
-  tileCompact: {
-    minHeight: 72,
-    padding: spacing.sm + 2,
-  },
-  tilePrimary: {
-    backgroundColor: colors.primary,
-  },
-  iconWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: borderRadius.sm,
-    backgroundColor: colors.surfaceContainerLow,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  label: {
-    fontFamily: fonts.sansSemibold,
-    fontSize: fontSize.sm,
-    color: colors.onSurface,
-  },
-});
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    grid: {
+      gap: spacing.sm + 4,
+    },
+    row: {
+      flexDirection: 'row',
+      gap: spacing.sm + 4,
+    },
+    tile: {
+      flex: 1,
+      minHeight: 84,
+      backgroundColor: colors.surfaceContainerLowest,
+      borderRadius: borderRadius.md,
+      padding: spacing.md,
+      gap: spacing.sm,
+      justifyContent: 'center',
+    },
+    tileCompact: {
+      minHeight: 68,
+      padding: spacing.sm + 4,
+    },
+    tilePrimary: {
+      backgroundColor: colors.primary,
+    },
+    label: {
+      fontFamily: fonts.sansSemibold,
+      fontSize: fontSize.sm,
+      color: colors.onSurface,
+    },
+  });

@@ -1,6 +1,6 @@
 import { Redirect, Tabs } from 'expo-router';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   LayoutDashboard,
   Calendar,
@@ -9,21 +9,36 @@ import {
 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { useAuth } from '../../lib/auth-context';
-import { colors, fonts, fontSize } from '../../lib/theme';
-import { SessionExpiryBanner } from '../../components/session-expiry-banner';
+import { useLayout } from '../../lib/layout';
+import { fonts, fontSize, type Palette } from '../../lib/theme';
+import { useStyles, useTheme } from '../../lib/theme-context';
+import { SessionExpiryBanner, sessionExpiryVisible } from '../../components/session-expiry-banner';
+import { OfflineBanner } from '../../components/ui/offline-banner';
+import { useNetState } from '../../lib/net-status';
 
 function TabIcon({ Icon, color, size }: { Icon: LucideIcon; color: string; size: number }) {
   return <Icon size={size} color={color} strokeWidth={2} />;
 }
 
+const TABS: { name: string; title: string; icon: LucideIcon; testID: string }[] = [
+  { name: 'dashboard', title: 'Start', icon: LayoutDashboard, testID: 'tab-start' },
+  { name: 'calendar', title: 'Kalender', icon: Calendar, testID: 'tab-kalender' },
+  { name: 'reservations', title: 'Reservierungen', icon: CalendarDays, testID: 'tab-reservierungen' },
+  { name: 'tables', title: 'Tische', icon: Armchair, testID: 'tab-tische' },
+];
+
 export default function AdminLayout() {
-  const { user, loading } = useAuth();
+  const { colors } = useTheme();
+  const styles = useStyles(makeStyles);
+  const { user, loading, expiresAt } = useAuth();
   const insets = useSafeAreaInsets();
+  const netState = useNetState();
+  const { sideTabs, fontScale } = useLayout();
 
   if (loading) {
     return (
       <View style={styles.loading}>
-        <ActivityIndicator size="large" color={colors.primary} />
+        <ActivityIndicator size="large" color={colors.accent} />
       </View>
     );
   }
@@ -32,67 +47,78 @@ export default function AdminLayout() {
 
   const bottomInset = Math.max(insets.bottom, 8);
   const barContentHeight = 56;
+  // Tab labels follow the system font size only a little: four labels share
+  // the width of a phone, and "Reservierungen" is cut off beyond this.
+  const labelSize = Math.round(fontSize.tiny * Math.min(fontScale, 1.15));
+
+  // A banner at the top takes over the status bar inset. Whatever is below
+  // it (a second banner, the screen headers) must not add it again.
+  const showExpiry = sessionExpiryVisible(expiresAt);
+  const showOffline = netState !== 'online';
+  const bannerShown = showExpiry || showOffline;
+  const insetsBelow = bannerShown ? { ...insets, top: 0 } : insets;
 
   return (
-    <View style={{ flex: 1 }}>
+    <View style={styles.root}>
       <SessionExpiryBanner />
+      <OfflineBanner topInset={!showExpiry} />
+      <SafeAreaInsetsContext.Provider value={insetsBelow}>
       <Tabs
+        // Back returns to the screen you came from: from Gäste to the menu,
+        // from the menu to the tab it was opened on, from the floor plan to
+        // Tische. The default sent every Back press to the first tab.
+        backBehavior="history"
         screenOptions={{
           headerShown: false,
-          tabBarActiveTintColor: colors.primary,
+          sceneStyle: { backgroundColor: colors.surface },
+          tabBarActiveTintColor: colors.accent,
           tabBarInactiveTintColor: colors.outline,
+          tabBarAllowFontScaling: false,
           tabBarLabelStyle: {
             fontFamily: fonts.sansMedium,
-            fontSize: fontSize.tiny,
+            fontSize: labelSize,
             letterSpacing: 0.2,
           },
-          tabBarStyle: {
-            backgroundColor: colors.surfaceContainerLowest,
-            borderTopWidth: StyleSheet.hairlineWidth,
-            borderTopColor: colors.outlineVariant + '40',
-            height: barContentHeight + bottomInset,
-            paddingTop: 8,
-            paddingBottom: bottomInset,
-            elevation: 8,
-            shadowColor: '#191c1e',
-            shadowOffset: { width: 0, height: -4 },
-            shadowOpacity: 0.04,
-            shadowRadius: 12,
-          },
-          tabBarItemStyle: {
-            gap: 2,
-          },
+          // A phone on its side has no height to spare: the tabs move to
+          // the left edge.
+          tabBarPosition: sideTabs ? 'left' : 'bottom',
+          tabBarVariant: sideTabs ? 'material' : 'uikit',
+          tabBarLabelPosition: sideTabs ? 'below-icon' : undefined,
+          tabBarStyle: sideTabs
+            ? {
+                backgroundColor: colors.surfaceBright,
+                borderRightWidth: StyleSheet.hairlineWidth,
+                borderRightColor: colors.outlineVariant,
+                paddingLeft: insets.left,
+                paddingTop: insets.top,
+                minWidth: 88 + insets.left,
+                elevation: 0,
+              }
+            : {
+                backgroundColor: colors.surfaceBright,
+                borderTopWidth: StyleSheet.hairlineWidth,
+                borderTopColor: colors.outlineVariant,
+                height: barContentHeight + bottomInset,
+                paddingTop: 8,
+                paddingBottom: bottomInset,
+                elevation: 0,
+              },
+          tabBarItemStyle: sideTabs ? { paddingVertical: 4 } : { gap: 2 },
         }}
       >
-        <Tabs.Screen
-          name="dashboard"
-          options={{
-            title: 'Start',
-            tabBarIcon: ({ color, size }) => <TabIcon Icon={LayoutDashboard} color={color} size={size - 2} />,
-          }}
-        />
-        <Tabs.Screen
-          name="calendar"
-          options={{
-            title: 'Kalender',
-            tabBarIcon: ({ color, size }) => <TabIcon Icon={Calendar} color={color} size={size - 2} />,
-          }}
-        />
-        <Tabs.Screen
-          name="reservations"
-          options={{
-            title: 'Reservierungen',
-            tabBarIcon: ({ color, size }) => <TabIcon Icon={CalendarDays} color={color} size={size - 2} />,
-          }}
-        />
-        <Tabs.Screen
-          name="tables"
-          options={{
-            title: 'Tische',
-            tabBarIcon: ({ color, size }) => <TabIcon Icon={Armchair} color={color} size={size - 2} />,
-          }}
-        />
-        {/* Secondary screens - hidden from tab bar, reachable via "More" sheet */}
+        {TABS.map(({ name, title, icon, testID }) => (
+          <Tabs.Screen
+            key={name}
+            name={name}
+            options={{
+              title,
+              tabBarAccessibilityLabel: title,
+              tabBarButtonTestID: testID,
+              tabBarIcon: ({ color, size }) => <TabIcon Icon={icon} color={color} size={size - 2} />,
+            }}
+          />
+        ))}
+        {/* Secondary screens - hidden from tab bar, reachable via the menu */}
         <Tabs.Screen name="guests" options={{ href: null }} />
         <Tabs.Screen name="activities" options={{ href: null }} />
         <Tabs.Screen name="settings" options={{ href: null }} />
@@ -100,15 +126,21 @@ export default function AdminLayout() {
         <Tabs.Screen name="tables-plan" options={{ href: null }} />
         <Tabs.Screen name="privacy" options={{ href: null }} />
       </Tabs>
+      </SafeAreaInsetsContext.Provider>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  loading: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: colors.surface,
-  },
-});
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    root: {
+      flex: 1,
+      backgroundColor: colors.surface,
+    },
+    loading: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+      backgroundColor: colors.surface,
+    },
+  });

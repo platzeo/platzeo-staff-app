@@ -1,22 +1,9 @@
-import { useMemo, useState } from 'react';
-import {
-  LayoutChangeEvent,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import Svg, {
-  Circle,
-  G,
-  Line,
-  Path,
-  Polygon,
-  Polyline,
-  Rect,
-  Text as SvgText,
-} from 'react-native-svg';
-import { Armchair, Gamepad2 } from 'lucide-react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
+import Svg, { Circle, G, Line, Path, Polygon, Polyline, Rect, Text as SvgText } from 'react-native-svg';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { Armchair, Gamepad2, Maximize, Minus, Plus } from 'lucide-react-native';
 import type {
   Area,
   FloorPlanElement,
@@ -25,26 +12,22 @@ import type {
   Table,
   TableShape,
   TableSize,
-  TableStatus,
 } from '../../lib/api';
-import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
+import { tableLabel, tableStatusLabel } from '../../lib/api';
+import { IconButton } from '../ui/icon-button';
+import {
+  borderRadius,
+  fonts,
+  fontSize,
+  spacing,
+  tableStatusColor,
+  withAlpha,
+  type Palette,
+} from '../../lib/theme';
+import { useStyles, useTheme } from '../../lib/theme-context';
 
-const STATUS_COLOR: Record<TableStatus, string> = {
-  free: colors.statusConfirmed,
-  reserved: colors.statusPending,
-  occupied: colors.statusSeated,
-  maintenance: colors.error,
-};
-
-// ~18% alpha to mirror the web color-mix tint.
-const STATUS_TINT: Record<TableStatus, string> = {
-  free: colors.statusConfirmed + '2E',
-  reserved: colors.statusPending + '2E',
-  occupied: colors.statusSeated + '2E',
-  maintenance: colors.error + '2E',
-};
-
-const SIZE_LABELS: Record<TableSize, string> = { sm: 'S', md: 'M', lg: 'L' };
+// The plan is drawn in the web editor's world units: one unit is the same
+// length in x and y, and a default table is 10 x 7 units.
 
 const TABLE_DIMS: Record<TableShape, Record<TableSize, { w: number; h: number }>> = {
   rect: {
@@ -60,7 +43,8 @@ const TABLE_DIMS: Record<TableShape, Record<TableSize, { w: number; h: number }>
 };
 
 // Same auto-color palette the web editor uses, so mobile renders the same
-// fallback colour when an area has no explicit `color` set yet.
+// fallback colour when an area has no explicit `color` set yet. These are
+// data colours chosen in the editor, not theme colours.
 const AREA_COLOR_PALETTE = [
   '#ef4444',
   '#f97316',
@@ -72,7 +56,7 @@ const AREA_COLOR_PALETTE = [
   '#ec4899',
 ];
 
-function pickAreaColor(seed: string): string {
+export function pickAreaColor(seed: string): string {
   let h = 0;
   for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) | 0;
   return AREA_COLOR_PALETTE[Math.abs(h) % AREA_COLOR_PALETTE.length];
@@ -130,9 +114,9 @@ function getSeatPositions(
   table: Table,
   wPx: number,
   hPx: number,
+  pad: number,
 ): { x: number; y: number }[] {
   const isRound = (table.shape ?? 'rect') === 'round';
-  const pad = 6;
 
   if (isRound) {
     const seats = table.seatLayout
@@ -143,7 +127,7 @@ function getSeatPositions(
       : table.maxCapacity;
     if (seats <= 0) return [];
     const out: { x: number; y: number }[] = [];
-    const radius = wPx / 2 + pad + 4;
+    const radius = wPx / 2 + pad;
     for (let i = 0; i < seats; i++) {
       const angle = (2 * Math.PI * i) / seats - Math.PI / 2;
       out.push({
@@ -196,6 +180,33 @@ function getSeatPositions(
   return out;
 }
 
+interface Bounds {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+function grow(b: Bounds | null, minX: number, minY: number, maxX: number, maxY: number): Bounds {
+  if (!b) return { minX, minY, maxX, maxY };
+  return {
+    minX: Math.min(b.minX, minX),
+    minY: Math.min(b.minY, minY),
+    maxX: Math.max(b.maxX, maxX),
+    maxY: Math.max(b.maxY, maxY),
+  };
+}
+
+// A label is as large as the editor made it, within these limits. The
+// editor's default is 2.6 units; a label many times that size hides the
+// tables around it.
+const LABEL_MIN_UNITS = 1.6;
+const LABEL_MAX_UNITS = 4.5;
+
+const MAX_ZOOM = 5;
+// World units of air around the content when it is fitted to the screen.
+const FIT_PADDING = 3;
+
 interface FloorPlanViewProps {
   tables: Table[];
   elements: FloorPlanElement[];
@@ -209,6 +220,12 @@ interface FloorPlanViewProps {
   activeAreaId?: string;
 }
 
+/**
+ * The floor plan, read-only. It is fitted to its content (whatever
+ * coordinates the editor used) and can be moved with one finger, zoomed with
+ * two fingers, a double tap or the buttons. Choosing an area fits the view
+ * to that area.
+ */
 export function FloorPlanView({
   tables,
   elements,
@@ -221,12 +238,14 @@ export function FloorPlanView({
   showSeats = true,
   activeAreaId = 'all',
 }: FloorPlanViewProps) {
-  const [canvas, setCanvas] = useState({ w: 0, h: 0 });
+  const { colors } = useTheme();
+  const styles = useStyles(makeStyles);
+  const [viewport, setViewport] = useState({ w: 0, h: 0 });
 
   const onLayout = (e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;
-    if (width !== canvas.w || height !== canvas.h) {
-      setCanvas({ w: width, h: height });
+    if (Math.abs(width - viewport.w) > 0.5 || Math.abs(height - viewport.h) > 0.5) {
+      setViewport({ w: width, h: height });
     }
   };
 
@@ -246,18 +265,14 @@ export function FloorPlanView({
     return m;
   }, [areas]);
 
-  // Convert world-unit coords (0-100ish, matching legacy data) to canvas pixels.
-  const wx = (x: number) => (x / 100) * canvas.w;
-  const wy = (y: number) => (y / 100) * canvas.h;
-
   // Bucket elements by type so we can layer them in the right z-order:
   // areaShape (under) → walls/dividers → doors → labels.
   const { areaShapes, walls, dividers, doors, labels } = useMemo(() => {
-    const areaShapes: Array<Extract<FloorPlanElement, { type: 'areaShape' }>> = [];
-    const walls: Array<Extract<FloorPlanElement, { type: 'wall' }>> = [];
-    const dividers: Array<Extract<FloorPlanElement, { type: 'divider' }>> = [];
-    const doors: Array<Extract<FloorPlanElement, { type: 'door' }>> = [];
-    const labels: Array<Extract<FloorPlanElement, { type: 'label' }>> = [];
+    const areaShapes: Extract<FloorPlanElement, { type: 'areaShape' }>[] = [];
+    const walls: Extract<FloorPlanElement, { type: 'wall' }>[] = [];
+    const dividers: Extract<FloorPlanElement, { type: 'divider' }>[] = [];
+    const doors: Extract<FloorPlanElement, { type: 'door' }>[] = [];
+    const labels: Extract<FloorPlanElement, { type: 'label' }>[] = [];
     for (const el of elements) {
       if (el.type === 'areaShape') areaShapes.push(el);
       else if (el.type === 'wall') walls.push(el);
@@ -268,432 +283,619 @@ export function FloorPlanView({
     return { areaShapes, walls, dividers, doors, labels };
   }, [elements]);
 
+  // Everything that is drawn, in world units. The plan is fitted to this box
+  // and not to a fixed 0..100 square, so plans drawn elsewhere in the
+  // editor's endless canvas are shown whole.
+  const worldBounds = useMemo<Bounds>(() => {
+    let b: Bounds | null = null;
+    for (const t of placed) {
+      const d = getTableDims(t);
+      b = grow(b, t.posX!, t.posY!, t.posX! + d.w, t.posY! + d.h);
+    }
+    for (const r of placedActivities) {
+      const d = getActivityDims(r);
+      b = grow(b, r.posX!, r.posY!, r.posX! + d.w, r.posY! + d.h);
+    }
+    for (const el of elements) {
+      if (el.type === 'wall' || el.type === 'divider' || el.type === 'areaShape') {
+        for (const p of el.points) b = grow(b, p.x, p.y, p.x, p.y);
+      } else if (el.type === 'door') {
+        const r = el.width;
+        b = grow(b, el.x - r, el.y - r, el.x + r, el.y + r);
+      } else if (el.type === 'label') {
+        b = grow(b, el.x - 4, el.y - 3, el.x + 4, el.y + 3);
+      }
+    }
+    b = b ?? { minX: 0, minY: 0, maxX: 100, maxY: 60 };
+    return {
+      minX: b.minX - FIT_PADDING,
+      minY: b.minY - FIT_PADDING,
+      maxX: b.maxX + FIT_PADDING,
+      maxY: b.maxY + FIT_PADDING,
+    };
+  }, [placed, placedActivities, elements]);
+
+  // The box of the chosen area, used as the starting view for that area.
+  const focusBounds = useMemo<Bounds>(() => {
+    if (activeAreaId === 'all') return worldBounds;
+    let b: Bounds | null = null;
+    for (const t of placed) {
+      if ((t.areaId ?? null) !== activeAreaId) continue;
+      const d = getTableDims(t);
+      b = grow(b, t.posX!, t.posY!, t.posX! + d.w, t.posY! + d.h);
+    }
+    for (const s of areaShapes) {
+      if (s.areaId !== activeAreaId) continue;
+      for (const p of s.points) b = grow(b, p.x, p.y, p.x, p.y);
+    }
+    if (!b) return worldBounds;
+    return {
+      minX: b.minX - FIT_PADDING,
+      minY: b.minY - FIT_PADDING,
+      maxX: b.maxX + FIT_PADDING,
+      maxY: b.maxY + FIT_PADDING,
+    };
+  }, [activeAreaId, placed, areaShapes, worldBounds]);
+
+  const worldW = worldBounds.maxX - worldBounds.minX;
+  const worldH = worldBounds.maxY - worldBounds.minY;
+  // Pixels per world unit when the whole plan is fitted to the viewport.
+  const unit = viewport.w && viewport.h ? Math.min(viewport.w / worldW, viewport.h / worldH) : 0;
+  const contentW = worldW * unit;
+  const contentH = worldH * unit;
+
+  const px = (x: number) => (x - worldBounds.minX) * unit;
+  const py = (y: number) => (y - worldBounds.minY) * unit;
+
+  // ── Pan and zoom ─────────────────────────────────────────────────
+  const scale = useSharedValue(1);
+  const tx = useSharedValue(0);
+  const ty = useSharedValue(0);
+  const savedScale = useSharedValue(1);
+  const savedTx = useSharedValue(0);
+  const savedTy = useSharedValue(0);
+
+  // The view that shows `focusBounds` whole: a zoom factor and an offset of
+  // the content's centre.
+  const home = useMemo(() => {
+    if (!unit) return { scale: 1, tx: 0, ty: 0 };
+    const fw = (focusBounds.maxX - focusBounds.minX) * unit;
+    const fh = (focusBounds.maxY - focusBounds.minY) * unit;
+    const s = Math.max(1, Math.min(MAX_ZOOM, Math.min(viewport.w / fw, viewport.h / fh)));
+    const fcx = ((focusBounds.minX + focusBounds.maxX) / 2 - worldBounds.minX) * unit;
+    const fcy = ((focusBounds.minY + focusBounds.maxY) / 2 - worldBounds.minY) * unit;
+    return { scale: s, tx: (contentW / 2 - fcx) * s, ty: (contentH / 2 - fcy) * s };
+  }, [unit, focusBounds, worldBounds, viewport.w, viewport.h, contentW, contentH]);
+
+  const goHome = useCallback(
+    (animated: boolean) => {
+      const set = (v: typeof scale, to: number) => {
+        v.value = animated ? withTiming(to, { duration: 200 }) : to;
+      };
+      set(scale, home.scale);
+      set(tx, home.tx);
+      set(ty, home.ty);
+      savedScale.value = home.scale;
+      savedTx.value = home.tx;
+      savedTy.value = home.ty;
+    },
+    [home, scale, tx, ty, savedScale, savedTx, savedTy],
+  );
+
+  // Fit again when the screen turns, the plan changes size or another area
+  // is chosen.
+  useEffect(() => {
+    goHome(false);
+  }, [goHome]);
+
+  const zoomBy = useCallback(
+    (factor: number) => {
+      const next = Math.max(1, Math.min(MAX_ZOOM, savedScale.value * factor));
+      const ratio = next / savedScale.value;
+      const limitX = Math.max(0, (contentW * next - viewport.w) / 2);
+      const limitY = Math.max(0, (contentH * next - viewport.h) / 2);
+      const nx = Math.max(-limitX, Math.min(limitX, savedTx.value * ratio));
+      const ny = Math.max(-limitY, Math.min(limitY, savedTy.value * ratio));
+      scale.value = withTiming(next, { duration: 180 });
+      tx.value = withTiming(nx, { duration: 180 });
+      ty.value = withTiming(ny, { duration: 180 });
+      savedScale.value = next;
+      savedTx.value = nx;
+      savedTy.value = ny;
+    },
+    [contentW, contentH, viewport.w, viewport.h, scale, tx, ty, savedScale, savedTx, savedTy],
+  );
+
+  const vw = viewport.w;
+  const vh = viewport.h;
+
+  const pan = Gesture.Pan()
+    .minDistance(8)
+    .onUpdate((e) => {
+      'worklet';
+      const limitX = Math.max(0, (contentW * scale.value - vw) / 2);
+      const limitY = Math.max(0, (contentH * scale.value - vh) / 2);
+      tx.value = Math.max(-limitX, Math.min(limitX, savedTx.value + e.translationX));
+      ty.value = Math.max(-limitY, Math.min(limitY, savedTy.value + e.translationY));
+    })
+    .onEnd(() => {
+      'worklet';
+      savedTx.value = tx.value;
+      savedTy.value = ty.value;
+    });
+
+  const pinch = Gesture.Pinch()
+    .onUpdate((e) => {
+      'worklet';
+      const next = Math.max(1, Math.min(MAX_ZOOM, savedScale.value * e.scale));
+      const ratio = next / savedScale.value;
+      const limitX = Math.max(0, (contentW * next - vw) / 2);
+      const limitY = Math.max(0, (contentH * next - vh) / 2);
+      scale.value = next;
+      tx.value = Math.max(-limitX, Math.min(limitX, savedTx.value * ratio));
+      ty.value = Math.max(-limitY, Math.min(limitY, savedTy.value * ratio));
+    })
+    .onEnd(() => {
+      'worklet';
+      savedScale.value = scale.value;
+      savedTx.value = tx.value;
+      savedTy.value = ty.value;
+    });
+
+  const doubleTap = Gesture.Tap()
+    .numberOfTaps(2)
+    .maxDelay(250)
+    .onEnd(() => {
+      'worklet';
+      const next = savedScale.value > 1.05 ? 1 : 2;
+      scale.value = withTiming(next, { duration: 200 });
+      tx.value = withTiming(0, { duration: 200 });
+      ty.value = withTiming(0, { duration: 200 });
+      savedScale.value = next;
+      savedTx.value = 0;
+      savedTy.value = 0;
+    });
+
+  const gesture = Gesture.Simultaneous(pan, pinch, doubleTap);
+
+  const worldStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: tx.value }, { translateY: ty.value }, { scale: scale.value }],
+  }));
+
   const comboLines = useMemo(() => {
     const lines: { x1: number; y1: number; x2: number; y2: number }[] = [];
-    if (!canvas.w || !canvas.h) return lines;
+    if (!unit) return lines;
     const drawn = new Set<string>();
     for (const t of placed) {
       const dims = getTableDims(t);
-      const cx1 = wx(t.posX! + dims.w / 2);
-      const cy1 = wy(t.posY! + dims.h / 2);
       for (const otherId of t.combinableWith ?? []) {
         const pairKey = [t.id, otherId].sort().join(':');
         if (drawn.has(pairKey)) continue;
         const other = placed.find((o) => o.id === otherId);
         if (!other) continue;
         const od = getTableDims(other);
-        const cx2 = wx(other.posX! + od.w / 2);
-        const cy2 = wy(other.posY! + od.h / 2);
-        lines.push({ x1: cx1, y1: cy1, x2: cx2, y2: cy2 });
+        lines.push({
+          x1: px(t.posX! + dims.w / 2),
+          y1: py(t.posY! + dims.h / 2),
+          x2: px(other.posX! + od.w / 2),
+          y2: py(other.posY! + od.h / 2),
+        });
         drawn.add(pairKey);
       }
     }
     return lines;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [placed, canvas.w, canvas.h]);
+  }, [placed, unit, worldBounds]);
+
+  const isEmpty = placed.length === 0 && placedActivities.length === 0;
+  const wallWidth = Math.max(2, unit * 0.6);
+  const seatSize = Math.max(4, Math.min(9, unit * 0.9));
 
   return (
-    <View style={styles.viewport} onLayout={onLayout}>
-      {canvas.w > 0 && (
-        <>
-          <Svg
-            width={canvas.w}
-            height={canvas.h}
-            style={StyleSheet.absoluteFill}
-            pointerEvents="none"
-          >
-            {/* Layer 1 — area shape fills (below everything) */}
-            {areaShapes.map((s) => {
-              const area = areaById.get(s.areaId);
-              const color = s.fillColor ?? area?.color ?? pickAreaColor(s.areaId);
-              const dim = activeAreaId !== 'all' && s.areaId !== activeAreaId;
-              const ptStr = s.points.map((p) => `${wx(p.x)},${wy(p.y)}`).join(' ');
-              const centroid = polygonCentroid(s.points);
-              return (
-                <G key={s.id} opacity={dim ? 0.35 : 1}>
-                  <Polygon
-                    points={ptStr}
-                    fill={color}
-                    fillOpacity={0.12}
-                    stroke={color}
-                    strokeOpacity={0.6}
-                    strokeWidth={1.5}
-                    strokeDasharray="6,4"
-                  />
-                  {area && (
-                    <SvgText
-                      x={wx(centroid.x)}
-                      y={wy(centroid.y)}
-                      textAnchor="middle"
-                      fontSize={Math.max(10, canvas.w * 0.025)}
-                      fontWeight="700"
-                      fill={color}
-                      opacity={0.7}
-                    >
-                      {area.name.toUpperCase()}
-                    </SvgText>
-                  )}
-                </G>
-              );
-            })}
-
-            {/* Layer 2 — walls (solid) and dividers (dashed) as polylines */}
-            {dividers.map((el) => {
-              if (el.points.length < 2) return null;
-              const ptStr = el.points.map((p) => `${wx(p.x)},${wy(p.y)}`).join(' ');
-              return (
-                <Polyline
-                  key={el.id}
-                  points={ptStr}
-                  fill="none"
-                  stroke={colors.outlineVariant}
-                  strokeWidth={2}
-                  strokeDasharray="6,4"
-                  strokeOpacity={0.5}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              );
-            })}
-            {walls.map((el) => {
-              if (el.points.length < 2) return null;
-              const ptStr = el.points.map((p) => `${wx(p.x)},${wy(p.y)}`).join(' ');
-              return (
-                <Polyline
-                  key={el.id}
-                  points={ptStr}
-                  fill="none"
-                  stroke={colors.onSurface}
-                  strokeWidth={4}
-                  strokeOpacity={0.7}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              );
-            })}
-
-            {/* Layer 3 — doors (rect break + swing arc + panel) */}
-            {doors.map((d) => {
-              const cx = wx(d.x);
-              const cy = wy(d.y);
-              const w = (d.width / 100) * canvas.w; // door width in px
-              const half = w / 2;
-              return (
-                <G
-                  key={d.id}
-                  transform={`translate(${cx} ${cy}) rotate(${d.angle})${d.flipped ? ' scale(-1, 1)' : ''}`}
-                >
-                  <Rect
-                    x={-half}
-                    y={-1.5}
-                    width={w}
-                    height={3}
-                    fill={colors.surfaceDim}
-                  />
-                  <Path
-                    d={`M ${half} 0 A ${w} ${w} 0 0 1 ${-half} ${w}`}
-                    fill="none"
-                    stroke={colors.onSurfaceVariant}
-                    strokeWidth={1}
-                    strokeOpacity={0.8}
-                  />
-                  <Line
-                    x1={-half}
-                    y1={0}
-                    x2={-half}
-                    y2={w}
-                    stroke={colors.onSurface}
-                    strokeWidth={2}
-                    strokeLinecap="round"
-                  />
-                </G>
-              );
-            })}
-
-            {/* Layer 4 — text labels */}
-            {labels.map((l) => {
-              const fs = Math.max(10, ((l.fontSize ?? 2.6) / 100) * canvas.w);
-              return (
-                <G
-                  key={l.id}
-                  transform={`translate(${wx(l.x)} ${wy(l.y)}) rotate(${l.rotation ?? 0})`}
-                >
-                  <SvgText
-                    textAnchor="middle"
-                    fontSize={fs}
-                    fontWeight="700"
-                    fill={colors.onSurfaceVariant}
-                  >
-                    {l.text}
-                  </SvgText>
-                </G>
-              );
-            })}
-
-            {/* Layer 5 — combination dotted lines between paired tables */}
-            {comboLines.map((l, i) => (
-              <Line
-                key={`combo-${i}`}
-                x1={l.x1}
-                y1={l.y1}
-                x2={l.x2}
-                y2={l.y2}
-                stroke={colors.primary}
-                strokeWidth={1.5}
-                strokeDasharray="5,4"
-                strokeOpacity={0.5}
-              />
-            ))}
-            {comboLines.map((l, i) => (
-              <Circle
-                key={`combo-dot-${i}`}
-                cx={(l.x1 + l.x2) / 2}
-                cy={(l.y1 + l.y2) / 2}
-                r={4}
-                fill={colors.primary}
-                fillOpacity={0.25}
-                stroke={colors.primary}
-                strokeWidth={1}
-              />
-            ))}
-          </Svg>
-
-          {placed.map((t) => {
-            const dims = getTableDims(t);
-            const leftPx = wx(t.posX!);
-            const topPx = wy(t.posY!);
-            const rectW = (dims.w / 100) * canvas.w;
-            const rectH = (dims.h / 100) * canvas.h;
-            const isRound = (t.shape ?? 'rect') === 'round';
-            const widthPx = isRound ? Math.min(rectW, rectH) : rectW;
-            const heightPx = isRound ? widthPx : rectH;
-            const isSelected = selectedTableId === t.id;
-            const accent = STATUS_COLOR[t.status];
-            const rotation = t.rotation ?? 0;
-            const fontPx = Math.max(9, rectW * 0.11);
-            const subPx = Math.max(8, rectW * 0.09);
-            const dotPx = Math.max(4, rectW * 0.07);
-            const seats = showSeats ? getSeatPositions(t, widthPx, heightPx) : [];
-            const dim =
-              activeAreaId !== 'all' && (t.areaId ?? null) !== activeAreaId;
-
-            return (
-              <View
-                key={t.id}
-                pointerEvents="box-none"
-                style={{
+    <View style={styles.viewport} onLayout={onLayout} testID="floor-plan">
+      {unit > 0 && !isEmpty ? (
+        <GestureDetector gesture={gesture}>
+          <View style={StyleSheet.absoluteFill} collapsable={false}>
+            <Animated.View
+              style={[
+                {
                   position: 'absolute',
-                  left: leftPx,
-                  top: topPx,
-                  width: widthPx,
-                  height: heightPx,
-                  transform: [{ rotate: `${rotation}deg` }],
-                  zIndex: isSelected ? 10 : 2,
-                  opacity: dim ? 0.4 : 1,
-                }}
-              >
-                {seats.map((s, i) => (
-                  <View
-                    key={`seat-${i}`}
-                    style={{
-                      position: 'absolute',
-                      width: 8,
-                      height: 8,
-                      borderRadius: 4,
-                      backgroundColor: colors.outlineVariant,
-                      opacity: 0.5,
-                      left: s.x - 4,
-                      top: s.y - 4,
-                    }}
+                  left: (viewport.w - contentW) / 2,
+                  top: (viewport.h - contentH) / 2,
+                  width: contentW,
+                  height: contentH,
+                },
+                worldStyle,
+              ]}
+            >
+              <Svg width={contentW} height={contentH} style={StyleSheet.absoluteFill} pointerEvents="none">
+                {/* Layer 1 — area shape fills (below everything) */}
+                {areaShapes.map((s) => {
+                  const area = areaById.get(s.areaId);
+                  const color = s.fillColor ?? area?.color ?? pickAreaColor(s.areaId);
+                  const dim = activeAreaId !== 'all' && s.areaId !== activeAreaId;
+                  const ptStr = s.points.map((p) => `${px(p.x)},${py(p.y)}`).join(' ');
+                  const centroid = polygonCentroid(s.points);
+                  return (
+                    <G key={s.id} opacity={dim ? 0.35 : 1}>
+                      <Polygon
+                        points={ptStr}
+                        fill={color}
+                        fillOpacity={0.12}
+                        stroke={color}
+                        strokeOpacity={0.6}
+                        strokeWidth={1.5}
+                        strokeDasharray="6,4"
+                      />
+                      {area ? (
+                        <SvgText
+                          x={px(centroid.x)}
+                          y={py(centroid.y)}
+                          textAnchor="middle"
+                          alignmentBaseline="middle"
+                          fontSize={Math.max(11, unit * 2.2)}
+                          fontWeight="600"
+                          fill={colors.onSurfaceVariant}
+                          opacity={0.55}
+                        >
+                          {area.name}
+                        </SvgText>
+                      ) : null}
+                    </G>
+                  );
+                })}
+
+                {/* Layer 2 — walls (solid) and dividers (dashed) as polylines */}
+                {dividers.map((el) => {
+                  if (el.points.length < 2) return null;
+                  const ptStr = el.points.map((p) => `${px(p.x)},${py(p.y)}`).join(' ');
+                  return (
+                    <Polyline
+                      key={el.id}
+                      points={ptStr}
+                      fill="none"
+                      stroke={colors.planWall}
+                      strokeWidth={Math.max(1, wallWidth / 2)}
+                      strokeDasharray="6,4"
+                      strokeOpacity={0.45}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  );
+                })}
+                {walls.map((el) => {
+                  if (el.points.length < 2) return null;
+                  const ptStr = el.points.map((p) => `${px(p.x)},${py(p.y)}`).join(' ');
+                  return (
+                    <Polyline
+                      key={el.id}
+                      points={ptStr}
+                      fill="none"
+                      stroke={colors.planWall}
+                      strokeWidth={wallWidth}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  );
+                })}
+
+                {/* Layer 3 — doors (gap in the wall, swing arc, door leaf) */}
+                {doors.map((d) => {
+                  const w = d.width * unit;
+                  const half = w / 2;
+                  return (
+                    <G
+                      key={d.id}
+                      transform={`translate(${px(d.x)} ${py(d.y)}) rotate(${d.angle})${d.flipped ? ' scale(-1, 1)' : ''}`}
+                    >
+                      <Rect
+                        x={-half}
+                        y={-wallWidth / 2 - 0.5}
+                        width={w}
+                        height={wallWidth + 1}
+                        fill={colors.planCanvas}
+                      />
+                      <Path
+                        d={`M ${half} 0 A ${w} ${w} 0 0 1 ${-half} ${w}`}
+                        fill="none"
+                        stroke={colors.planWall}
+                        strokeWidth={1}
+                        strokeOpacity={0.6}
+                      />
+                      <Line
+                        x1={-half}
+                        y1={0}
+                        x2={-half}
+                        y2={w}
+                        stroke={colors.planWall}
+                        strokeWidth={2}
+                        strokeLinecap="round"
+                      />
+                    </G>
+                  );
+                })}
+
+                {/* Layer 4 — text labels, under the tables */}
+                {labels.map((l) => {
+                  const units = Math.max(LABEL_MIN_UNITS, Math.min(LABEL_MAX_UNITS, l.fontSize ?? 2.6));
+                  return (
+                    <G
+                      key={l.id}
+                      transform={`translate(${px(l.x)} ${py(l.y)}) rotate(${l.rotation ?? 0})`}
+                    >
+                      <SvgText
+                        textAnchor="middle"
+                        alignmentBaseline="middle"
+                        fontSize={Math.max(11, units * unit)}
+                        fontWeight="600"
+                        fill={colors.onSurfaceVariant}
+                        opacity={0.8}
+                      >
+                        {l.text}
+                      </SvgText>
+                    </G>
+                  );
+                })}
+
+                {/* Layer 5 — combination dotted lines between paired tables */}
+                {comboLines.map((l, i) => (
+                  <Line
+                    key={`combo-${i}`}
+                    x1={l.x1}
+                    y1={l.y1}
+                    x2={l.x2}
+                    y2={l.y2}
+                    stroke={colors.accent}
+                    strokeWidth={1.5}
+                    strokeDasharray="5,4"
+                    strokeOpacity={0.5}
                   />
                 ))}
-                <Pressable
-                  onPress={() => onSelectTable(t)}
-                  style={({ pressed }) => [
-                    styles.token,
-                    {
-                      backgroundColor: STATUS_TINT[t.status],
-                      borderColor: isSelected ? colors.primary : accent,
-                      borderRadius: isRound ? 9999 : borderRadius.sm,
-                      opacity: pressed ? 0.85 : 1,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={{
-                      fontFamily: fonts.displaySemibold,
-                      fontSize: fontPx,
-                      color: colors.onSurface,
-                      textAlign: 'center',
-                    }}
-                    numberOfLines={1}
-                  >
-                    {t.name}
-                  </Text>
-                  <Text
-                    style={{
-                      fontFamily: fonts.sans,
-                      fontSize: subPx,
-                      color: colors.onSurfaceVariant,
-                      marginTop: 1,
-                    }}
-                  >
-                    {t.minCapacity}–{t.maxCapacity}P
-                  </Text>
-                  <View
-                    style={{
-                      position: 'absolute',
-                      top: 3,
-                      right: 3,
-                      width: dotPx,
-                      height: dotPx,
-                      borderRadius: dotPx / 2,
-                      backgroundColor: accent,
-                    }}
+                {comboLines.map((l, i) => (
+                  <Circle
+                    key={`combo-dot-${i}`}
+                    cx={(l.x1 + l.x2) / 2}
+                    cy={(l.y1 + l.y2) / 2}
+                    r={3}
+                    fill={colors.accent}
+                    fillOpacity={0.35}
                   />
-                  <Text
-                    style={{
-                      position: 'absolute',
-                      bottom: 1,
-                      right: 3,
-                      fontSize: Math.max(7, rectW * 0.07),
-                      fontFamily: fonts.sansBold,
-                      color: colors.onSurfaceVariant,
-                      opacity: 0.5,
-                    }}
-                  >
-                    {SIZE_LABELS[t.size ?? 'md']}
-                  </Text>
-                </Pressable>
-              </View>
-            );
-          })}
+                ))}
+              </Svg>
 
-          {placedActivities.map((r) => {
-            const dims = getActivityDims(r);
-            const leftPx = wx(r.posX!);
-            const topPx = wy(r.posY!);
-            const rectW = (dims.w / 100) * canvas.w;
-            const rectH = (dims.h / 100) * canvas.h;
-            const isRound = (r.floorShape ?? 'rect') === 'round';
-            const widthPx = isRound ? Math.min(rectW, rectH) : rectW;
-            const heightPx = isRound ? widthPx : rectH;
-            const isSelected = selectedActivityId === r.id;
-            const status = r.floorStatus ?? 'free';
-            const accent = STATUS_COLOR[status];
-            const rotation = r.rotation ?? 0;
-            const fontPx = Math.max(9, rectW * 0.1);
-            const dotPx = Math.max(4, rectW * 0.06);
-            const iconPx = Math.max(12, rectW * 0.16);
+              {placed.map((t) => {
+                const dims = getTableDims(t);
+                const rectW = dims.w * unit;
+                const rectH = dims.h * unit;
+                const isRound = (t.shape ?? 'rect') === 'round';
+                const widthPx = isRound ? Math.min(rectW, rectH) : rectW;
+                const heightPx = isRound ? widthPx : rectH;
+                const isSelected = selectedTableId === t.id;
+                const accent = tableStatusColor(colors, t.status);
+                const short = Math.min(widthPx, heightPx);
+                const nameSize = Math.max(8, Math.min(18, short * 0.3));
+                const showCapacity = heightPx >= nameSize * 2.6;
+                const seats = showSeats ? getSeatPositions(t, widthPx, heightPx, seatSize * 0.9) : [];
+                const dim = activeAreaId !== 'all' && (t.areaId ?? null) !== activeAreaId;
 
-            return (
-              <View
-                key={`activity-${r.id}`}
-                pointerEvents="box-none"
-                style={{
-                  position: 'absolute',
-                  left: leftPx,
-                  top: topPx,
-                  width: widthPx,
-                  height: heightPx,
-                  transform: [{ rotate: `${rotation}deg` }],
-                  zIndex: isSelected ? 11 : 3,
-                }}
-              >
-                <Pressable
-                  onPress={() => onSelectActivity?.(r)}
-                  style={({ pressed }) => [
-                    styles.activityToken,
-                    {
-                      backgroundColor: STATUS_TINT[status],
-                      borderColor: isSelected ? colors.primary : accent,
-                      borderRadius: isRound ? 9999 : borderRadius.md,
-                      opacity: pressed ? 0.85 : 1,
-                    },
-                  ]}
-                >
-                  <Gamepad2 size={iconPx} color={accent} />
-                  <Text
-                    style={{
-                      fontFamily: fonts.displaySemibold,
-                      fontSize: fontPx,
-                      color: colors.onSurface,
-                      textAlign: 'center',
-                      marginTop: 2,
-                    }}
-                    numberOfLines={1}
-                  >
-                    {r.name}
-                  </Text>
+                return (
                   <View
+                    key={t.id}
+                    pointerEvents="box-none"
                     style={{
                       position: 'absolute',
-                      top: 3,
-                      right: 3,
-                      width: dotPx,
-                      height: dotPx,
-                      borderRadius: dotPx / 2,
-                      backgroundColor: accent,
+                      left: px(t.posX!),
+                      top: py(t.posY!),
+                      width: widthPx,
+                      height: heightPx,
+                      transform: [{ rotate: `${t.rotation ?? 0}deg` }],
+                      zIndex: isSelected ? 10 : 2,
+                      opacity: dim ? 0.35 : 1,
                     }}
-                  />
-                </Pressable>
-              </View>
-            );
-          })}
+                  >
+                    {seats.map((s, i) => (
+                      <View
+                        key={`seat-${i}`}
+                        style={{
+                          position: 'absolute',
+                          width: seatSize,
+                          height: seatSize,
+                          borderRadius: seatSize / 2,
+                          backgroundColor: colors.planSeat,
+                          left: s.x - seatSize / 2,
+                          top: s.y - seatSize / 2,
+                        }}
+                      />
+                    ))}
+                    <Pressable
+                      onPress={() => onSelectTable(t)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${tableLabel(t.name)}, ${t.minCapacity} bis ${t.maxCapacity} Personen, ${tableStatusLabel(t.status)}`}
+                      accessibilityState={{ selected: isSelected }}
+                      testID={`plan-table-${t.name}`}
+                      style={({ pressed }) => [
+                        styles.token,
+                        {
+                          backgroundColor: colors.planTable,
+                          borderColor: accent,
+                          borderWidth: isSelected ? 3 : 2,
+                          borderRadius: isRound ? 9999 : borderRadius.sm,
+                          opacity: pressed ? 0.8 : 1,
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          StyleSheet.absoluteFill,
+                          { backgroundColor: withAlpha(accent, isSelected ? 0.3 : 0.16) },
+                        ]}
+                      />
+                      <Text
+                        style={{
+                          fontFamily: fonts.displaySemibold,
+                          fontSize: nameSize,
+                          color: colors.onSurface,
+                          textAlign: 'center',
+                        }}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.6}
+                        allowFontScaling={false}
+                      >
+                        {t.name}
+                      </Text>
+                      {showCapacity ? (
+                        <Text
+                          style={{
+                            fontFamily: fonts.sans,
+                            fontSize: Math.max(7, nameSize * 0.7),
+                            color: colors.onSurfaceVariant,
+                          }}
+                          numberOfLines={1}
+                          allowFontScaling={false}
+                        >
+                          {t.minCapacity}–{t.maxCapacity}
+                        </Text>
+                      ) : null}
+                    </Pressable>
+                  </View>
+                );
+              })}
 
-          {placed.length === 0 && placedActivities.length === 0 && (
-            <View style={styles.empty} pointerEvents="none">
-              <Armchair size={40} color={colors.outlineVariant} />
-              <Text style={styles.emptyText}>Noch keine Tische platziert</Text>
-            </View>
-          )}
-        </>
-      )}
+              {placedActivities.map((r) => {
+                const dims = getActivityDims(r);
+                const rectW = dims.w * unit;
+                const rectH = dims.h * unit;
+                const isRound = (r.floorShape ?? 'rect') === 'round';
+                const widthPx = isRound ? Math.min(rectW, rectH) : rectW;
+                const heightPx = isRound ? widthPx : rectH;
+                const isSelected = selectedActivityId === r.id;
+                const status = r.floorStatus ?? 'free';
+                const accent = tableStatusColor(colors, status);
+                const short = Math.min(widthPx, heightPx);
+                const nameSize = Math.max(8, Math.min(15, short * 0.2));
+                const iconPx = Math.max(10, Math.min(22, short * 0.28));
+
+                return (
+                  <View
+                    key={`activity-${r.id}`}
+                    pointerEvents="box-none"
+                    style={{
+                      position: 'absolute',
+                      left: px(r.posX!),
+                      top: py(r.posY!),
+                      width: widthPx,
+                      height: heightPx,
+                      transform: [{ rotate: `${r.rotation ?? 0}deg` }],
+                      zIndex: isSelected ? 11 : 3,
+                    }}
+                  >
+                    <Pressable
+                      onPress={() => onSelectActivity?.(r)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Aktivität ${r.name}, ${tableStatusLabel(status)}`}
+                      accessibilityState={{ selected: isSelected }}
+                      testID={`plan-activity-${r.name}`}
+                      style={({ pressed }) => [
+                        styles.token,
+                        {
+                          backgroundColor: colors.planTable,
+                          borderColor: accent,
+                          borderStyle: 'dashed',
+                          borderWidth: isSelected ? 3 : 2,
+                          borderRadius: isRound ? 9999 : borderRadius.md,
+                          opacity: pressed ? 0.8 : 1,
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          StyleSheet.absoluteFill,
+                          { backgroundColor: withAlpha(accent, isSelected ? 0.3 : 0.16) },
+                        ]}
+                      />
+                      <Gamepad2 size={iconPx} color={accent} />
+                      <Text
+                        style={{
+                          fontFamily: fonts.displaySemibold,
+                          fontSize: nameSize,
+                          color: colors.onSurface,
+                          textAlign: 'center',
+                        }}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.6}
+                        allowFontScaling={false}
+                      >
+                        {r.name}
+                      </Text>
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </Animated.View>
+          </View>
+        </GestureDetector>
+      ) : null}
+
+      {viewport.w > 0 && isEmpty ? (
+        <View style={styles.empty} pointerEvents="none" testID="empty-state">
+          <Armchair size={36} color={colors.outline} />
+          <Text style={styles.emptyTitle}>Noch keine Tische platziert</Text>
+          <Text style={styles.emptyText}>
+            Den Raumplan zeichnen Sie im Platzeo-Dashboard im Browser.
+          </Text>
+        </View>
+      ) : null}
+
+      {unit > 0 && !isEmpty ? (
+        <View style={styles.controls}>
+          <IconButton icon={Plus} label="Vergrößern" testID="plan-zoom-in" onPress={() => zoomBy(1.5)} />
+          <IconButton icon={Minus} label="Verkleinern" testID="plan-zoom-out" onPress={() => zoomBy(1 / 1.5)} />
+          <IconButton icon={Maximize} label="Ganzen Plan zeigen" testID="plan-fit" onPress={() => goHome(true)} />
+        </View>
+      ) : null}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  viewport: {
-    aspectRatio: 5 / 3,
-    width: '100%',
-    backgroundColor: colors.surfaceDim,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  token: {
-    flex: 1,
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 2,
-  },
-  activityToken: {
-    flex: 1,
-    borderWidth: 2,
-    borderStyle: 'dashed',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 2,
-  },
-  empty: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
-  },
-  emptyText: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.sm,
-    color: colors.onSurfaceVariant,
-  },
-});
-
-export { STATUS_COLOR, STATUS_TINT, pickAreaColor };
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    viewport: {
+      flex: 1,
+      backgroundColor: colors.planCanvas,
+      borderRadius: borderRadius.md,
+      overflow: 'hidden',
+    },
+    token: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 2,
+      overflow: 'hidden',
+    },
+    controls: {
+      position: 'absolute',
+      right: spacing.sm,
+      bottom: spacing.sm,
+      gap: spacing.sm,
+    },
+    empty: {
+      ...StyleSheet.absoluteFillObject,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.sm,
+      padding: spacing.lg,
+    },
+    emptyTitle: {
+      fontFamily: fonts.sansSemibold,
+      fontSize: fontSize.md,
+      color: colors.onSurface,
+    },
+    emptyText: {
+      fontFamily: fonts.sans,
+      fontSize: fontSize.sm,
+      color: colors.onSurfaceVariant,
+      textAlign: 'center',
+    },
+  });

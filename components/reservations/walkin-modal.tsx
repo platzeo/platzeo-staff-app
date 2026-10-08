@@ -1,18 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Sheet } from '../ui/sheet';
 import { Button } from '../ui/button';
-import { Input } from '../ui/input';
-import {
-  api,
-  AvailabilityTable,
-  AvailabilityCombination,
-  Tag,
-  tableLabel,
-} from '../../lib/api';
-import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
-import { todayISO } from '../../lib/dates';
+import { TimeField } from '../ui/pickers';
+import { api, AvailabilityTable, AvailabilityCombination, Tag } from '../../lib/api';
+import { messageFor } from '../../lib/errors';
+import { toast } from '../../lib/toast';
+import { fonts, fontSize, spacing, borderRadius, type Palette } from '../../lib/theme';
+import { useStyles } from '../../lib/theme-context';
+import { nowHHMM, todayISO } from '../../lib/dates';
 import { TagFilter } from './tag-filter';
+import { PartySizeField, TablePicker } from './form-parts';
 
 interface WalkinModalProps {
   visible: boolean;
@@ -20,38 +18,34 @@ interface WalkinModalProps {
   onCreated?: (id: string) => void;
 }
 
-function nowHHMM() {
-  const d = new Date();
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function pad(n: number) {
-  return n.toString().padStart(2, '0');
-}
-
 export function WalkinModal({ visible, onClose, onCreated }: WalkinModalProps) {
+  const styles = useStyles(makeStyles);
   const [partySize, setPartySize] = useState(2);
   const [time, setTime] = useState(nowHHMM());
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   const [selectedComboIds, setSelectedComboIds] = useState<string[] | null>(null);
+  // Set once the user picked a table by hand, so a reload of the list does
+  // not move the selection again.
+  const [pickedByHand, setPickedByHand] = useState(false);
   const [requiredTagIds, setRequiredTagIds] = useState<string[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [tables, setTables] = useState<AvailabilityTable[]>([]);
   const [combos, setCombos] = useState<AvailabilityCombination[]>([]);
   const [loading, setLoading] = useState(false);
+  const [tablesError, setTablesError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!visible) {
-      setPartySize(2);
-      setTime(nowHHMM());
-      setSelectedTableId(null);
-      setSelectedComboIds(null);
-      setRequiredTagIds([]);
-      setError(null);
-      return;
-    }
+    if (!visible) return;
+    setPartySize(2);
+    setTime(nowHHMM());
+    setSelectedTableId(null);
+    setSelectedComboIds(null);
+    setPickedByHand(false);
+    setRequiredTagIds([]);
+    setTables([]);
+    setCombos([]);
+    setTablesError(null);
   }, [visible]);
 
   useEffect(() => {
@@ -63,6 +57,7 @@ export function WalkinModal({ visible, onClose, onCreated }: WalkinModalProps) {
         if (!cancelled) setTags(res);
       })
       .catch(() => {
+        // Tags only narrow the choice; the form works without them.
         if (!cancelled) setTags([]);
       });
     return () => {
@@ -70,71 +65,58 @@ export function WalkinModal({ visible, onClose, onCreated }: WalkinModalProps) {
     };
   }, [visible]);
 
-  const loadAvailability = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await api.tableAvailability(todayISO(), time, partySize);
-      setTables(res.tables);
-      setCombos(res.combinations);
-      const matchesTags = (ids: string[] | undefined) =>
-        requiredTagIds.length === 0 ||
-        requiredTagIds.every((id) => (ids || []).includes(id));
-      const preferred =
-        res.tables.find(
-          (t) => !t.isBooked && t.fitsPartySize && matchesTags(t.tags),
-        ) || res.tables.find((t) => !t.isBooked && t.fitsPartySize);
-      if (preferred && !selectedTableId && !selectedComboIds) {
-        setSelectedTableId(preferred.id);
-      }
-    } catch (e: any) {
-      setError(e.message || 'Tische konnten nicht geladen werden');
-    } finally {
-      setLoading(false);
-    }
-  }, [time, partySize, selectedTableId, selectedComboIds, requiredTagIds]);
-
-  useEffect(() => {
-    if (visible) loadAvailability();
-  }, [visible, loadAvailability]);
-
-  async function submit() {
-    if (!selectedTableId && (!selectedComboIds || selectedComboIds.length < 2)) {
-      setError('Bitte einen Tisch auswählen');
-      return;
-    }
-    setSubmitting(true);
-    setError(null);
-    try {
-      const ts = Date.now();
-      const created = await api.createReservation({
-        date: todayISO(),
-        time,
-        partySize,
-        guestEmail: `${ts}@walkin.platzeo.de`,
-        guestFirstName: 'Walk-in',
-        guestLastName: `${time}·${partySize}P`,
-        status: 'seated',
-        source: 'walkin',
-        tableId: selectedComboIds ? undefined : selectedTableId,
-        combinedTableIds: selectedComboIds ?? undefined,
-        requiredTagIds: requiredTagIds.length > 0 ? requiredTagIds : undefined,
-      });
-      onCreated?.(created.id);
-      onClose();
-    } catch (e: any) {
-      setError(e.message || 'Anlegen fehlgeschlagen');
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
   const hasAllTags = useCallback(
     (ids: string[] | undefined) =>
       requiredTagIds.length === 0 ||
       requiredTagIds.every((id) => (ids || []).includes(id)),
     [requiredTagIds],
   );
+
+  useEffect(() => {
+    if (!visible) return;
+    let cancelled = false;
+    setLoading(true);
+    setTablesError(null);
+    api
+      .tableAvailability(todayISO(), time, partySize)
+      .then((res) => {
+        if (cancelled) return;
+        setTables(res.tables);
+        setCombos(res.combinations);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setTables([]);
+        setCombos([]);
+        setTablesError(messageFor(e, 'Die Tische konnten nicht geladen werden.'));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, time, partySize]);
+
+  // Suggest the first free table that fits, preferring one with the wanted
+  // tags, until the user chooses one.
+  useEffect(() => {
+    if (loading) return;
+    if (pickedByHand) {
+      // Keep a hand-picked table unless it is taken at the new time.
+      const comboKey = selectedComboIds?.join('+');
+      const stillFree = comboKey
+        ? combos.some((c) => c.tableIds.join('+') === comboKey && !c.isBooked)
+        : tables.some((t) => t.id === selectedTableId && !t.isBooked);
+      if (stillFree) return;
+      setPickedByHand(false);
+    }
+    const free = tables.filter((t) => !t.isBooked && t.fitsPartySize);
+    const preferred = free.find((t) => hasAllTags(t.tags)) ?? free[0];
+    setSelectedTableId(preferred?.id ?? null);
+    setSelectedComboIds(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tables, combos, loading, hasAllTags, pickedByHand]);
 
   const displayTables = useMemo(() => {
     return [...tables].sort((a, b) => {
@@ -161,19 +143,53 @@ export function WalkinModal({ visible, onClose, onCreated }: WalkinModalProps) {
   const hasTagRequirement = requiredTagIds.length > 0;
   const noTagMatch =
     hasTagRequirement &&
-    !tables.some(
-      (t) => !t.isBooked && t.fitsPartySize && hasAllTags(t.tags),
-    ) &&
-    !combos.some(
-      (c) => !c.isBooked && c.fitsPartySize && hasAllTags(c.tags),
-    );
+    !loading &&
+    tables.length > 0 &&
+    !tables.some((t) => !t.isBooked && t.fitsPartySize && hasAllTags(t.tags)) &&
+    !combos.some((c) => !c.isBooked && c.fitsPartySize && hasAllTags(c.tags));
+
+  const hasSelection = !!selectedTableId || (selectedComboIds?.length ?? 0) >= 2;
+
+  async function submit() {
+    if (!hasSelection) {
+      toast.error('Bitte wählen Sie einen Tisch.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      // The API wants a guest with an e-mail address for every reservation.
+      // A walk-in has neither, so it gets a placeholder guest.
+      const ts = Date.now();
+      const created = await api.createReservation({
+        date: todayISO(),
+        time,
+        partySize,
+        guestEmail: `${ts}@walkin.platzeo.de`,
+        guestFirstName: 'Walk-in',
+        guestLastName: `${time}·${partySize}P`,
+        status: 'seated',
+        source: 'walkin',
+        tableId: selectedComboIds ? undefined : selectedTableId,
+        combinedTableIds: selectedComboIds ?? undefined,
+        requiredTagIds: requiredTagIds.length > 0 ? requiredTagIds : undefined,
+      });
+      toast.success('Walk-in ist am Tisch.');
+      onCreated?.(created.id);
+      onClose();
+    } catch (e) {
+      toast.error(messageFor(e, 'Der Walk-in konnte nicht angelegt werden.'));
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   return (
     <Sheet
       visible={visible}
       onClose={onClose}
+      testID="walkin-sheet"
       title="Walk-in aufnehmen"
-      subtitle="Gast ist schon da"
+      subtitle="Der Gast ist schon da und wird sofort gesetzt."
       footer={
         <Button
           onPress={submit}
@@ -181,269 +197,60 @@ export function WalkinModal({ visible, onClose, onCreated }: WalkinModalProps) {
           disabled={submitting || loading}
           fullWidth
           size="lg"
+          testID="walkin-submit"
         >
-          Gast setzen
+          Gast an den Tisch setzen
         </Button>
       }
     >
-      {error ? (
-        <View style={styles.errorBox}>
-          <Text style={styles.errorText}>{error}</Text>
-        </View>
-      ) : null}
+      <PartySizeField value={partySize} onChange={setPartySize} />
 
-      <View>
-        <Text style={styles.sectionLabel}>PERSONEN</Text>
-        <View style={styles.pillRow}>
-          {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
-            <Pressable
-              key={n}
-              onPress={() => setPartySize(n)}
-              style={({ pressed }) => [
-                styles.pill,
-                partySize === n && styles.pillActive,
-                pressed && { opacity: 0.85 },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.pillText,
-                  partySize === n && styles.pillTextActive,
-                ]}
-              >
-                {n}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      </View>
+      <TimeField label="Uhrzeit" value={time} onChange={setTime} testID="walkin-time" />
 
-      <Input
-        label="Uhrzeit"
-        value={time}
-        onChangeText={setTime}
-        placeholder="18:30"
-        keyboardType="numbers-and-punctuation"
-        autoCapitalize="none"
-        maxLength={5}
-      />
-
-      <TagFilter
-        tags={tags}
-        selectedTagIds={requiredTagIds}
-        onChange={setRequiredTagIds}
-      />
+      <TagFilter tags={tags} selectedTagIds={requiredTagIds} onChange={setRequiredTagIds} />
 
       {noTagMatch ? (
-        <View style={styles.tagWarning}>
-          <Text style={styles.tagWarningText}>
-            Kein passender Tisch mit den gewählten Tags. Zeige nächsten freien Tisch.
+        <View style={styles.notice}>
+          <Text style={styles.noticeText}>
+            Kein freier Tisch hat die gewählten Merkmale. Vorgeschlagen wird der nächste freie Tisch.
           </Text>
         </View>
       ) : null}
 
-      <View style={{ gap: spacing.sm }}>
-        <View style={styles.tableHeader}>
-          <Text style={styles.sectionLabel}>TISCH</Text>
-          {loading ? <Text style={styles.muted}>Wird geladen…</Text> : null}
-        </View>
-
-        {displayTables.map((t) => {
-          const disabled = t.isBooked;
-          const active =
-            selectedTableId === t.id && !selectedComboIds;
-          const tagMiss = hasTagRequirement && !hasAllTags(t.tags);
-          return (
-            <Pressable
-              key={t.id}
-              onPress={() => {
-                if (disabled) return;
-                setSelectedTableId(t.id);
-                setSelectedComboIds(null);
-              }}
-              style={({ pressed }) => [
-                styles.tableRow,
-                active && styles.tableRowActive,
-                disabled && { opacity: 0.45 },
-                !disabled && tagMiss && { opacity: 0.7 },
-                pressed && !disabled && { opacity: 0.85 },
-              ]}
-            >
-              <View style={{ flex: 1 }}>
-                <Text style={styles.tableName}>
-                  {tableLabel(t.name)}
-                  {t.area ? `  ·  ${t.area}` : ''}
-                </Text>
-                <Text style={styles.muted}>
-                  {t.minCapacity}–{t.maxCapacity} Pers.
-                  {t.isBooked
-                    ? `  ·  Belegt ${t.bookedTime ?? ''}`
-                    : t.hasWarning
-                      ? `  ·  Nächste ${t.warningTime ?? ''}`
-                      : ''}
-                  {tagMiss && !disabled ? `  ·  Ohne gewählte Tags` : ''}
-                </Text>
-              </View>
-              {active ? (
-                <View style={styles.checkDot}>
-                  <Text style={styles.checkDotText}>✓</Text>
-                </View>
-              ) : null}
-            </Pressable>
-          );
-        })}
-
-        {displayCombos.length > 0 && (
-          <View style={{ marginTop: spacing.sm, gap: spacing.sm }}>
-            <Text style={styles.sectionLabel}>KOMBINATIONEN</Text>
-            {displayCombos.map((c) => {
-              const key = c.tableIds.join('+');
-              const active =
-                selectedComboIds?.join('+') === key;
-              const disabled = c.isBooked || !c.fitsPartySize;
-              const tagMiss = hasTagRequirement && !hasAllTags(c.tags);
-              return (
-                <Pressable
-                  key={key}
-                  onPress={() => {
-                    if (disabled) return;
-                    setSelectedComboIds(c.tableIds);
-                    setSelectedTableId(null);
-                  }}
-                  style={({ pressed }) => [
-                    styles.tableRow,
-                    active && styles.tableRowActive,
-                    disabled && { opacity: 0.45 },
-                    !disabled && tagMiss && { opacity: 0.7 },
-                    pressed && !disabled && { opacity: 0.85 },
-                  ]}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.tableName}>
-                      {c.names.map((n) => tableLabel(n)).join(' + ')}
-                    </Text>
-                    <Text style={styles.muted}>
-                      {c.combinedMinCapacity}–{c.combinedMaxCapacity} Pers.
-                      {c.isBooked ? `  ·  Belegt` : ''}
-                      {tagMiss && !disabled ? `  ·  Ohne gewählte Tags` : ''}
-                    </Text>
-                  </View>
-                  {active ? (
-                    <View style={styles.checkDot}>
-                      <Text style={styles.checkDotText}>✓</Text>
-                    </View>
-                  ) : null}
-                </Pressable>
-              );
-            })}
-          </View>
-        )}
-
-        {!loading && !displayTables.length ? (
-          <Text style={styles.muted}>Keine Tische verfügbar</Text>
-        ) : null}
-      </View>
+      <TablePicker
+        tables={displayTables}
+        combos={displayCombos}
+        loading={loading}
+        error={tablesError}
+        selectedTableId={selectedTableId}
+        selectedComboIds={selectedComboIds}
+        onSelectTable={(id) => {
+          setPickedByHand(true);
+          setSelectedTableId(id);
+          setSelectedComboIds(null);
+        }}
+        onSelectCombo={(ids) => {
+          setPickedByHand(true);
+          setSelectedComboIds(ids);
+          setSelectedTableId(null);
+        }}
+        hasAllTags={hasAllTags}
+        tagsRequired={hasTagRequirement}
+      />
     </Sheet>
   );
 }
 
-const styles = StyleSheet.create({
-  sectionLabel: {
-    fontFamily: fonts.sansBold,
-    fontSize: fontSize.tiny,
-    color: colors.onSurfaceVariant,
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-    marginBottom: spacing.sm,
-  },
-  pillRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.xs + 2,
-  },
-  pill: {
-    minWidth: 40,
-    height: 40,
-    paddingHorizontal: 12,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.surfaceContainerLow,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pillActive: {
-    backgroundColor: colors.primary,
-  },
-  pillText: {
-    fontFamily: fonts.sansSemibold,
-    fontSize: fontSize.sm,
-    color: colors.onSurface,
-  },
-  pillTextActive: {
-    color: colors.onPrimary,
-  },
-  tableHeader: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-  },
-  tableRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: spacing.md,
-    backgroundColor: colors.surfaceContainerLowest,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    gap: spacing.sm,
-  },
-  tableRowActive: {
-    borderColor: colors.primary,
-    backgroundColor: colors.surfaceContainerLowest,
-  },
-  tableName: {
-    fontFamily: fonts.sansSemibold,
-    fontSize: fontSize.sm,
-    color: colors.onSurface,
-  },
-  muted: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.xs,
-    color: colors.onSurfaceVariant,
-    marginTop: 2,
-  },
-  checkDot: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  checkDotText: {
-    color: colors.onPrimary,
-    fontFamily: fonts.sansBold,
-    fontSize: fontSize.xs,
-  },
-  errorBox: {
-    backgroundColor: colors.errorContainer,
-    padding: spacing.sm + 4,
-    borderRadius: borderRadius.sm,
-  },
-  errorText: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.xs,
-    color: colors.onErrorContainer,
-  },
-  tagWarning: {
-    backgroundColor: colors.surfaceContainerLow,
-    padding: spacing.sm + 4,
-    borderRadius: borderRadius.sm,
-    borderLeftWidth: 3,
-    borderLeftColor: colors.primary,
-  },
-  tagWarningText: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.xs,
-    color: colors.onSurface,
-  },
-});
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    notice: {
+      backgroundColor: colors.warningContainer,
+      borderRadius: borderRadius.sm,
+      padding: spacing.sm + 4,
+    },
+    noticeText: {
+      fontFamily: fonts.sans,
+      fontSize: fontSize.sm,
+      color: colors.onWarningContainer,
+    },
+  });

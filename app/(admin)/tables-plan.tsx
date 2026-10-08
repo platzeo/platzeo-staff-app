@@ -1,130 +1,93 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  AppState,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
-import { ArrowLeft } from 'lucide-react-native';
+import { useMemo, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { RefreshCw } from 'lucide-react-native';
+import { ScreenHeader } from '../../components/dashboard/screen-header';
 import { FloorPlanView } from '../../components/floor-plan/floor-plan-view';
 import { TableInfoSheet } from '../../components/floor-plan/table-info-sheet';
 import { ActivityInfoSheet } from '../../components/floor-plan/activity-info-sheet';
+import { FilterTabs } from '../../components/ui/filter-tabs';
+import { IconButton } from '../../components/ui/icon-button';
+import { Screen, useContentInsets } from '../../components/ui/screen';
+import { ErrorState, Skeleton } from '../../components/ui/states';
 import {
   api,
   Area,
+  countTableStatuses,
   FloorPlanElement,
   Reservation,
   Resource,
   ResourceBooking,
   Table,
   TableStatus,
+  tableLabel,
+  tableStatusLabel,
 } from '../../lib/api';
-import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
+import { messageFor } from '../../lib/errors';
+import { toast } from '../../lib/toast';
+import { useLayout } from '../../lib/layout';
+import { useQuery } from '../../lib/use-query';
+import { borderRadius, fonts, fontSize, spacing, tableStatusColor, type Palette } from '../../lib/theme';
+import { useStyles, useTheme } from '../../lib/theme-context';
 import { todayISO } from '../../lib/dates';
 
-const STATUS_LABELS: Record<TableStatus, string> = {
-  free: 'Frei',
-  reserved: 'Reserviert',
-  occupied: 'Besetzt',
-  maintenance: 'Gesperrt',
-};
+const STATUSES: TableStatus[] = ['free', 'reserved', 'occupied', 'maintenance'];
 
-const STATUS_DOT: Record<TableStatus, string> = {
-  free: colors.statusConfirmed,
-  reserved: colors.statusPending,
-  occupied: colors.statusSeated,
-  maintenance: colors.error,
-};
+interface PlanData {
+  tables: Table[];
+  elements: FloorPlanElement[];
+  reservations: Reservation[];
+  areas: Area[];
+  activities: Resource[];
+  bookings: ResourceBooking[];
+}
 
 export default function TablesPlanScreen() {
-  const [tables, setTables] = useState<Table[]>([]);
-  const [elements, setElements] = useState<FloorPlanElement[]>([]);
-  const [areas, setAreas] = useState<Area[]>([]);
-  const [reservations, setReservations] = useState<Reservation[]>([]);
-  const [activities, setActivities] = useState<Resource[]>([]);
-  const [resourceBookings, setResourceBookings] = useState<ResourceBooking[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { colors } = useTheme();
+  const styles = useStyles(makeStyles);
+  const sides = useContentInsets();
+  const insets = useSafeAreaInsets();
+  const { compactHeight } = useLayout();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null);
   const [activeAreaId, setActiveAreaId] = useState<string>('all');
   const [working, setWorking] = useState(false);
 
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      const [t, r, reservs, a, res, rb] = await Promise.all([
+  const query = useQuery<PlanData>(
+    async () => {
+      const [tables, restaurant, reservations, areas, activities, bookings] = await Promise.all([
         api.tables(),
         api.restaurant(),
         api.reservationsByDate(todayISO()),
+        // The plan is useful without these three; they add detail.
         api.areas().catch(() => [] as Area[]),
         api.resources().catch(() => [] as Resource[]),
         api.resourceBookings({ limit: 200 }).catch(() => [] as ResourceBooking[]),
       ]);
-      setTables(t);
-      setElements(r.floorPlanElements ?? []);
-      setReservations(reservs);
-      setAreas(a);
-      setActivities(res);
-      setResourceBookings(rb);
-    } catch (e: any) {
-      setError(e.message || 'Fehler beim Laden');
-    }
-  }, []);
-
-  useEffect(() => {
-    (async () => {
-      setLoading(true);
-      await load();
-      setLoading(false);
-    })();
-  }, [load]);
-
-  // 10s polling - paused when app is backgrounded
-  useEffect(() => {
-    const start = () => {
-      if (pollRef.current) return;
-      pollRef.current = setInterval(() => {
-        load();
-      }, 10_000);
-    };
-    const stop = () => {
-      if (pollRef.current) {
-        clearInterval(pollRef.current);
-        pollRef.current = null;
-      }
-    };
-    start();
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') start();
-      else stop();
-    });
-    return () => {
-      stop();
-      sub.remove();
-    };
-  }, [load]);
+      return {
+        tables,
+        elements: restaurant.floorPlanElements ?? [],
+        reservations,
+        areas,
+        activities,
+        bookings,
+      };
+    },
+    [],
+    { refreshMs: 10_000 },
+  );
+  const data = query.data;
+  const tables = useMemo(() => data?.tables ?? [], [data]);
+  const activities = useMemo(() => data?.activities ?? [], [data]);
 
   const selected = useMemo(
     () => tables.find((t) => t.id === selectedId) ?? null,
     [selectedId, tables],
   );
-
   const selectedActivity = useMemo(
     () => activities.find((r) => r.id === selectedActivityId) ?? null,
     [selectedActivityId, activities],
   );
-
   const placedActivities = useMemo(
     () => activities.filter((r) => r.posX != null && r.posY != null),
     [activities],
@@ -134,132 +97,85 @@ export default function TablesPlanScreen() {
     setWorking(true);
     try {
       const updated = await api.updateTable(id, { status });
-      setTables((prev) => prev.map((t) => (t.id === id ? updated : t)));
-    } catch (e: any) {
-      Alert.alert('Fehler', e.message || 'Aktion fehlgeschlagen');
+      query.setData((prev) =>
+        prev ? { ...prev, tables: prev.tables.map((t) => (t.id === id ? { ...t, ...updated } : t)) } : (prev as never),
+      );
+      toast.success(`${tableLabel(updated.name)}: ${tableStatusLabel(updated.status)}.`);
+    } catch (e) {
+      toast.error(messageFor(e, 'Der Tischstatus konnte nicht geändert werden.'));
     } finally {
       setWorking(false);
     }
   }
 
-  async function onRefresh() {
-    setRefreshing(true);
-    await load();
-    setRefreshing(false);
-  }
-
-  const counts = useMemo(() => {
-    const c: Record<TableStatus, number> = {
-      free: 0,
-      reserved: 0,
-      occupied: 0,
-      maintenance: 0,
-    };
-    for (const t of tables) c[t.status]++;
-    return c;
-  }, [tables]);
+  const counts = useMemo(() => countTableStatuses(tables), [tables]);
+  const ready = query.status === 'ready';
 
   const areaOptions = useMemo(
-    () => [
-      { id: 'all', name: 'Alle', color: null as string | null },
-      ...areas.map((a) => ({ id: a.id, name: a.name, color: a.color })),
-    ],
-    [areas],
+    () => [{ value: 'all', label: 'Alle Bereiche' }, ...(data?.areas ?? []).map((a) => ({ value: a.id, label: a.name }))],
+    [data],
   );
 
   return (
-    <View style={styles.root}>
-      <SafeAreaView edges={['top']} style={styles.headerSafe}>
-        <View style={styles.headerRow}>
-          <Pressable
-            onPress={() => router.back()}
-            style={({ pressed }) => [
-              styles.backBtn,
-              pressed && { opacity: 0.7 },
-            ]}
-            hitSlop={10}
-          >
-            <ArrowLeft size={20} color={colors.onSurface} />
-          </Pressable>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.title}>Raumplan</Text>
-            <Text style={styles.subtitle}>
-              {counts.free} frei · {counts.occupied} besetzt · {counts.reserved}{' '}
-              reserviert
-            </Text>
-          </View>
-        </View>
-      </SafeAreaView>
-
-      <ScrollView
-        contentContainerStyle={styles.content}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+    <Screen>
+      <ScreenHeader
+        title="Raumplan"
+        subtitle={
+          ready
+            ? `${counts.free} frei · ${counts.occupied} besetzt · ${counts.reserved} reserviert`
+            : undefined
         }
-      >
-        {error ? (
-          <View style={styles.errorBox}>
-            <Text style={styles.errorText}>{error}</Text>
-          </View>
-        ) : null}
+        showBack
+        backFallback="/(admin)/tables"
+        showAvatar={false}
+        action={
+          <IconButton
+            icon={RefreshCw}
+            label="Aktualisieren"
+            testID="plan-refresh"
+            onPress={query.refresh}
+            disabled={query.refreshing}
+          />
+        }
+      />
 
-        {areaOptions.length > 1 && (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.areaTabs}
-          >
-            {areaOptions.map((a) => {
-              const active = activeAreaId === a.id;
-              return (
-                <Pressable
-                  key={a.id}
-                  onPress={() => setActiveAreaId(a.id)}
-                  style={({ pressed }) => [
-                    styles.areaTab,
-                    active && styles.areaTabActive,
-                    pressed && { opacity: 0.85 },
-                  ]}
-                >
-                  {a.color ? (
-                    <View
-                      style={[styles.areaTabDot, { backgroundColor: a.color }]}
-                    />
-                  ) : null}
-                  <Text
-                    style={[
-                      styles.areaTabText,
-                      active && styles.areaTabTextActive,
-                    ]}
-                  >
-                    {a.name}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        )}
+      {areaOptions.length > 2 ? (
+        <FilterTabs testID="plan-area" value={activeAreaId} onChange={setActiveAreaId} options={areaOptions} />
+      ) : null}
 
-        <View style={styles.legend}>
-          {(Object.keys(STATUS_LABELS) as TableStatus[]).map((s) => (
+      {/* What the colours mean, with the number of tables in each state. */}
+      {ready && !compactHeight ? (
+        <View style={[styles.legend, sides]} accessibilityRole="summary">
+          {STATUSES.map((s) => (
             <View key={s} style={styles.legendItem}>
-              <View style={[styles.dot, { backgroundColor: STATUS_DOT[s] }]} />
+              <View style={[styles.dot, { backgroundColor: tableStatusColor(colors, s) }]} />
               <Text style={styles.legendText}>
-                {STATUS_LABELS[s]} · {counts[s]}
+                {tableStatusLabel(s)} {counts[s]}
               </Text>
             </View>
           ))}
         </View>
+      ) : null}
 
-        {loading && !tables.length ? (
-          <View style={styles.loadingBox}>
-            <ActivityIndicator color={colors.primary} />
+      <View
+        style={[
+          styles.planWrap,
+          sides,
+          { paddingBottom: Math.max(insets.bottom, spacing.sm) + (compactHeight ? 0 : spacing.sm) },
+        ]}
+      >
+        {query.status === 'loading' ? (
+          <View style={styles.placeholder} accessible accessibilityLabel="Wird geladen" testID="loading">
+            <Skeleton width="60%" height={18} />
+            <Skeleton width="40%" height={18} />
           </View>
+        ) : query.status === 'error' ? (
+          <ErrorState message={query.error ?? ''} offline={query.offline} onRetry={query.refresh} />
         ) : (
           <FloorPlanView
             tables={tables}
-            elements={elements}
-            areas={areas}
+            elements={data?.elements ?? []}
+            areas={data?.areas ?? []}
             activities={placedActivities}
             activeAreaId={activeAreaId}
             selectedTableId={selectedId}
@@ -274,13 +190,13 @@ export default function TablesPlanScreen() {
             }}
           />
         )}
-      </ScrollView>
+      </View>
 
       <TableInfoSheet
         table={selected}
         tables={tables}
-        reservations={reservations}
-        areas={areas}
+        reservations={data?.reservations ?? []}
+        areas={data?.areas ?? []}
         onClose={() => setSelectedId(null)}
         onChangeStatus={onChangeStatus}
         working={working}
@@ -288,118 +204,48 @@ export default function TablesPlanScreen() {
 
       <ActivityInfoSheet
         activity={selectedActivity}
-        bookings={resourceBookings}
+        bookings={data?.bookings ?? []}
         onClose={() => setSelectedActivityId(null)}
       />
-    </View>
+    </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: colors.surface,
-  },
-  headerSafe: {
-    backgroundColor: colors.surfaceBright,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-  },
-  backBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: borderRadius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surfaceContainerLow,
-  },
-  title: {
-    fontFamily: fonts.displaySemibold,
-    fontSize: fontSize.xl,
-    color: colors.onSurface,
-  },
-  subtitle: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.xs,
-    color: colors.onSurfaceVariant,
-    marginTop: 2,
-  },
-  content: {
-    padding: spacing.lg,
-    paddingBottom: spacing.xxl,
-    gap: spacing.md,
-  },
-  areaTabs: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-    paddingRight: spacing.sm,
-  },
-  areaTab: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingHorizontal: spacing.md,
-    height: 30,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.surfaceContainerLow,
-  },
-  areaTabActive: {
-    backgroundColor: colors.primary,
-  },
-  areaTabDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  areaTabText: {
-    fontFamily: fonts.sansBold,
-    fontSize: fontSize.tiny,
-    color: colors.onSurfaceVariant,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  areaTabTextActive: {
-    color: colors.onPrimary,
-  },
-  legend: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.md,
-  },
-  legendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  legendText: {
-    fontFamily: fonts.sansMedium,
-    fontSize: fontSize.tiny,
-    color: colors.onSurfaceVariant,
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-  },
-  loadingBox: {
-    paddingVertical: spacing.xxl,
-    alignItems: 'center',
-  },
-  errorBox: {
-    backgroundColor: colors.errorContainer,
-    padding: spacing.sm + 4,
-    borderRadius: borderRadius.sm,
-  },
-  errorText: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.xs,
-    color: colors.onErrorContainer,
-  },
-});
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    legend: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      columnGap: spacing.md,
+      rowGap: 4,
+      paddingTop: spacing.xs,
+      paddingBottom: spacing.sm,
+    },
+    legendItem: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    dot: {
+      width: 8,
+      height: 8,
+      borderRadius: 4,
+    },
+    legendText: {
+      fontFamily: fonts.sans,
+      fontSize: fontSize.xs,
+      color: colors.onSurfaceVariant,
+    },
+    planWrap: {
+      flex: 1,
+      paddingTop: spacing.xs,
+    },
+    placeholder: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.md,
+      borderRadius: borderRadius.md,
+      backgroundColor: colors.planCanvas,
+    },
+  });

@@ -1,19 +1,24 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { Sheet } from '../ui/sheet';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
+import { DateField, TimeField } from '../ui/pickers';
 import {
   api,
   AvailabilityTable,
   AvailabilityCombination,
   ReservationStatus,
   Tag,
-  tableLabel,
 } from '../../lib/api';
-import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
+import { ApiError, messageFor } from '../../lib/errors';
+import { toast } from '../../lib/toast';
+import { useLayout } from '../../lib/layout';
+import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
+import { useStyles } from '../../lib/theme-context';
 import { todayISO } from '../../lib/dates';
 import { TagFilter } from './tag-filter';
+import { ChoiceRow, PartySizeField, TablePicker } from './form-parts';
 
 interface NewReservationModalProps {
   visible: boolean;
@@ -27,6 +32,17 @@ function validateEmail(e: string) {
 }
 
 type Source = 'phone' | 'online' | 'walkin';
+type NewStatus = Extract<ReservationStatus, 'pending' | 'confirmed' | 'seated'>;
+
+// Field names of the API, mapped to the fields of this form.
+const SERVER_FIELD: Record<string, string> = {
+  guestFirstName: 'firstName',
+  guestLastName: 'lastName',
+  guestEmail: 'email',
+  guestPhone: 'phone',
+  date: 'date',
+  time: 'time',
+};
 
 export function NewReservationModal({
   visible,
@@ -34,6 +50,8 @@ export function NewReservationModal({
   initialDate,
   onCreated,
 }: NewReservationModalProps) {
+  const styles = useStyles(makeStyles);
+  const { width } = useLayout();
   const [date, setDate] = useState(initialDate ?? todayISO());
   const [time, setTime] = useState('19:00');
   const [partySize, setPartySize] = useState(2);
@@ -43,7 +61,7 @@ export function NewReservationModal({
   const [phone, setPhone] = useState('');
   const [occasion, setOccasion] = useState('');
   const [notes, setNotes] = useState('');
-  const [status, setStatus] = useState<ReservationStatus>('confirmed');
+  const [status, setStatus] = useState<NewStatus>('confirmed');
   const [source, setSource] = useState<Source>('phone');
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   const [selectedComboIds, setSelectedComboIds] = useState<string[] | null>(null);
@@ -52,26 +70,36 @@ export function NewReservationModal({
   const [tables, setTables] = useState<AvailabilityTable[]>([]);
   const [combos, setCombos] = useState<AvailabilityCombination[]>([]);
   const [loadingTables, setLoadingTables] = useState(false);
+  const [tablesError, setTablesError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
+  const lastNameRef = useRef<TextInput>(null);
+  const emailRef = useRef<TextInput>(null);
+  const phoneRef = useRef<TextInput>(null);
+  const occasionRef = useRef<TextInput>(null);
+  const notesRef = useRef<TextInput>(null);
+
+  const today = todayISO();
+
   useEffect(() => {
-    if (!visible) {
-      setFirstName('');
-      setLastName('');
-      setEmail('');
-      setPhone('');
-      setOccasion('');
-      setNotes('');
-      setSelectedTableId(null);
-      setSelectedComboIds(null);
-      setRequiredTagIds([]);
-      setError(null);
-      setFieldErrors({});
-    } else {
-      setDate(initialDate ?? todayISO());
-    }
+    if (!visible) return;
+    setDate(initialDate && initialDate >= todayISO() ? initialDate : todayISO());
+    setTime('19:00');
+    setPartySize(2);
+    setFirstName('');
+    setLastName('');
+    setEmail('');
+    setPhone('');
+    setOccasion('');
+    setNotes('');
+    setStatus('confirmed');
+    setSource('phone');
+    setSelectedTableId(null);
+    setSelectedComboIds(null);
+    setRequiredTagIds([]);
+    setFieldErrors({});
+    setTablesError(null);
   }, [visible, initialDate]);
 
   useEffect(() => {
@@ -83,6 +111,7 @@ export function NewReservationModal({
         if (!cancelled) setTags(res);
       })
       .catch(() => {
+        // Tags only narrow the choice; the form works without them.
         if (!cancelled) setTags([]);
       });
     return () => {
@@ -90,39 +119,64 @@ export function NewReservationModal({
     };
   }, [visible]);
 
-  const loadAvailability = useCallback(async () => {
-    setLoadingTables(true);
-    try {
-      const res = await api.tableAvailability(date, time, partySize);
-      setTables(res.tables);
-      setCombos(res.combinations);
-    } catch (e: any) {
-      setError(e.message || 'Tische konnten nicht geladen werden');
-    } finally {
-      setLoadingTables(false);
-    }
-  }, [date, time, partySize]);
-
   useEffect(() => {
-    if (visible) loadAvailability();
-  }, [visible, loadAvailability]);
+    if (!visible) return;
+    let cancelled = false;
+    setLoadingTables(true);
+    setTablesError(null);
+    api
+      .tableAvailability(date, time, partySize)
+      .then((res) => {
+        if (cancelled) return;
+        setTables(res.tables);
+        setCombos(res.combinations);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setTables([]);
+        setCombos([]);
+        setTablesError(messageFor(e, 'Die Tische konnten nicht geladen werden.'));
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingTables(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, date, time, partySize]);
+
+  // A table that is taken at the newly chosen time cannot stay selected.
+  useEffect(() => {
+    if (loadingTables) return;
+    if (selectedTableId && !tables.some((t) => t.id === selectedTableId && !t.isBooked)) {
+      setSelectedTableId(null);
+    }
+    if (selectedComboIds) {
+      const key = selectedComboIds.join('+');
+      if (!combos.some((c) => c.tableIds.join('+') === key && !c.isBooked && c.fitsPartySize)) {
+        setSelectedComboIds(null);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tables, combos, loadingTables]);
 
   function validate() {
     const errs: Record<string, string> = {};
-    if (!firstName.trim()) errs.firstName = 'Pflichtfeld';
-    if (!lastName.trim()) errs.lastName = 'Pflichtfeld';
-    if (!email.trim()) errs.email = 'Pflichtfeld';
-    else if (!validateEmail(email)) errs.email = 'Ungültige E-Mail';
-    if (!/^\d{2}:\d{2}$/.test(time)) errs.time = 'Format HH:MM';
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) errs.date = 'Format YYYY-MM-DD';
+    if (!firstName.trim()) errs.firstName = 'Bitte geben Sie den Vornamen ein.';
+    if (!lastName.trim()) errs.lastName = 'Bitte geben Sie den Nachnamen ein.';
+    if (!email.trim()) errs.email = 'Bitte geben Sie eine E-Mail-Adresse ein.';
+    else if (!validateEmail(email.trim())) errs.email = 'Diese E-Mail-Adresse ist nicht gültig.';
+    if (date < today) errs.date = 'Das Datum liegt in der Vergangenheit.';
     setFieldErrors(errs);
     return Object.keys(errs).length === 0;
   }
 
   async function submit() {
-    if (!validate()) return;
+    if (!validate()) {
+      toast.error('Bitte prüfen Sie die markierten Felder.');
+      return;
+    }
     setSubmitting(true);
-    setError(null);
     try {
       const created = await api.createReservation({
         date,
@@ -140,18 +194,30 @@ export function NewReservationModal({
         combinedTableIds: selectedComboIds ?? undefined,
         requiredTagIds: requiredTagIds.length > 0 ? requiredTagIds : undefined,
       });
+      toast.success('Reservierung angelegt.');
       onCreated?.(created.id);
       onClose();
-    } catch (e: any) {
-      setError(e.message || 'Anlegen fehlgeschlagen');
+    } catch (e) {
+      if (e instanceof ApiError && e.fields) {
+        const errs: Record<string, string> = {};
+        for (const key of Object.keys(e.fields)) {
+          const field = SERVER_FIELD[key];
+          if (field) errs[field] = 'Bitte prüfen Sie diese Angabe.';
+        }
+        setFieldErrors(errs);
+      }
+      toast.error(messageFor(e, 'Die Reservierung konnte nicht angelegt werden.'));
     } finally {
       setSubmitting(false);
     }
   }
 
-  const hasAllTags = (ids: string[] | undefined) =>
-    requiredTagIds.length === 0 ||
-    requiredTagIds.every((id) => (ids || []).includes(id));
+  const hasAllTags = useCallback(
+    (ids: string[] | undefined) =>
+      requiredTagIds.length === 0 ||
+      requiredTagIds.every((id) => (ids || []).includes(id)),
+    [requiredTagIds],
+  );
 
   const displayTables = useMemo(() => {
     return [...tables].sort((a, b) => {
@@ -162,7 +228,7 @@ export function NewReservationModal({
       if (a.fitsPartySize !== b.fitsPartySize) return a.fitsPartySize ? -1 : 1;
       return a.minCapacity - b.minCapacity;
     });
-  }, [tables, requiredTagIds]);
+  }, [tables, hasAllTags]);
 
   const displayCombos = useMemo(() => {
     return [...combos].sort((a, b) => {
@@ -173,25 +239,27 @@ export function NewReservationModal({
       if (a.fitsPartySize !== b.fitsPartySize) return a.fitsPartySize ? -1 : 1;
       return a.combinedMinCapacity - b.combinedMinCapacity;
     });
-  }, [combos, requiredTagIds]);
+  }, [combos, hasAllTags]);
 
   const hasTagRequirement = requiredTagIds.length > 0;
   const noTagMatch =
     hasTagRequirement &&
     !loadingTables &&
-    displayTables.every(
-      (t) => t.isBooked || !t.fitsPartySize || !hasAllTags(t.tags),
-    ) &&
-    displayCombos.every(
-      (c) => c.isBooked || !c.fitsPartySize || !hasAllTags(c.tags),
-    ) &&
+    displayTables.every((t) => t.isBooked || !t.fitsPartySize || !hasAllTags(t.tags)) &&
+    displayCombos.every((c) => c.isBooked || !c.fitsPartySize || !hasAllTags(c.tags)) &&
     (displayTables.some((t) => !t.isBooked && t.fitsPartySize) ||
       displayCombos.some((c) => !c.isBooked && c.fitsPartySize));
+
+  // Two fields side by side need room; on a narrow phone they stack.
+  const sideBySide = width >= 380;
+  const pair = sideBySide ? styles.pair : styles.stack;
+  const pairItem = sideBySide ? styles.pairItem : undefined;
 
   return (
     <Sheet
       visible={visible}
       onClose={onClose}
+      testID="new-reservation-sheet"
       title="Neue Reservierung"
       footer={
         <Button
@@ -200,378 +268,190 @@ export function NewReservationModal({
           disabled={submitting}
           fullWidth
           size="lg"
+          testID="new-reservation-submit"
         >
           Reservierung anlegen
         </Button>
       }
     >
-      {error ? (
-        <View style={styles.errorBox}>
-          <Text style={styles.errorText}>{error}</Text>
-        </View>
-      ) : null}
+      <DateField
+        label="Datum"
+        value={date}
+        onChange={setDate}
+        today={today}
+        minDate={today}
+        error={fieldErrors.date}
+        testID="new-reservation-date"
+      />
+      <TimeField
+        label="Uhrzeit"
+        value={time}
+        onChange={setTime}
+        error={fieldErrors.time}
+        testID="new-reservation-time"
+      />
 
-      <View style={styles.row}>
-        <Input
-          label="Datum"
-          value={date}
-          onChangeText={setDate}
-          placeholder="YYYY-MM-DD"
-          autoCapitalize="none"
-          error={fieldErrors.date}
-          containerStyle={{ flex: 1 }}
-        />
-        <Input
-          label="Uhrzeit"
-          value={time}
-          onChangeText={setTime}
-          placeholder="HH:MM"
-          keyboardType="numbers-and-punctuation"
-          maxLength={5}
-          error={fieldErrors.time}
-          containerStyle={{ flex: 1 }}
-        />
-      </View>
+      <PartySizeField value={partySize} onChange={setPartySize} />
 
-      <View>
-        <Text style={styles.sectionLabel}>PERSONEN</Text>
-        <View style={styles.pillRow}>
-          {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => (
-            <Pressable
-              key={n}
-              onPress={() => setPartySize(n)}
-              style={({ pressed }) => [
-                styles.pill,
-                partySize === n && styles.pillActive,
-                pressed && { opacity: 0.85 },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.pillText,
-                  partySize === n && styles.pillTextActive,
-                ]}
-              >
-                {n}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      </View>
-
-      <View style={styles.row}>
+      <View style={pair}>
         <Input
           label="Vorname"
           value={firstName}
           onChangeText={setFirstName}
           error={fieldErrors.firstName}
-          containerStyle={{ flex: 1 }}
+          containerStyle={pairItem}
+          autoComplete="off"
+          returnKeyType="next"
+          onSubmitEditing={() => lastNameRef.current?.focus()}
+          submitBehavior="submit"
+          testID="field-first-name"
         />
         <Input
+          ref={lastNameRef}
           label="Nachname"
           value={lastName}
           onChangeText={setLastName}
           error={fieldErrors.lastName}
-          containerStyle={{ flex: 1 }}
+          containerStyle={pairItem}
+          autoComplete="off"
+          returnKeyType="next"
+          onSubmitEditing={() => emailRef.current?.focus()}
+          submitBehavior="submit"
+          testID="field-last-name"
         />
       </View>
 
       <Input
+        ref={emailRef}
         label="E-Mail"
         value={email}
         onChangeText={setEmail}
         keyboardType="email-address"
         autoCapitalize="none"
+        autoCorrect={false}
+        autoComplete="off"
         error={fieldErrors.email}
+        returnKeyType="next"
+        onSubmitEditing={() => phoneRef.current?.focus()}
+        submitBehavior="submit"
+        testID="field-email"
       />
       <Input
-        label="Telefon"
+        ref={phoneRef}
+        label="Telefon (optional)"
         value={phone}
         onChangeText={setPhone}
         keyboardType="phone-pad"
+        autoComplete="off"
+        error={fieldErrors.phone}
+        returnKeyType="next"
+        onSubmitEditing={() => occasionRef.current?.focus()}
+        submitBehavior="submit"
+        testID="field-phone"
       />
-      <Input label="Anlass" value={occasion} onChangeText={setOccasion} />
       <Input
-        label="Notizen"
+        ref={occasionRef}
+        label="Anlass (optional)"
+        value={occasion}
+        onChangeText={setOccasion}
+        returnKeyType="next"
+        onSubmitEditing={() => notesRef.current?.focus()}
+        submitBehavior="submit"
+        testID="field-occasion"
+      />
+      <Input
+        ref={notesRef}
+        label="Notizen (optional)"
         value={notes}
         onChangeText={setNotes}
         multiline
         numberOfLines={3}
+        style={styles.notes}
+        testID="field-notes"
       />
 
-      <View>
-        <Text style={styles.sectionLabel}>QUELLE</Text>
-        <View style={styles.pillRow}>
-          {(['phone', 'online', 'walkin'] as Source[]).map((s) => (
-            <Pressable
-              key={s}
-              onPress={() => setSource(s)}
-              style={({ pressed }) => [
-                styles.pillWide,
-                source === s && styles.pillActive,
-                pressed && { opacity: 0.85 },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.pillText,
-                  source === s && styles.pillTextActive,
-                ]}
-              >
-                {s === 'phone' ? 'Telefon' : s === 'online' ? 'Online' : 'Walk-in'}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      </View>
+      <ChoiceRow<Source>
+        label="Eingegangen über"
+        testID="source"
+        value={source}
+        onChange={setSource}
+        options={[
+          { value: 'phone', label: 'Telefon' },
+          { value: 'online', label: 'Online' },
+          { value: 'walkin', label: 'Vor Ort' },
+        ]}
+      />
 
-      <View>
-        <Text style={styles.sectionLabel}>STATUS</Text>
-        <View style={styles.pillRow}>
-          {(['pending', 'confirmed', 'seated'] as ReservationStatus[]).map(
-            (s) => (
-              <Pressable
-                key={s}
-                onPress={() => setStatus(s)}
-                style={({ pressed }) => [
-                  styles.pillWide,
-                  status === s && styles.pillActive,
-                  pressed && { opacity: 0.85 },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.pillText,
-                    status === s && styles.pillTextActive,
-                  ]}
-                >
-                  {s === 'pending'
-                    ? 'Offen'
-                    : s === 'confirmed'
-                      ? 'Bestätigt'
-                      : 'Sitzt'}
-                </Text>
-              </Pressable>
-            ),
-          )}
-        </View>
-      </View>
+      <ChoiceRow<NewStatus>
+        label="Status"
+        testID="status"
+        value={status}
+        onChange={setStatus}
+        options={[
+          { value: 'pending', label: 'Offen' },
+          { value: 'confirmed', label: 'Bestätigt' },
+          { value: 'seated', label: 'Am Tisch' },
+        ]}
+      />
 
-      {tags.length > 0 ? (
-        <TagFilter
-          tags={tags}
-          selectedTagIds={requiredTagIds}
-          onChange={setRequiredTagIds}
-        />
+      <TagFilter tags={tags} selectedTagIds={requiredTagIds} onChange={setRequiredTagIds} />
+
+      {noTagMatch ? (
+        <View style={styles.notice}>
+          <Text style={styles.noticeText}>
+            Kein freier Tisch hat die gewählten Merkmale. Die nächsten Alternativen stehen unten.
+          </Text>
+        </View>
       ) : null}
 
-      <View style={{ gap: spacing.sm }}>
-        <View style={styles.tableHeader}>
-          <Text style={styles.sectionLabel}>TISCH (OPTIONAL)</Text>
-          {loadingTables ? <Text style={styles.muted}>Wird geladen…</Text> : null}
-        </View>
-
-        {noTagMatch ? (
-          <View style={styles.tagWarning}>
-            <Text style={styles.tagWarningText}>
-              Kein passender Tisch mit diesen Tags – nächste Alternativen unten.
-            </Text>
-          </View>
-        ) : null}
-
-        <Pressable
-          onPress={() => {
-            setSelectedTableId(null);
-            setSelectedComboIds(null);
-          }}
-          style={({ pressed }) => [
-            styles.tableRow,
-            !selectedTableId && !selectedComboIds && styles.tableRowActive,
-            pressed && { opacity: 0.85 },
-          ]}
-        >
-          <View style={{ flex: 1 }}>
-            <Text style={styles.tableName}>Automatisch zuweisen</Text>
-            <Text style={styles.muted}>Server wählt passenden Tisch</Text>
-          </View>
-        </Pressable>
-
-        {displayTables.map((t) => {
-          const disabled = t.isBooked;
-          const active = selectedTableId === t.id && !selectedComboIds;
-          const tagMiss = hasTagRequirement && !hasAllTags(t.tags);
-          return (
-            <Pressable
-              key={t.id}
-              onPress={() => {
-                if (disabled) return;
-                setSelectedTableId(t.id);
-                setSelectedComboIds(null);
-              }}
-              style={({ pressed }) => [
-                styles.tableRow,
-                active && styles.tableRowActive,
-                disabled && { opacity: 0.45 },
-                tagMiss && !disabled && { opacity: 0.7 },
-                pressed && !disabled && { opacity: 0.85 },
-              ]}
-            >
-              <View style={{ flex: 1 }}>
-                <Text style={styles.tableName}>
-                  {tableLabel(t.name)}
-                  {t.area ? `  ·  ${t.area}` : ''}
-                </Text>
-                <Text style={styles.muted}>
-                  {t.minCapacity}–{t.maxCapacity} Pers.
-                  {t.isBooked
-                    ? `  ·  Belegt ${t.bookedTime ?? ''}`
-                    : tagMiss
-                      ? `  ·  Ohne gewählte Tags`
-                      : ''}
-                </Text>
-              </View>
-            </Pressable>
-          );
-        })}
-
-        {displayCombos.length > 0 && (
-          <>
-            <Text style={[styles.sectionLabel, { marginTop: spacing.sm }]}>
-              KOMBINATIONEN
-            </Text>
-            {displayCombos.map((c) => {
-              const key = c.tableIds.join('+');
-              const active = selectedComboIds?.join('+') === key;
-              const disabled = c.isBooked || !c.fitsPartySize;
-              const tagMiss = hasTagRequirement && !hasAllTags(c.tags);
-              return (
-                <Pressable
-                  key={key}
-                  onPress={() => {
-                    if (disabled) return;
-                    setSelectedComboIds(c.tableIds);
-                    setSelectedTableId(null);
-                  }}
-                  style={({ pressed }) => [
-                    styles.tableRow,
-                    active && styles.tableRowActive,
-                    disabled && { opacity: 0.45 },
-                    tagMiss && !disabled && { opacity: 0.7 },
-                    pressed && !disabled && { opacity: 0.85 },
-                  ]}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.tableName}>
-                      {c.names.map((n) => tableLabel(n)).join(' + ')}
-                    </Text>
-                    <Text style={styles.muted}>
-                      {c.combinedMinCapacity}–{c.combinedMaxCapacity} Pers.
-                      {tagMiss ? `  ·  Ohne gewählte Tags` : ''}
-                    </Text>
-                  </View>
-                </Pressable>
-              );
-            })}
-          </>
-        )}
-      </View>
+      <TablePicker
+        allowAuto
+        optional
+        tables={displayTables}
+        combos={displayCombos}
+        loading={loadingTables}
+        error={tablesError}
+        selectedTableId={selectedTableId}
+        selectedComboIds={selectedComboIds}
+        onSelectTable={(id) => {
+          setSelectedTableId(id);
+          setSelectedComboIds(null);
+        }}
+        onSelectCombo={(ids) => {
+          setSelectedComboIds(ids);
+          setSelectedTableId(null);
+        }}
+        hasAllTags={hasAllTags}
+        tagsRequired={hasTagRequirement}
+      />
     </Sheet>
   );
 }
 
-const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    gap: spacing.md,
-  },
-  sectionLabel: {
-    fontFamily: fonts.sansBold,
-    fontSize: fontSize.tiny,
-    color: colors.onSurfaceVariant,
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-    marginBottom: spacing.sm,
-  },
-  pillRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.xs + 2,
-  },
-  pill: {
-    minWidth: 40,
-    height: 40,
-    paddingHorizontal: 12,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.surfaceContainerLow,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pillWide: {
-    height: 36,
-    paddingHorizontal: 16,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.surfaceContainerLow,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pillActive: {
-    backgroundColor: colors.primary,
-  },
-  pillText: {
-    fontFamily: fonts.sansSemibold,
-    fontSize: fontSize.sm,
-    color: colors.onSurface,
-  },
-  pillTextActive: {
-    color: colors.onPrimary,
-  },
-  tableHeader: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-  },
-  tableRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: spacing.md,
-    backgroundColor: colors.surfaceContainerLowest,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    gap: spacing.sm,
-  },
-  tableRowActive: {
-    borderColor: colors.primary,
-  },
-  tableName: {
-    fontFamily: fonts.sansSemibold,
-    fontSize: fontSize.sm,
-    color: colors.onSurface,
-  },
-  muted: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.xs,
-    color: colors.onSurfaceVariant,
-    marginTop: 2,
-  },
-  errorBox: {
-    backgroundColor: colors.errorContainer,
-    padding: spacing.sm + 4,
-    borderRadius: borderRadius.sm,
-  },
-  errorText: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.xs,
-    color: colors.onErrorContainer,
-  },
-  tagWarning: {
-    backgroundColor: colors.tertiaryContainer,
-    padding: spacing.sm + 2,
-    borderRadius: borderRadius.sm,
-  },
-  tagWarningText: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.xs,
-    color: colors.onSurface,
-  },
-});
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    pair: {
+      flexDirection: 'row',
+      gap: spacing.md,
+    },
+    stack: {
+      gap: spacing.md,
+    },
+    pairItem: {
+      flex: 1,
+    },
+    notes: {
+      minHeight: 72,
+      textAlignVertical: 'top',
+    },
+    notice: {
+      backgroundColor: colors.warningContainer,
+      borderRadius: borderRadius.sm,
+      padding: spacing.sm + 4,
+    },
+    noticeText: {
+      fontFamily: fonts.sans,
+      fontSize: fontSize.sm,
+      color: colors.onWarningContainer,
+    },
+  });

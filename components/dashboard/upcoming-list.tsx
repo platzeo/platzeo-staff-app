@@ -1,118 +1,106 @@
+import { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { UtensilsCrossed } from 'lucide-react-native';
-import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
-import { tableLabel, type UpcomingReservation } from '../../lib/api';
+import type { LucideIcon } from 'lucide-react-native';
+import { EmptyState, SkeletonRows } from '../ui/states';
+import { borderRadius, fonts, fontSize, reservationStatusColor, spacing, type Palette } from '../../lib/theme';
+import { useStyles, useTheme } from '../../lib/theme-context';
+import { guestName, statusLabel, tableLabel, type UpcomingReservation } from '../../lib/api';
+import { formatDateRelative, formatTime, minutesUntil, todayISO } from '../../lib/dates';
 
 interface UpcomingListProps {
   items: UpcomingReservation[];
   loading?: boolean;
   emptyText?: string;
+  emptyHint?: string;
+  emptyIcon?: LucideIcon;
+  emptyAction?: ReactNode;
+  /** Empty state without its own surface (inside a sheet). */
+  plain?: boolean;
   onPressItem?: (id: string) => void;
 }
 
-const statusColor: Record<string, string> = {
-  confirmed: colors.statusConfirmed,
-  pending: colors.statusPending,
-  seated: colors.statusSeated,
-  cancelled: colors.statusCancelled,
-  no_show: colors.statusNoShow,
-  completed: colors.statusCompleted,
-};
+const OPEN_STATUSES = new Set(['pending', 'confirmed']);
 
-function fmtTime(time: string) {
-  return time?.substring(0, 5) ?? '';
+/** A guest who has not been seated although the time has passed. */
+function isLate(r: UpcomingReservation): boolean {
+  return OPEN_STATUSES.has(r.status) && minutesUntil(r.date, r.time) < 0;
 }
 
-function fmtShortDate(date: string) {
-  const d = new Date(`${date}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return date;
-  return d.toLocaleDateString('de-DE', { day: '2-digit', month: 'short' });
-}
+/**
+ * Reservation rows. Status is shown the way DESIGN.md asks for: a 4 px
+ * ribbon on the left in the status colour plus the status as plain text, no
+ * pill.
+ */
+export function UpcomingList({
+  items,
+  loading,
+  emptyText,
+  emptyHint,
+  emptyIcon = UtensilsCrossed,
+  emptyAction,
+  plain,
+  onPressItem,
+}: UpcomingListProps) {
+  const { colors } = useTheme();
+  const styles = useStyles(makeStyles);
 
-function isLate(date: string, time: string, status: string): boolean {
-  if (status === 'seated' || status === 'completed' || status === 'cancelled' || status === 'no_show') {
-    return false;
-  }
-  const dt = new Date(`${date}T${(time || '00:00').substring(0, 5)}:00`);
-  if (Number.isNaN(dt.getTime())) return false;
-  return dt.getTime() < Date.now();
-}
-
-function shouldShowDate(date: string, time: string): boolean {
-  const dt = new Date(`${date}T${(time || '00:00').substring(0, 5)}:00`);
-  if (Number.isNaN(dt.getTime())) return false;
-  const now = new Date();
-  const diffHours = (dt.getTime() - now.getTime()) / 3_600_000;
-  if (diffHours < 12) return false;
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const tomorrow = new Date(today);
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const resDay = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
-  return resDay.getTime() !== today.getTime() && resDay.getTime() !== tomorrow.getTime();
-}
-
-export function UpcomingList({ items, loading, emptyText, onPressItem }: UpcomingListProps) {
-  if (loading) {
-    return (
-      <View style={styles.empty}>
-        <Text style={styles.emptyText}>Wird geladen…</Text>
-      </View>
-    );
-  }
+  if (loading) return <SkeletonRows count={4} />;
 
   if (!items.length) {
     return (
-      <View style={styles.empty}>
-        <UtensilsCrossed size={28} color={colors.outlineVariant} />
-        <Text style={styles.emptyText}>{emptyText ?? 'Keine anstehenden Reservierungen'}</Text>
-      </View>
+      <EmptyState
+        icon={emptyIcon}
+        title={emptyText ?? 'Keine anstehenden Reservierungen'}
+        hint={emptyHint}
+        action={emptyAction}
+        plain={plain}
+      />
     );
   }
+
+  const today = todayISO();
 
   return (
     <View style={styles.list}>
       {items.map((r) => {
-        const accent = statusColor[r.status] ?? colors.statusCompleted;
-        const late = isLate(r.date, r.time, r.status);
-        const name = r.guest
-          ? `${r.guest.firstName ?? ''} ${r.guest.lastName ?? ''}`.trim() || '-'
-          : 'Gast unbekannt';
+        const late = isLate(r);
+        const accent = late ? colors.error : reservationStatusColor(colors, r.status);
+        const name = guestName(r.guest, r.guest ? 'Ohne Namen' : 'Gast unbekannt');
+        const where = r.table ? tableLabel(r.table.name) : 'Kein Tisch';
+        const status = late ? 'Verspätet' : statusLabel(r.status);
+        const otherDay = r.date !== today;
         return (
           <Pressable
             key={r.id}
             onPress={onPressItem ? () => onPressItem(r.id) : undefined}
+            accessibilityRole="button"
+            accessibilityLabel={`${otherDay ? `${formatDateRelative(r.date)}, ` : ''}${formatTime(
+              r.time,
+            )} Uhr, ${name}, ${r.partySize} Personen, ${where}, ${status}`}
+            testID={`reservation-${r.id}`}
             style={({ pressed }) => [
               styles.item,
-              late && styles.itemLate,
               pressed && { backgroundColor: colors.surfaceContainerLow },
             ]}
           >
-            <View style={[styles.accent, { backgroundColor: accent }]} />
+            <View style={[styles.ribbon, { backgroundColor: accent }]} />
             <View style={styles.time}>
-              {shouldShowDate(r.date, r.time) ? (
-                <Text style={styles.dateText}>{fmtShortDate(r.date)}</Text>
-              ) : null}
-              <Text style={styles.timeText}>{fmtTime(r.time)}</Text>
+              {otherDay ? <Text style={styles.dateText}>{formatDateRelative(r.date)}</Text> : null}
+              <Text style={styles.timeText}>{formatTime(r.time)}</Text>
             </View>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.name} numberOfLines={1}>{name}</Text>
+            <View style={styles.main}>
+              <Text style={styles.name} numberOfLines={1}>
+                {name}
+              </Text>
               <Text style={styles.meta} numberOfLines={1}>
-                {r.partySize} Pers.
-                {r.table ? `  ·  ${tableLabel(r.table.name)}` : '  ·  Kein Tisch'}
+                {r.partySize} Pers.{'  ·  '}
+                {where}
               </Text>
             </View>
-            <View style={{ gap: 4, alignItems: 'flex-end' }}>
-              <View style={[styles.statusPill, { backgroundColor: accent + '15' }]}>
-                <Text style={[styles.statusText, { color: accent }]}>
-                  {statusLabel(r.status)}
-                </Text>
-              </View>
-              {late ? (
-                <View style={styles.latePill}>
-                  <Text style={styles.lateText}>VERSPÄTET</Text>
-                </View>
-              ) : null}
-            </View>
+            <Text style={[styles.status, { color: accent }]} numberOfLines={1}>
+              {status}
+            </Text>
           </Pressable>
         );
       })}
@@ -120,103 +108,63 @@ export function UpcomingList({ items, loading, emptyText, onPressItem }: Upcomin
   );
 }
 
-function statusLabel(s: string) {
-  switch (s) {
-    case 'confirmed': return 'Bestätigt';
-    case 'pending': return 'Offen';
-    case 'seated': return 'Sitzt';
-    case 'cancelled': return 'Abgesagt';
-    case 'no_show': return 'No-Show';
-    case 'completed': return 'Fertig';
-    default: return s;
-  }
-}
-
-const styles = StyleSheet.create({
-  list: {
-    gap: spacing.sm + 4,
-  },
-  item: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm + 4,
-    backgroundColor: colors.surfaceContainerLowest,
-    paddingRight: spacing.md,
-    paddingVertical: spacing.sm + 4,
-    borderRadius: borderRadius.md,
-    overflow: 'hidden',
-  },
-  accent: {
-    width: 4,
-    alignSelf: 'stretch',
-  },
-  time: {
-    minWidth: 48,
-    alignItems: 'flex-start',
-    paddingLeft: spacing.sm + 4,
-  },
-  timeText: {
-    fontFamily: fonts.displayBold,
-    fontSize: fontSize.md,
-    color: colors.onSurface,
-    letterSpacing: -0.3,
-  },
-  dateText: {
-    fontFamily: fonts.sansBold,
-    fontSize: fontSize.tiny,
-    color: colors.onSurfaceVariant,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
-    marginBottom: 2,
-  },
-  name: {
-    fontFamily: fonts.sansSemibold,
-    fontSize: fontSize.sm,
-    color: colors.onSurface,
-  },
-  meta: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.xs,
-    color: colors.onSurfaceVariant,
-    marginTop: 2,
-  },
-  statusPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: borderRadius.full,
-  },
-  itemLate: {
-    borderLeftWidth: 0,
-    backgroundColor: colors.errorContainer,
-  },
-  latePill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.error,
-  },
-  lateText: {
-    fontFamily: fonts.sansBold,
-    fontSize: fontSize.tiny,
-    color: '#fff',
-    letterSpacing: 0.4,
-  },
-  statusText: {
-    fontFamily: fonts.sansBold,
-    fontSize: fontSize.tiny,
-    letterSpacing: 0.3,
-    textTransform: 'uppercase',
-  },
-  empty: {
-    backgroundColor: colors.surfaceContainerLowest,
-    borderRadius: borderRadius.md,
-    padding: spacing.xl,
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  emptyText: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.sm,
-    color: colors.onSurfaceVariant,
-  },
-});
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    list: {
+      gap: spacing.sm + 4,
+    },
+    item: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm + 4,
+      backgroundColor: colors.surfaceContainerLowest,
+      paddingRight: spacing.md,
+      paddingVertical: spacing.sm + 4,
+      minHeight: 60,
+      borderRadius: borderRadius.md,
+      overflow: 'hidden',
+    },
+    ribbon: {
+      width: 4,
+      alignSelf: 'stretch',
+      marginVertical: -(spacing.sm + 4),
+    },
+    time: {
+      minWidth: 52,
+      alignItems: 'flex-start',
+      paddingLeft: spacing.sm,
+    },
+    timeText: {
+      fontFamily: fonts.displayBold,
+      fontSize: fontSize.md,
+      color: colors.onSurface,
+      letterSpacing: -0.3,
+    },
+    dateText: {
+      fontFamily: fonts.sansMedium,
+      fontSize: fontSize.xs,
+      color: colors.onSurfaceVariant,
+    },
+    main: {
+      flex: 1,
+      minWidth: 0,
+    },
+    name: {
+      fontFamily: fonts.sansSemibold,
+      fontSize: fontSize.sm,
+      color: colors.onSurface,
+    },
+    meta: {
+      fontFamily: fonts.sans,
+      fontSize: fontSize.xs,
+      color: colors.onSurfaceVariant,
+      marginTop: 2,
+    },
+    status: {
+      fontFamily: fonts.sansSemibold,
+      fontSize: fontSize.xs,
+      flexShrink: 0,
+      maxWidth: '34%',
+      textAlign: 'right',
+    },
+  });
