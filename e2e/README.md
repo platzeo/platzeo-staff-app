@@ -82,6 +82,64 @@ A new native module (`npx expo install <module>`, then
 needs a new Gradle build: Expo modules are linked automatically. Never run
 `expo prebuild --clean`; it would throw the signing configuration away.
 
+### What is in git and what is not
+
+`android/` is not in git. Everything in it comes out of `app.json` and the
+three config plugins in `plugins/`, except the release signing:
+
+| Plugin | What it writes |
+|--------|----------------|
+| `with-back-to-background.js` | `MainActivity.invokeDefaultOnBackPressed`: Back on the first screen moves the app to the background and keeps the activity |
+| `with-app-background.js` | the colour `app_background` in `values/colors.xml` and `values-night/colors.xml`, and `android:windowBackground` of `AppTheme` |
+| `with-debug-overlay-permission.js` | `tools:node="replace"` on the `SYSTEM_ALERT_WINDOW` line of the debug manifests, so `blockedPermissions` does not take the developer overlay away |
+
+A native change goes into `app.json` or a plugin first, and into `android/`
+by hand second, so the two stay the same. Do not run `expo prebuild` in this
+folder on the machine that holds the signing configuration: it rewrites
+`android/app/build.gradle` and `android/gradle.properties`.
+
+To rebuild `android/` from nothing (a new machine, or after losing the
+folder):
+
+```sh
+npx expo prebuild --platform android --no-install
+```
+
+Then put back by hand, from the owner's backup, never from git:
+
+1. `android/app/release.keystore` (alias `platzeo-staff`).
+2. `android/gradle.properties`: the two lines `PLATZEO_UPLOAD_STORE_PASSWORD=`
+   and `PLATZEO_UPLOAD_KEY_PASSWORD=` with their values (or put them into
+   `~/.gradle/gradle.properties`).
+3. `android/app/build.gradle`:
+   - in `signingConfigs`, next to `debug`:
+     ```gradle
+     release {
+         storeFile file('release.keystore')
+         storePassword findProperty('PLATZEO_UPLOAD_STORE_PASSWORD')
+         keyAlias 'platzeo-staff'
+         keyPassword findProperty('PLATZEO_UPLOAD_KEY_PASSWORD')
+     }
+     ```
+   - in `buildTypes.release`: `signingConfig signingConfigs.release` instead
+     of `signingConfigs.debug`.
+   - optional, at the end of the file: the `gradle.taskGraph.whenReady`
+     check that stops a release build with a readable message when one of
+     the two properties is missing.
+
+Nothing else differs. Checked on 2026-10-08 by running the prebuild in a copy
+of the project outside this folder and comparing the result with `android/`:
+besides the three items above only the order of lines in the manifest, the
+Gradle wrapper (`android/` has 8.13, a fresh prebuild of Expo 55 takes 9.0.0
+and downloads it on the first build) and the night versions of the splash
+logo (`drawable-night-*`, added by a fresh prebuild) were different. The
+fresh project was compared, not built.
+
+The key in `release.keystore` has to be the one registered for
+`com.platzeo.staff`. Compare before a release that goes to a store:
+`keytool -list -v -keystore android/app/release.keystore -alias platzeo-staff`
+prints the SHA-256 fingerprint.
+
 If the build fails in `ReactNativeApplicationEntryPoint.java` with a package
 that does not exist, the autolinking cache is stale (it is keyed on
 `package.json`, not on the application id). Delete
@@ -158,9 +216,42 @@ URL=$(node e2e/mint-token.mjs --url)
 adb -s emulator-5554 shell am start -a android.intent.action.VIEW -d "$URL" com.platzeo.staff
 ```
 
-Name the package at the end. A device that still has the old
-`com.anonymous.platzeostaff` app installed would otherwise ask which app
-should open the link.
+Name the package at the end. A device that still has an old app installed
+(`com.anonymous.platzeostaff`, the first release, or `de.platzeo.staff`, a
+development id) would otherwise ask which app should open the link: all of
+them claim `platzeo-staff://`, under the same name and icon.
+
+### Old installs and the login link
+
+`com.platzeo.staff` is a new app for Android, not an update of the old
+ones. It is installed next to them and starts without a session. What a
+tablet with an old install does:
+
+- Scanning the QR code inside the new app ("Mit QR-Code anmelden") always
+  works. No link is opened, so no other app is asked.
+- A `platzeo-staff://login?token=…` link opened from outside (the system
+  camera, a browser, a mail) brings up Android's "Öffnen mit" with one
+  "platzeo Staff" entry per installed app. Nothing in an app can prevent
+  that. Remove the old app: Einstellungen > Apps > the older "platzeo
+  Staff" > Deinstallieren, or `adb uninstall com.anonymous.platzeostaff`.
+- `com.platzeo.staff://login?token=…` is claimed by the new app only and
+  opens it without a question, whatever else is installed. The scanner of
+  the new app reads both forms. The dashboard still shows the old form;
+  once it shows the new one, old apps can no longer log in with it.
+- There is no `https://` login link, and the app claims none.
+
+To see it on an emulator (the old APK is only installed, never opened: a
+release build talks to production):
+
+```sh
+adb -s emulator-5556 install platzeo-staff-v1.0.0-2026-05-30.apk
+for s in platzeo-staff com.platzeo.staff; do
+  adb -s emulator-5556 shell "cmd package resolve-activity --brief -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d '$s://login?token=x'" | tail -1
+done
+# platzeo-staff      -> android/com.android.internal.app.ResolverActivity (the question)
+# com.platzeo.staff  -> com.platzeo.staff/.MainActivity
+adb -s emulator-5556 uninstall com.anonymous.platzeostaff
+```
 
 Re-seeding the database ends every staff session. The app notices on its
 next request and returns to the login screen; the screenshot flows log in
@@ -358,6 +449,8 @@ and action button has one, and they do not change with the wording:
 | `tab-pending-count` | the number of open requests on the Reservierungen tab |
 | `reservation-readonly`, `booking-readonly`, `loyalty-readonly`, `no-access` | notes shown instead of buttons the device may not use |
 | `session-ended-banner`, `locked-banner` | why the app is back at the login |
+| `restaurant-locked`, `restaurant-locked-title`, `restaurant-locked-retry`, `restaurant-locked-still`, `restaurant-locked-logout` | the screen shown instead of the app while the platform has locked the restaurant |
+| `archived-banner` | the line above every screen of an archived restaurant |
 | `entry-warnings`, `notify-guest-yes`, `notify-guest-no` | Neue Reservierung: closed day or past time, confirmation mail |
 | `guest-notes`, `guest-notes-save`, `guest-visit-<uuid>` | guest profile |
 | `loyalty-earn`, `loyalty-redeem`, `loyalty-balance`, `loyalty-redeemed` | loyalty card after a scan |
