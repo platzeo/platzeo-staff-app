@@ -12,6 +12,7 @@ import {
 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { Sheet } from '../ui/sheet';
+import { EditReservationModal } from './edit-reservation-modal';
 import { Button } from '../ui/button';
 import { ErrorState, Skeleton } from '../ui/states';
 import {
@@ -26,6 +27,8 @@ import {
 } from '../../lib/api';
 import { ApiError, messageFor } from '../../lib/errors';
 import { appEvents } from '../../lib/events';
+import { useAuth } from '../../lib/auth-context';
+import { PERMISSION } from '../../lib/permissions';
 import { useReservationActions, wayBack } from '../../lib/reservation-actions';
 import { formatDateFull, formatDateRelative, formatTime } from '../../lib/dates';
 import { fonts, fontSize, reservationStatusColor, spacing, type Palette } from '../../lib/theme';
@@ -56,6 +59,14 @@ export function ReservationDetailSheet({
   const [loadError, setLoadError] = useState<{ message: string; offline: boolean } | null>(null);
   const actions = useReservationActions();
   const working = actions.working?.status ?? null;
+  const { can } = useAuth();
+  const [editing, setEditing] = useState(false);
+  // Date, time, party size, table and notes can be changed while the
+  // reservation is still open.
+  const mayEdit =
+    can(PERMISSION.reservationsUpdate) &&
+    !!reservation &&
+    (reservation.status === 'pending' || reservation.status === 'confirmed' || reservation.status === 'seated');
 
   const load = useCallback(async (id: string, isCurrent: () => boolean) => {
     setLoading(true);
@@ -79,6 +90,7 @@ export function ReservationDetailSheet({
     if (!visible || !reservationId) {
       setReservation(null);
       setLoadError(null);
+      setEditing(false);
       return;
     }
     // Another row was picked while this one was shown (tablet): do not
@@ -116,6 +128,7 @@ export function ReservationDetailSheet({
   const accent = reservation ? reservationStatusColor(colors, reservation.status) : colors.outline;
 
   return (
+    <>
     <Sheet
       visible={visible}
       onClose={onClose}
@@ -129,7 +142,20 @@ export function ReservationDetailSheet({
       }
       footer={
         reservation ? (
-          <Footer r={reservation} working={working} transition={transition} allowed={actions.allowed} />
+          <View style={{ gap: spacing.sm }}>
+            <Footer r={reservation} working={working} transition={transition} allowed={actions.allowed} />
+            {mayEdit ? (
+              <Button
+                variant="ghost"
+                fullWidth
+                onPress={() => setEditing(true)}
+                disabled={working !== null}
+                testID="action-edit"
+              >
+                Zeit, Tisch oder Notizen ändern
+              </Button>
+            ) : null}
+          </View>
         ) : undefined
       }
     >
@@ -196,6 +222,18 @@ export function ReservationDetailSheet({
         </View>
       ) : null}
     </Sheet>
+    <EditReservationModal
+      reservation={reservation}
+      visible={visible && editing}
+      onClose={() => setEditing(false)}
+      onSaved={() => {
+        // The answer has no table object: read the reservation again.
+        if (reservationId) load(reservationId, () => true);
+        onChanged?.();
+      }}
+      stacked
+    />
+    </>
   );
 }
 
