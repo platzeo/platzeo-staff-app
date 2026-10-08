@@ -3,20 +3,37 @@ import * as Crypto from 'expo-crypto';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import { API_BASE } from './config';
+import { noteServerTime } from './clock';
+import { ApiError, MESSAGES } from './errors';
+import { netStatus } from './net-status';
+import { request } from './api';
+import {
+  clearSession,
+  DEVICE_FINGERPRINT_KEY,
+  DEVICE_INFO_KEY,
+  RESTAURANT_KEY,
+  SESSION_EXPIRES_KEY,
+  SESSION_LAST_VALIDATED_KEY,
+  SESSION_TOKEN_KEY,
+  USER_KEY,
+} from './session-store';
 
-function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 5000): Promise<Response> {
+export { clearSession, getSessionToken } from './session-store';
+
+function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 8000): Promise<Response> {
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), timeoutMs);
   return fetch(url, { ...options, signal: controller.signal }).finally(() => clearTimeout(id));
 }
 
-const SESSION_TOKEN_KEY = 'staff_session_token';
-const SESSION_EXPIRES_KEY = 'staff_session_expires';
-const SESSION_LAST_VALIDATED_KEY = 'staff_session_last_validated';
-const USER_KEY = 'staff_user';
-const RESTAURANT_KEY = 'staff_restaurant';
-const DEVICE_FINGERPRINT_KEY = 'staff_device_fingerprint';
-const DEVICE_INFO_KEY = 'staff_device_info';
+// The login code is single use and the server marks it used before it
+// answers. Giving up early would burn the code while the server is still
+// working on it, so the exchange waits much longer than other requests.
+const EXCHANGE_TIMEOUT_MS = 45_000;
+// A request that never reached the server did not use the code, so it is
+// safe to send again.
+const EXCHANGE_CONNECT_RETRIES = 2;
+
 
 // Max time we will trust a cached session without successfully reaching
 // the server. After this window, the cached session is treated as null
@@ -26,18 +43,45 @@ const MAX_OFFLINE_MS = 24 * 60 * 60 * 1000;
 
 export type UserRole =
   | 'platform_admin'
+  | 'platform_support'
   | 'org_owner'
   | 'restaurant_owner'
   | 'manager'
   | 'host'
-  | 'viewer';
+  | 'accountant'
+  | 'service'
+  | 'viewer'
+  | 'custom';
 
 export interface User {
   id: string;
   email: string;
   role: UserRole;
+  /** German name of the role, when the server sends it (custom roles). */
+  roleLabel?: string | null;
   firstName: string;
   lastName: string;
+}
+
+// Same names as the web admin (web/lib/permissions/roles.ts).
+const ROLE_LABELS: Record<string, string> = {
+  platform_admin: 'Plattform-Admin',
+  platform_support: 'Plattform-Support',
+  org_owner: 'Organisationsinhaber',
+  restaurant_owner: 'Inhaber',
+  manager: 'Manager',
+  host: 'Empfang',
+  accountant: 'Buchhaltung',
+  service: 'Service',
+  viewer: 'Nur ansehen',
+  custom: 'Eigene Rolle',
+};
+
+/** German name of a user's role in this restaurant. */
+export function roleLabel(user: Pick<User, 'role' | 'roleLabel'> | null | undefined): string {
+  if (!user) return '';
+  if (user.roleLabel) return user.roleLabel;
+  return ROLE_LABELS[user.role] ?? 'Teammitglied';
 }
 
 export interface Restaurant {
@@ -51,7 +95,7 @@ export interface Device {
 }
 
 export class DeviceLockedError extends Error {
-  constructor(message = 'Dieses Gerät wurde gesperrt.') {
+  constructor(message: string = MESSAGES.locked) {
     super(message);
     this.name = 'DeviceLockedError';
   }
@@ -104,19 +148,39 @@ export async function exchangeQrToken(token: string): Promise<{
 }> {
   const device = await getDeviceMetadata();
 
-  const res = await fetchWithTimeout(`${API_BASE}/api/admin/staff-app/exchange`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token, device }),
-  }, 10000);
-
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({ error: 'Unbekannter Fehler' }));
-    if (res.status === 403) throw new DeviceLockedError(body.error);
-    throw new Error(body.error || 'Token ungültig oder abgelaufen.');
+  let data: any;
+  for (let n = 0; ; n++) {
+    try {
+      data = await request<any>('/api/admin/staff-app/exchange', {
+        method: 'POST',
+        body: JSON.stringify({ token, device }),
+        anonymous: true,
+        silent: true,
+        retries: 0,
+        timeoutMs: EXCHANGE_TIMEOUT_MS,
+      });
+      break;
+    } catch (err) {
+      if (!(err instanceof ApiError)) throw new ApiError('unknown', MESSAGES.unknown);
+      if (err.kind === 'offline' && n < EXCHANGE_CONNECT_RETRIES) {
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+        continue;
+      }
+      if (err.kind === 'timeout') throw new ApiError('timeout', MESSAGES.loginTimeout);
+      if (err.status === 403) throw new DeviceLockedError(err.message);
+      // 401: unknown, expired or already used. The user needs a new code.
+      if (err.status === 401) {
+        throw new ApiError('unauthorized', MESSAGES.loginCodeSpent, { status: 401 });
+      }
+      throw err;
+    }
   }
 
-  const data = await res.json();
+  // The role's German name comes next to `user`, not inside it.
+  data = {
+    ...data,
+    user: { ...data.user, roleLabel: data.roleLabel ?? data.user?.roleLabel ?? null },
+  };
 
   await SecureStore.setItemAsync(SESSION_TOKEN_KEY, data.sessionToken);
   await SecureStore.setItemAsync(USER_KEY, JSON.stringify(data.user));
@@ -158,6 +222,9 @@ export async function validateSession(): Promise<{
     const res = await fetchWithTimeout(`${API_BASE}/api/admin/staff-app/session`, {
       headers: { Authorization: `Bearer ${sessionToken}` },
     });
+    noteServerTime(res.headers.get('date'));
+    if (res.status >= 500) netStatus.reportServerError();
+    else netStatus.reportSuccess();
 
     if (res.status === 401) {
       await clearSession();
@@ -181,7 +248,11 @@ export async function validateSession(): Promise<{
       return getStoredSession();
     }
 
-    const data = await res.json();
+    const raw = await res.json();
+    const data = {
+      ...raw,
+      user: { ...raw.user, roleLabel: raw.roleLabel ?? raw.user?.roleLabel ?? null } as User,
+    };
     await SecureStore.setItemAsync(USER_KEY, JSON.stringify(data.user));
     await SecureStore.setItemAsync(RESTAURANT_KEY, JSON.stringify(data.restaurant));
     if (data.device) {
@@ -200,7 +271,8 @@ export async function validateSession(): Promise<{
     };
   } catch (err) {
     if (err instanceof DeviceLockedError) throw err;
-    // Network error - use cached data
+    // No answer from the server: say so in the banner, use the cached data.
+    netStatus.reportOffline();
     return getStoredSession();
   }
 }
@@ -237,24 +309,4 @@ export async function getStoredSession(): Promise<{
     device: deviceJson ? JSON.parse(deviceJson) : null,
     expiresAt: expiresAtStr ? new Date(expiresAtStr) : null,
   };
-}
-
-/**
- * Get the stored session token for API calls.
- */
-export async function getSessionToken(): Promise<string | null> {
-  return SecureStore.getItemAsync(SESSION_TOKEN_KEY);
-}
-
-/**
- * Clear the session (logout). The device fingerprint is preserved so that the
- * next login re-uses the same device record.
- */
-export async function clearSession(): Promise<void> {
-  await SecureStore.deleteItemAsync(SESSION_TOKEN_KEY);
-  await SecureStore.deleteItemAsync(SESSION_EXPIRES_KEY);
-  await SecureStore.deleteItemAsync(SESSION_LAST_VALIDATED_KEY);
-  await SecureStore.deleteItemAsync(USER_KEY);
-  await SecureStore.deleteItemAsync(RESTAURANT_KEY);
-  await SecureStore.deleteItemAsync(DEVICE_INFO_KEY);
 }

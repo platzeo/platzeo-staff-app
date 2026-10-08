@@ -1,18 +1,12 @@
 import { API_BASE } from './config';
-import { clearSession, getSessionToken } from './auth';
+import { clearSession, getSessionToken } from './session-store';
+import { noteServerTime } from './clock';
+import { ApiError, errorFromFailure, errorFromResponse, MESSAGES } from './errors';
+import { netStatus } from './net-status';
 
-export class ApiError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-    /** True when the server rejected the request because this device is locked. */
-    public locked = false,
-  ) {
-    super(message);
-  }
-}
+export { ApiError } from './errors';
 
-export const DEVICE_LOCKED_MESSAGE = 'Dieses Gerät wurde gesperrt.';
+export const DEVICE_LOCKED_MESSAGE = MESSAGES.locked;
 
 /**
  * Called when the server says our session is gone (401) or the device was
@@ -28,31 +22,130 @@ export function setSessionLostHandler(handler: SessionLostHandler | null) {
   sessionLostHandler = handler;
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = await getSessionToken();
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(init.headers || {}),
-    },
-  });
-  if (!res.ok) {
+// How long one attempt may take. Reads are retried, so they get a shorter
+// window than writes, which run exactly once.
+const READ_TIMEOUT_MS = 12_000;
+const WRITE_TIMEOUT_MS = 20_000;
+// Pauses before the second and third attempt of a read.
+const RETRY_DELAYS_MS = [700, 1800];
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+export interface RequestOptions extends RequestInit {
+  /** Time limit of one attempt in ms. */
+  timeoutMs?: number;
+  /** Extra attempts after a failed one. Default: 2 for GET, 0 otherwise. */
+  retries?: number;
+  /** Send no session token and do not treat a 401 as a lost session. */
+  anonymous?: boolean;
+  /** Do not report the outcome to the offline banner. */
+  silent?: boolean;
+}
+
+/** One attempt with a time limit. Throws ApiError `timeout` or `offline`. */
+async function attempt(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (cause) {
+    throw errorFromFailure(cause, timedOut);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Every request of the app goes through here:
+ *
+ * - each attempt has a time limit, so nothing waits forever;
+ * - reads (GET) are tried up to three times when the server cannot be
+ *   reached, times out or answers 502/503/504. Writes are sent once: after a
+ *   timeout nobody knows whether the server acted on it, and sending a
+ *   walk-in twice seats two parties;
+ * - failures become an ApiError with a German sentence (lib/errors.ts);
+ * - the outcome feeds the offline banner (lib/net-status.ts) and the
+ *   server's clock (lib/clock.ts).
+ */
+export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { timeoutMs, retries, anonymous, silent, ...init } = options;
+  const method = (init.method || 'GET').toUpperCase();
+  const isRead = method === 'GET';
+  const limit = timeoutMs ?? (isRead ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS);
+  const extraAttempts = retries ?? (isRead ? RETRY_DELAYS_MS.length : 0);
+
+  const token = anonymous ? null : await getSessionToken();
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...((init.headers as Record<string, string> | undefined) || {}),
+  };
+
+  let lastError: ApiError | null = null;
+
+  for (let n = 0; n <= extraAttempts; n++) {
+    if (n > 0) await sleep(RETRY_DELAYS_MS[Math.min(n - 1, RETRY_DELAYS_MS.length - 1)]);
+
+    let res: Response;
+    try {
+      res = await attempt(`${API_BASE}${path}`, { ...init, method, headers }, limit);
+    } catch (err) {
+      lastError = err as ApiError;
+      continue;
+    }
+
+    noteServerTime(res.headers.get('date'));
+
+    if (res.ok) {
+      if (!silent) netStatus.reportSuccess();
+      if (res.status === 204) return undefined as T;
+      try {
+        return (await res.json()) as T;
+      } catch {
+        throw new ApiError('server', MESSAGES.server, { status: res.status });
+      }
+    }
+
     const body = await res.json().catch(() => ({}));
-    const locked = res.status === 403 && body.locked === true;
-    if (res.status === 401 || locked) {
+    const error = errorFromResponse(res.status, body);
+
+    if (!anonymous && (res.status === 401 || error.locked)) {
       // Session token is dead server-side: revoked, expired, or device locked.
       // Forget it locally and let the auth provider bounce the user to /login.
+      if (!silent) netStatus.reportSuccess();
       await clearSession().catch(() => {});
-      const message = locked ? DEVICE_LOCKED_MESSAGE : body.error || 'Sitzung abgelaufen.';
-      sessionLostHandler?.({ status: res.status, locked, message });
-      throw new ApiError(res.status, message, locked);
+      sessionLostHandler?.({ status: res.status, locked: error.locked, message: error.message });
+      throw error;
     }
-    throw new ApiError(res.status, body.error || `HTTP ${res.status}`);
+
+    // A gateway that cannot reach the app server is worth another try.
+    const transient = res.status === 502 || res.status === 503 || res.status === 504;
+    if (transient && n < extraAttempts) {
+      lastError = error;
+      continue;
+    }
+
+    if (!silent) {
+      if (res.status >= 500) netStatus.reportServerError();
+      else netStatus.reportSuccess();
+    }
+    throw error;
   }
-  if (res.status === 204) return undefined as T;
-  return res.json() as Promise<T>;
+
+  const error = lastError ?? new ApiError('offline', MESSAGES.offline);
+  if (!silent) {
+    if (error.isConnectionProblem) netStatus.reportOffline();
+    else netStatus.reportServerError();
+  }
+  // A write that timed out may still have gone through.
+  if (!isRead && error.kind === 'timeout') {
+    throw new ApiError('timeout', MESSAGES.writeUncertain);
+  }
+  throw error;
 }
 
 export type ReservationStatus =
@@ -445,20 +538,7 @@ export interface ResourceBooking {
 }
 
 export function resourceBookingStatusLabel(s: ResourceBookingStatus | string) {
-  switch (s) {
-    case 'pending':
-      return 'Offen';
-    case 'confirmed':
-      return 'Bestätigt';
-    case 'cancelled':
-      return 'Storniert';
-    case 'completed':
-      return 'Abgeschlossen';
-    case 'no_show':
-      return 'No-Show';
-    default:
-      return String(s);
-  }
+  return statusLabel(s);
 }
 
 export function formatPriceCents(cents: number) {
@@ -487,6 +567,11 @@ export function priceLabelFor(
 }
 
 export const api = {
+  /**
+   * Cheapest way to ask whether the server is there. Any HTTP answer counts;
+   * the offline banner uses it to notice that the connection is back.
+   */
+  ping: () => request<{ ok: boolean }>('/api/health', { anonymous: true, retries: 0, timeoutMs: 6000 }),
   dashboard: () => request<DashboardSummary>('/api/admin/dashboard'),
   upcoming: (limit = 10, includeToday = false) =>
     request<UpcomingReservation[]>(
@@ -617,28 +702,65 @@ export interface LoyaltyScanResult {
   };
 }
 
-export function statusLabel(s: ReservationStatus | string) {
+/**
+ * The one German word per reservation status, used on every screen and for
+ * activity bookings too. The verbs on the buttons match: "Absagen" leads to
+ * "Abgesagt", "Besuch abschließen" to "Abgeschlossen".
+ */
+export function statusLabel(s: ReservationStatus | ResourceBookingStatus | string) {
   switch (s) {
     case 'confirmed':
       return 'Bestätigt';
     case 'pending':
       return 'Offen';
     case 'seated':
-      return 'Sitzt';
+      return 'Am Tisch';
     case 'cancelled':
       return 'Abgesagt';
     case 'no_show':
       return 'No-Show';
     case 'completed':
-      return 'Fertig';
+      return 'Abgeschlossen';
     default:
       return String(s);
   }
 }
 
+export function sourceLabel(s: string | null | undefined) {
+  switch (s) {
+    case 'walkin':
+      return 'Walk-in';
+    case 'phone':
+      return 'Telefon';
+    case 'online':
+      return 'Online';
+    case 'google':
+      return 'Google';
+    case 'api':
+      return 'Schnittstelle';
+    default:
+      return s ?? '';
+  }
+}
+
+export function guestName(
+  guest: { firstName?: string | null; lastName?: string | null } | null | undefined,
+  fallback = 'Gast',
+) {
+  const name = `${guest?.firstName ?? ''} ${guest?.lastName ?? ''}`.trim();
+  return name || fallback;
+}
+
 export function tableLabel(name: string | null | undefined) {
   if (!name) return '';
   return /^tisch/i.test(name) ? name : `Tisch ${name}`;
+}
+
+/** How many tables are in each status. */
+export function countTableStatuses(tables: Table[]): Record<TableStatus, number> {
+  const c: Record<TableStatus, number> = { free: 0, reserved: 0, occupied: 0, maintenance: 0 };
+  for (const t of tables) if (t.status in c) c[t.status]++;
+  return c;
 }
 
 export function tableStatusLabel(s: TableStatus | string) {
@@ -650,7 +772,7 @@ export function tableStatusLabel(s: TableStatus | string) {
     case 'occupied':
       return 'Besetzt';
     case 'maintenance':
-      return 'Wartung';
+      return 'Gesperrt';
     default:
       return String(s);
   }
