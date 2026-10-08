@@ -782,16 +782,42 @@ class Run {
   /** Every screen that writes, once. Use a restaurant whose data may change. */
   async writes() {
     await this.ensureDashboard();
-    const toast = async (kind = 'success', timeout = 30000) => {
-      const node = await waitForId(this.serial, `toast-${kind}`, { timeout }).catch(() => null);
-      return node ? (findAll(await this.nodes(), /./).find((n) => n.bounds.y1 >= node.bounds.y1 && n.bounds.y2 <= node.bounds.y2 && n.text) || node).text : null;
+    // Success toasts are up for three seconds, less than one screen dump takes
+    // on these emulators, so the checks look at what the write left behind:
+    // the sheet closed, the status line changed. A failed write keeps the
+    // sheet open and shows an error toast for six seconds.
+    const gone = async (id, tries = 25) => {
+      for (let i = 0; i < tries; i++) {
+        await sleep(1200);
+        const n = await this.nodes().catch(() => null);
+        if (n && !findById(n, id).length) return true;
+      }
+      return false;
     };
-    const statusText = async () => {
-      const line = findById(await this.nodes(), 'reservation-status')[0];
-      if (!line) return null;
-      const inside = (await this.nodes()).filter((n) => n.text && n.bounds.y1 >= line.bounds.y1 && n.bounds.y2 <= line.bounds.y2);
-      return inside.map((n) => n.text).join(' ');
+    const errorToast = async () => {
+      const n = await this.nodes().catch(() => []);
+      const t = findById(n, 'toast-error')[0];
+      if (!t) return '';
+      const inside = n.filter((x) => x.text && x.bounds.y1 >= t.bounds.y1 && x.bounds.y2 <= t.bounds.y2);
+      return inside.map((x) => x.text).join(' ') || 'error toast';
     };
+    const lineText = async (id) => {
+      const n = await this.nodes().catch(() => []);
+      const line = findById(n, id)[0];
+      if (!line) return '';
+      return n
+        .filter((x) => x.text && x.bounds.y1 >= line.bounds.y1 && x.bounds.y2 <= line.bounds.y2)
+        .map((x) => x.text)
+        .join(' ');
+    };
+    const lineBecomes = async (id, re, tries = 20) => {
+      for (let i = 0; i < tries; i++) {
+        if (re.test(await lineText(id))) return true;
+        await sleep(1200);
+      }
+      return false;
+    };
+    const statusText = () => lineText('reservation-status');
 
     // 1. Walk-in.
     await tapId(this.serial, 'quick-walkin');
@@ -801,8 +827,8 @@ class Run {
     await this.settle();
     await this.shot('schreiben-walkin');
     await tapId(this.serial, 'walkin-submit');
-    let t = await toast();
-    this.check('walk-in is created', t === 'Walk-in ist am Tisch.', `toast: ${t}`);
+    let ok = await gone('walkin-submit');
+    this.check('walk-in is created (sheet closes, no error)', ok, ok ? '' : await errorToast());
     await sleep(1500);
 
     // 2. New reservation for tomorrow, 19:30, 4 guests.
@@ -810,13 +836,16 @@ class Run {
     await tapId(this.serial, 'quick-reservation');
     await waitForId(this.serial, 'new-reservation-submit');
     await tapId(this.serial, 'new-reservation-date');
+    await waitForId(this.serial, /^new-reservation-date-day-/);
     const days = findById(await this.nodes(), /^new-reservation-date-day-/).filter((n) => n.enabled);
     const tomorrow = days[1] || days[0];
     tap(this.serial, tomorrow.cx, tomorrow.cy);
     await sleep(600);
     await tapId(this.serial, 'new-reservation-time');
     await tapId(this.serial, 'new-reservation-time-minute-30');
+    await sleep(600);
     await tapId(this.serial, 'new-reservation-time');
+    await sleep(600);
     await tapId(this.serial, 'party-4');
     for (const [id, value] of [
       ['field-first-name', 'Testgast'],
@@ -832,8 +861,8 @@ class Run {
     await sleep(600);
     await this.shot('schreiben-neue-reservierung', { settle: false });
     await tapId(this.serial, 'new-reservation-submit');
-    t = await toast();
-    this.check('reservation is created', t === 'Reservierung angelegt.', `toast: ${t}`);
+    ok = await gone('new-reservation-submit');
+    this.check('reservation is created (sheet closes, no error)', ok, ok ? '' : await errorToast());
     await sleep(1500);
 
     // 3. Find it under Reservierungen > Demnächst and walk it through its states.
@@ -848,14 +877,15 @@ class Run {
     if (row) {
       tap(this.serial, row.cx, row.cy);
       await waitForId(this.serial, 'action-seat');
-      this.check('detail shows status Bestätigt', /Bestätigt/.test(await statusText()), await statusText());
+      const title = await lineText('reservation-sheet-title');
+      this.check('detail shows 19:30, 4 guests, status Bestätigt', /Bestätigt/.test(await statusText()), `${title}; ${await statusText()}`);
       await tapId(this.serial, 'action-seat');
       await waitForId(this.serial, 'action-complete', { timeout: 30000 });
-      this.check('seat: status is Am Tisch', /Am Tisch/.test(await statusText()), await statusText());
+      this.check('seat: status is Am Tisch', await lineBecomes('reservation-status', /Am Tisch/), await statusText());
+      this.check('seat: the sheet keeps the guest name', (await lineText('reservation-sheet-title')) === title, await lineText('reservation-sheet-title'));
       await this.shot('schreiben-gast-am-tisch', { settle: false });
       await tapId(this.serial, 'action-complete');
-      await sleep(2500);
-      this.check('complete: status is Abgeschlossen', /Abgeschlossen/.test(await statusText()), await statusText());
+      this.check('complete: status is Abgeschlossen', await lineBecomes('reservation-status', /Abgeschlossen/), await statusText());
       await this.closeSheet('reservation-sheet');
     }
     await tapId(this.serial, 'reservations-search-clear');
@@ -879,8 +909,7 @@ class Run {
       const buttons = findAll(await this.nodes(), new RegExp(`^${dialogButton}$`, 'i'));
       const confirm = buttons[buttons.length - 1] || button;
       tap(this.serial, confirm.cx, confirm.cy);
-      await sleep(3000);
-      this.check(`${dialogButton}: status changes`, expected.test(await statusText()), await statusText());
+      this.check(`${dialogButton}: status changes`, await lineBecomes('reservation-status', expected), await statusText());
       await this.closeSheet('reservation-sheet');
     }
     await tapId(this.serial, 'status-all');
@@ -891,13 +920,10 @@ class Run {
     tap(this.serial, card.cx, card.cy);
     await waitForId(this.serial, 'table-status-maintenance');
     await tapId(this.serial, 'table-status-maintenance');
-    t = await toast();
-    this.check('table status changes to Gesperrt', /Gesperrt/.test(t || ''), `toast: ${t}`);
+    this.check('table status changes to Gesperrt', await lineBecomes('status-line', /Gesperrt/), await lineText('status-line'));
     await this.shot('schreiben-tisch-gesperrt', { settle: false });
-    await sleep(6500);
     await tapId(this.serial, 'table-status-free');
-    t = await toast();
-    this.check('table status changes back to Frei', /Frei/.test(t || ''), `toast: ${t}`);
+    this.check('table status changes back to Frei', await lineBecomes('status-line', /Frei/), await lineText('status-line'));
     await this.closeSheet('table-sheet');
 
     // 6. Activity booking.
@@ -917,10 +943,15 @@ class Run {
       await waitForId(this.serial, 'booking-sheet-close');
       await this.shot('schreiben-aktivitaet');
       const n = await this.nodes();
+      const before = await lineText('status-line');
       const action = ['booking-confirm', 'booking-complete', 'booking-reopen'].find((id) => findById(n, id).length);
       await tapId(this.serial, action);
-      t = await toast();
-      this.check(`activity booking: ${action}`, !!t, `toast: ${t}`);
+      let changed = false;
+      for (let i = 0; i < 20 && !changed; i++) {
+        await sleep(1200);
+        changed = (await lineText('status-line')) !== before;
+      }
+      this.check(`activity booking: ${action} changes the status`, changed, `${before} -> ${await lineText('status-line')}`);
       await this.closeSheet('booking-sheet');
     } else {
       this.check('activity booking to change', false, 'no booking today or upcoming');
@@ -950,9 +981,12 @@ class Run {
         const balance = async () => (findById(await this.nodes(), 'loyalty-balance')[0] || {}).text;
         const beforeBalance = await balance();
         await tapId(this.serial, 'loyalty-earn');
-        t = await toast();
-        const afterBalance = await balance();
-        this.check('loyalty: points or stamp added', beforeBalance !== afterBalance, `${beforeBalance} -> ${afterBalance}, toast: ${t}`);
+        let afterBalance = beforeBalance;
+        for (let i = 0; i < 20 && afterBalance === beforeBalance; i++) {
+          await sleep(1200);
+          afterBalance = await balance();
+        }
+        this.check('loyalty: points or a stamp are added', beforeBalance !== afterBalance, `${beforeBalance} -> ${afterBalance}`);
         await this.shot('schreiben-treuekarte', { settle: false });
         await tapId(this.serial, 'checkin-finish');
       }

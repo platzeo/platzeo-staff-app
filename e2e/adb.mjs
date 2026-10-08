@@ -150,12 +150,15 @@ export function currentOrientation(serial) {
  * hidden.
  */
 export function keyboardTop(serial) {
-  const out = shell(serial, "dumpsys window | grep -E 'InsetsSource id=[0-9a-f]+ type=ime' | head -1", {
+  const out = shell(serial, "dumpsys window | grep -E 'InsetsSource id=[0-9a-f]+ type=ime'", {
     allowFail: true,
   });
-  const m = out.match(/type=ime frame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\].* visible=(true|false)/);
-  if (!m || m[5] !== 'true' || Number(m[4]) === 0) return null;
-  return Number(m[2]);
+  // Several windows report the keyboard; take a report that says it is shown.
+  for (const line of out.split(/\r?\n/)) {
+    const m = line.match(/type=ime frame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\].* visible=true/);
+    if (m && Number(m[4]) > 0) return Number(m[2]);
+  }
+  return null;
 }
 
 export function forceStop(serial) {
@@ -188,9 +191,15 @@ export function swipe(serial, x1, y1, x2, y2, ms = 300) {
   shell(serial, `input swipe ${Math.round(x1)} ${Math.round(y1)} ${Math.round(x2)} ${Math.round(y2)} ${ms}`);
 }
 
-/** Type plain ASCII text into the focused field. */
+/**
+ * Type plain ASCII text into the focused field. Long strings are sent in
+ * pieces: the emulator's keyboard drops the end of one long `input text`.
+ */
 export function typeText(serial, text) {
-  shell(serial, `input text '${text.replace(/ /g, '%s').replace(/'/g, '')}'`);
+  for (let i = 0; i < text.length; i += 10) {
+    const piece = text.slice(i, i + 10);
+    shell(serial, `input text '${piece.replace(/ /g, '%s').replace(/'/g, '')}'`);
+  }
 }
 
 /** Save a PNG screenshot. Works on headless emulators. */
@@ -237,6 +246,16 @@ export async function dumpUi(serial, { retries = 8 } = {}) {
       if (wait && i < retries - 1) {
         tap(serial, wait.cx, wait.cy);
         await sleep(2500);
+        continue;
+      }
+      // The dev build puts "Open debugger to view warnings." over the bottom
+      // of the screen (Metro's hot-reload socket drops now and then). It
+      // covers buttons and swallows taps: close it and look again.
+      const banner = nodes.find((n) => n.text === 'Open debugger to view warnings.');
+      if (banner && i < retries - 1) {
+        const screen = nodes[0].bounds;
+        tap(serial, screen.x2 - 70, banner.cy);
+        await sleep(1200);
         continue;
       }
       return nodes;
