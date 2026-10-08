@@ -41,7 +41,7 @@
         "android.permission.USE_BIOMETRIC",
         "android.permission.USE_FINGERPRINT"
       ],
-      "package": "de.platzeo.staff"
+      "package": "com.platzeo.staff"
     },
     "web": {
       "favicon": "./assets/favicon.png"

@@ -155,7 +155,7 @@ By hand:
 
 ```sh
 URL=$(node e2e/mint-token.mjs --url)
-adb -s emulator-5554 shell am start -a android.intent.action.VIEW -d "$URL" de.platzeo.staff
+adb -s emulator-5554 shell am start -a android.intent.action.VIEW -d "$URL" com.platzeo.staff
 ```
 
 Name the package at the end. A device that still has the old

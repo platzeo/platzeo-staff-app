@@ -118,7 +118,7 @@ export const r2Flows = {
    * an intent from outside the UI dump can show the first one only.
    */
   appWindows() {
-    const out = shell(this.serial, "dumpsys window windows | grep -E 'Window #[0-9]+ Window' | grep -c de.platzeo.staff", { allowFail: true }) || '0';
+    const out = shell(this.serial, "dumpsys window windows | grep -E 'Window #[0-9]+ Window' | grep -c com.platzeo.staff", { allowFail: true }) || '0';
     return Number(String(out).trim().split(/\s+/).pop()) || 0;
   },
 
@@ -1007,7 +1007,7 @@ export const r2Flows = {
       const id = mine.id.replace('reservation-', '');
       if (await this.has('reservation-sheet-close')) await this.closeSheet('reservation-sheet');
       await this.openTab('tab-start');
-      shell(this.serial, 'pm grant de.platzeo.staff android.permission.CAMERA', { allowFail: true });
+      shell(this.serial, 'pm grant com.platzeo.staff android.permission.CAMERA', { allowFail: true });
       await this.tapIdScrolling('quick-scan', 'dashboard-scroll');
       await waitForId(this.serial, 'checkin-manual', { timeout: 30000 });
       await tapId(this.serial, 'checkin-manual');

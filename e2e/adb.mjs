@@ -8,7 +8,7 @@ import net from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const APP_ID = 'de.platzeo.staff';
+export const APP_ID = 'com.platzeo.staff';
 export const SCHEME = 'platzeo-staff';
 
 const SDK =
