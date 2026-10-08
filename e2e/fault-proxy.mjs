@@ -20,6 +20,13 @@
 //                                                                 only for paths containing "/exchange"
 //   curl "http://127.0.0.1:13302/__fault"                         show the current fault and a request log
 //
+// The event stream (`GET /api/admin/stream`) stays open for minutes, so it
+// has two commands of its own. They act on the streams that are open now
+// and leave the fault mode alone:
+//
+//   curl "http://127.0.0.1:13302/__fault?streams=cut"             close every open stream, as a restarted server would
+//   curl "http://127.0.0.1:13302/__fault?streams=freeze"          keep them open and pass nothing on, as a dead line would
+//
 // `flows.mjs fault <mode> [...]` does the same from the flow runner.
 
 import http from 'node:http';
@@ -29,6 +36,8 @@ const TARGET_PORT = Number(process.env.STAFF_E2E_TARGET_PORT || 3000);
 
 let fault = { mode: 'ok', ms: 0, status: 500, match: '' };
 const log = [];
+// Answers that are still being passed on (event streams).
+const openStreams = new Set();
 
 function record(req, outcome) {
   log.push({ at: new Date().toISOString(), method: req.method, path: req.url, outcome });
@@ -44,6 +53,17 @@ function forward(req, res, body, holdMs = 0) {
         res.writeHead(up.statusCode || 502, up.headers);
         up.pipe(res);
         record(req, `forwarded ${up.statusCode}${holdMs ? ` after holding ${holdMs} ms` : ''}`);
+        if (String(up.headers['content-type'] || '').includes('text/event-stream')) {
+          const stream = { up, res, path: req.url };
+          openStreams.add(stream);
+          // The app went away: the server must hear of it, or the stream
+          // keeps counting against the device's limit.
+          res.on('close', () => {
+            openStreams.delete(stream);
+            upstream.destroy();
+          });
+          up.on('close', () => openStreams.delete(stream));
+        }
       };
       if (holdMs) {
         // Read the answer now so the server is done, hand it over later.
@@ -85,8 +105,23 @@ const server = http.createServer((req, res) => {
       };
       log.length = 0;
     }
+    const streams = url.searchParams.get('streams');
+    const affected = openStreams.size;
+    if (streams === 'cut') {
+      for (const s of openStreams) s.res.destroy();
+    } else if (streams === 'freeze') {
+      for (const s of openStreams) {
+        s.up.unpipe(s.res);
+        s.up.resume();
+      }
+    }
+    if (streams) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ streams, affected }));
+      return;
+    }
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ fault, target: TARGET_PORT, log: log.slice(-40) }, null, 2));
+    res.end(JSON.stringify({ fault, target: TARGET_PORT, openStreams: openStreams.size, log: log.slice(-40) }, null, 2));
     return;
   }
 
