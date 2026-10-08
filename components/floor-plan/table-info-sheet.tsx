@@ -5,7 +5,7 @@ import { Armchair, Globe, Link2, Tag, Users } from 'lucide-react-native';
 import { Sheet } from '../ui/sheet';
 import { Button } from '../ui/button';
 import { ChoiceRow } from '../reservations/form-parts';
-import type { Area, Reservation, Table, TableStatus } from '../../lib/api';
+import type { Area, Reservation, Table, TableStatus, Tag as TagRow } from '../../lib/api';
 import { guestName, tableLabel, tableStatusLabel } from '../../lib/api';
 import { formatTime, nowHHMM } from '../../lib/dates';
 import { spacing, tableStatusColor } from '../../lib/theme';
@@ -21,6 +21,8 @@ interface TableInfoSheetProps {
   tables: Table[];
   reservations: Reservation[];
   areas?: Area[];
+  /** The restaurant's tags. A table only carries their ids. */
+  tags?: TagRow[];
   onClose: () => void;
   onChangeStatus: (tableId: string, status: TableStatus) => void;
   working?: boolean;
@@ -32,6 +34,7 @@ export function TableInfoSheet({
   tables,
   reservations,
   areas = [],
+  tags = [],
   onClose,
   onChangeStatus,
   working = false,
@@ -72,6 +75,13 @@ export function TableInfoSheet({
       .map((id) => tables.find((t) => t.id === id)?.name)
       .filter((n): n is string => Boolean(n));
   }, [table, tables]);
+
+  // Names of the table's tags; ids that no longer exist are left out.
+  const tagNames = useMemo(() => {
+    if (!table?.tags?.length) return [] as string[];
+    const byId = new Map(tags.map((t) => [t.id, t.name]));
+    return table.tags.map((id) => byId.get(id)).filter((n): n is string => Boolean(n));
+  }, [table, tags]);
 
   const slot = (r: Reservation) => [
     `${formatTime(r.time)} Uhr`,
@@ -145,8 +155,8 @@ export function TableInfoSheet({
                 value={combinablePartners.map((n) => tableLabel(n)).join(', ')}
               />
             ) : null}
-            {table.tags && table.tags.length > 0 ? (
-              <DetailRow icon={Tag} label="Merkmale" value={table.tags.join(', ')} />
+            {tagNames.length > 0 ? (
+              <DetailRow icon={Tag} label="Merkmale" value={tagNames.join(', ')} />
             ) : null}
             <DetailRow
               icon={Globe}

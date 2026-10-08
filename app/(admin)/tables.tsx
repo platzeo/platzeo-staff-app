@@ -16,6 +16,7 @@ import {
   Reservation,
   Table,
   TableStatus,
+  Tag,
   tableLabel,
   tableStatusLabel,
 } from '../../lib/api';
@@ -36,6 +37,7 @@ interface TablesData {
   tables: Table[];
   reservations: Reservation[];
   areas: Area[];
+  tags: Tag[];
 }
 
 export default function TablesScreen() {
@@ -50,13 +52,14 @@ export default function TablesScreen() {
 
   const query = useQuery<TablesData>(
     async () => {
-      const [tables, reservations, areas] = await Promise.all([
+      const [tables, reservations, areas, tags] = await Promise.all([
         api.tables(),
         api.reservationsByDate(todayISO()),
-        // Areas only add colours and names to the sheet.
+        // Areas and tags only add names to the sheet.
         api.areas().catch(() => [] as Area[]),
+        api.tags().catch(() => [] as Tag[]),
       ]);
-      return { tables, reservations, areas };
+      return { tables, reservations, areas, tags };
     },
     [],
     { refreshMs: 30_000 },
@@ -88,7 +91,7 @@ export default function TablesScreen() {
       query.setData((prev) =>
         prev
           ? { ...prev, tables: prev.tables.map((t) => (t.id === id ? { ...t, ...updated } : t)) }
-          : { tables: [updated], reservations: [], areas: [] },
+          : { tables: [updated], reservations: [], areas: [], tags: [] },
       );
       toast.success(`${tableLabel(updated.name)}: ${tableStatusLabel(updated.status)}.`);
     } catch (e) {
@@ -213,6 +216,7 @@ export default function TablesScreen() {
         tables={tables}
         reservations={query.data?.reservations ?? []}
         areas={query.data?.areas ?? []}
+        tags={query.data?.tags ?? []}
         onClose={() => setSelectedId(null)}
         onChangeStatus={changeStatus}
         working={working}

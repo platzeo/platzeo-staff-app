@@ -20,6 +20,7 @@ import {
   ResourceBooking,
   Table,
   TableStatus,
+  Tag,
   tableLabel,
   tableStatusLabel,
 } from '../../lib/api';
@@ -40,6 +41,7 @@ interface PlanData {
   areas: Area[];
   activities: Resource[];
   bookings: ResourceBooking[];
+  tags: Tag[];
 }
 
 export default function TablesPlanScreen() {
@@ -55,14 +57,15 @@ export default function TablesPlanScreen() {
 
   const query = useQuery<PlanData>(
     async () => {
-      const [tables, restaurant, reservations, areas, activities, bookings] = await Promise.all([
+      const [tables, restaurant, reservations, areas, activities, bookings, tags] = await Promise.all([
         api.tables(),
         api.restaurant(),
         api.reservationsByDate(todayISO()),
-        // The plan is useful without these three; they add detail.
+        // The plan is useful without these four; they add detail.
         api.areas().catch(() => [] as Area[]),
         api.resources().catch(() => [] as Resource[]),
         api.resourceBookings({ limit: 200 }).catch(() => [] as ResourceBooking[]),
+        api.tags().catch(() => [] as Tag[]),
       ]);
       return {
         tables,
@@ -71,6 +74,7 @@ export default function TablesPlanScreen() {
         areas,
         activities,
         bookings,
+        tags,
       };
     },
     [],
@@ -197,6 +201,7 @@ export default function TablesPlanScreen() {
         tables={tables}
         reservations={data?.reservations ?? []}
         areas={data?.areas ?? []}
+        tags={data?.tags ?? []}
         onClose={() => setSelectedId(null)}
         onChangeStatus={onChangeStatus}
         working={working}
