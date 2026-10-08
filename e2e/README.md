@@ -55,6 +55,33 @@ adb -s emulator-5556 install -r android/app/build/outputs/apk/debug/app-debug.ap
 `-PreactNativeArchitectures=x86_64` builds only what the emulators need.
 Leave it out for an APK that also runs on real tablets.
 
+### Release build
+
+There is no build service: `android/` is not in git because it holds the
+signing configuration, so the release APK is built on the machine that has
+it. Same shell setup as above:
+
+```sh
+cd android
+./gradlew.bat assembleRelease                                   # all ABIs, for real devices
+./gradlew.bat assembleRelease -PreactNativeArchitectures=x86_64 # emulators only, faster
+cd ..
+ls android/app/build/outputs/apk/release/app-release.apk
+```
+
+Before a release: `npx tsc --noEmit`, `node e2e/contrast.mjs`,
+`node e2e/check-api.mjs`, and the check flows below on both emulators. A
+release build always talks to `https://www.platzeo.de`; it has no way to
+change the server (see `lib/config.ts`). To see that nothing dev-only
+shipped, unzip the APK and search `assets/index.android.bundle` for
+`dev-api-base`, `localhost:3000` and `EXPO_PUBLIC_API_BASE`: none may be
+found.
+
+A new native module (`npx expo install <module>`, then
+`npm install --legacy-peer-deps` if npm refuses over peer versions) only
+needs a new Gradle build: Expo modules are linked automatically. Never run
+`expo prebuild --clean`; it would throw the signing configuration away.
+
 If the build fails in `ReactNativeApplicationEntryPoint.java` with a package
 that does not exist, the autolinking cache is stale (it is keyed on
 `package.json`, not on the application id). Delete
@@ -175,6 +202,45 @@ Checks (print PASS or FAIL per check; the exit code is 1 when one fails):
 | `theme`    | the app follows the system scheme, the choice in Einstellungen overrides it and survives a restart |
 | `states`   | loading, offline and server-error states, recovery by "Erneut versuchen", a slow login and a used login code. Needs the fault proxy (below) |
 | `writes`   | walk-in, new reservation, seat, complete, no-show, cancel, table status, activity booking, loyalty code. Writes data: use a restaurant that may change |
+| `twopane`  | tablet: on every screen the detail opens in the right-hand pane next to the list, an empty pane says what to pick, the selection survives a rotation and a refresh, the rail is on the left in landscape and the tab bar at the bottom in portrait. Phone: one pane, the detail is a sheet. `--expect-panes one` or `two` states what a custom window size should give |
+| `roles`    | what is offered matches what the device may do: tabs, quick actions, buttons of a reservation, table status, menu rows, the role in German. Expectation from the role name the app shows; `--relogin` logs in as `--slug`/`--email` first; `--device-permissions a,b,c` limits the device to those keys in the local database for the run |
+| `forbidden`| cuts the rights of the device on the server while a reservation is open, presses "Gast an den Tisch setzen": a German sentence names what is not allowed, and the button disappears once the app has read its rights again |
+| `swipe`    | swipe left on a confirmed reservation uncovers "Absagen", which asks first; swipe right uncovers "An den Tisch", seats, and "Rückgängig" in the message puts it back. Writes data |
+| `deeplink` | `platzeo-staff://reservation/<id>` opens the reservation; logged out it leads to the login and opens after it; an invalid id falls back to a normal screen |
+| `prefs`    | Einstellungen: "Kompakt" lowers the rows, the start screen is used after a restart, vibration and accent can be switched, the dev build has the server address field |
+| `handover` | Schichtübergabe shows the numbers of the day; its print button and the one on Reservierungen reach the system print dialog |
+| `session`  | the banner of the last 30 days of a session, a device locked in the dashboard, a session ended in the dashboard: each leads to the right screen with a sentence why. Changes rows of the local database and puts them back |
+| `signout`  | "Abmelden" ends the session on the server too (needs `DELETE /api/admin/staff-app/session`) |
+
+`roles`, `forbidden`, `session` and `signout` read and change rows of the
+device in the local docker database named by `STAFF_E2E_DB`
+(`staff_devices.permissions`, `locked_at`, `oauth_tokens.revoked_at` and
+`expires_at`). They find "this device" as the Android device of the
+restaurant that was seen last, so run them on one emulator at a time.
+
+Roles to try (logins in `.full-pass/snapshot/LOGINS.md`):
+
+```sh
+node e2e/flows.mjs emulator-5556 roles --relogin --slug hafenkueche                                   # Inhaber
+node e2e/flows.mjs emulator-5556 roles --relogin --slug hafenkueche --email tresen@hafenkueche.test   # Empfang
+node e2e/flows.mjs emulator-5556 roles --relogin --slug alte-muehle --email aushilfe@alte-muehle.test # Service
+node e2e/flows.mjs emulator-5556 roles --relogin --slug alte-muehle --email kueche@alte-muehle.test   # Nur ansehen
+# the tablet of an owner, limited to looking and changing the status:
+node e2e/flows.mjs emulator-5556 roles --relogin --slug hafenkueche --device-permissions reservations.read,reservations.status,tables.read,settings.read
+```
+
+A small tablet (600 x 960 dp) on the tablet emulator:
+
+```sh
+adb -s emulator-5556 shell wm size 1200x1920        # portrait: one pane
+node e2e/flows.mjs emulator-5556 launch twopane --expect-panes one --slug hafenkueche
+adb -s emulator-5556 shell wm size 1920x1200        # landscape: rail and two panes
+node e2e/flows.mjs emulator-5556 launch twopane --expect-panes two --slug hafenkueche
+adb -s emulator-5556 shell wm size reset
+```
+
+Do not edit files under `app/`, `components/` or `lib/` while a flow runs:
+Fast Refresh reloads the app and the flow loses its place.
 
 Options: `--out <dir>` (default `e2e/screenshots/<serial>/`, gitignored),
 `--orientations portrait,landscape`, `--themes light,dark`,
@@ -224,6 +290,18 @@ curl "http://127.0.0.1:13302/__fault"                         # current fault an
 `slow` hands the request to the server at once and holds the answer back,
 like a slow server would. `delay` holds the request itself back.
 
+### The requests of the app against the routes of the server
+
+```sh
+node e2e/check-api.mjs                         # against ../web
+node e2e/check-api.mjs --web ../.full-pass/snapshot/web
+```
+
+reads every path and method out of `lib/api.ts` and `lib/auth.ts`, looks up
+the route file in `web/app/api` and fails when the file or the method is
+missing. It prints the permission each handler asks for. Response shapes
+are not compared: the types in `lib/api.ts` are written by hand.
+
 ### Contrast
 
 ```sh
@@ -233,6 +311,10 @@ node e2e/contrast.mjs
 checks the text and background pairs of both palettes in `lib/theme.ts`
 against WCAG ratios (4.5:1 for text, 3:1 for lines) and exits with 1 when a
 pair is below its target.
+It also runs `lib/brand.ts` over the colours of the seeded restaurants and
+over extremes (white, black, pure yellow) and checks that the accent
+derived from the colour of a restaurant meets the same ratios in both
+schemes.
 
 ## Writing more flows
 
@@ -261,6 +343,23 @@ and action button has one, and they do not change with the wording:
 | `action-confirm`, `action-seat`, `action-complete`, `action-noshow`, `action-cancel` | reservation detail |
 | `open-floor-plan`, `floor-plan`, `plan-table-<name>`, `plan-zoom-in`, `plan-zoom-out`, `plan-fit`, `plan-refresh` | Raumplan |
 | `theme-system`, `theme-light`, `theme-dark`, `theme-note` | Einstellungen |
+| `accent-restaurant`, `accent-platzeo`, `density-comfortable`, `density-compact`, `start-screen-<screen>`, `haptics-on`, `haptics-off`, `dev-api-base` | Einstellungen, new in round 2 |
+| `settings-section-<look, use, device, session, app, dev>`, `settings-pane`, `settings-role` | sections of Einstellungen (rows on a tablet, blocks on a phone), the open section on a tablet |
+| `list-pane`, `detail-pane`, `pane-placeholder` | the two panes of a tablet; `detail-pane` only exists while the screen is split |
+| `<sheet>-scroll` | the scrolling body of a sheet while it is shown in the detail pane |
+| `account-pane` | who is logged in, next to Menü on a tablet |
+| `menu-handover`, `handover-numbers`, `handover-<served, seated, expected, walkins, noshows, cancelled>`, `print-handover` | Schichtübergabe |
+| `print-reservations` | print the list on Reservierungen |
+| `table-alerts`, `alert-<kind>-<id>`, `table-alerts-none` | "Tische im Blick" on Start |
+| `swipe-<confirmed, seated, completed, cancelled>-<uuid>` | the button a swipe uncovers on a reservation row |
+| `toast-action` | the button in a message, e.g. "Rückgängig" |
+| `action-undo` | the way back in a reservation ("Absage zurücknehmen" and so on) |
+| `tab-pending-count` | the number of open requests on the Reservierungen tab |
+| `reservation-readonly`, `booking-readonly`, `loyalty-readonly`, `no-access` | notes shown instead of buttons the device may not use |
+| `session-ended-banner`, `locked-banner` | why the app is back at the login |
+| `entry-warnings`, `notify-guest-yes`, `notify-guest-no` | Neue Reservierung: closed day or past time, confirmation mail |
+| `guest-notes`, `guest-notes-save`, `guest-visit-<uuid>` | guest profile |
+| `loyalty-earn`, `loyalty-redeem`, `loyalty-balance`, `loyalty-redeemed` | loyalty card after a scan |
 | `loading`, `empty-state`, `error-state`, `offline-state`, `retry` | screen states |
 | `offline-banner`, `offline-retry`, `toast-error`, `toast-success` | banner and toasts |
 | `login-scan`, `login-manual`, `login-token`, `login-submit`, `login-progress`, `login-error` | login |
