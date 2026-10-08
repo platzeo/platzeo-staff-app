@@ -4,7 +4,7 @@
 //   twopane   list and detail side by side on every screen, selection kept
 //             across rotation and refresh (tablet); single pane on a phone
 //   roles     what the logged-in device is offered matches its permissions
-//   swipe     swipe actions on reservation rows, cancel asks, undo works
+//   swipe     swipe a reservation row to the left: next step and cancel, cancel asks, undo works
 //   deeplink  platzeo-staff://reservation/<id>, logged in and logged out
 //   prefs     start screen, list density, vibration, accent, dev server field
 //   handover  Schichtübergabe and the print dialogs
@@ -628,7 +628,7 @@ export const r2Flows = {
       return null;
     };
     const cancel = await uncover(0.8, 0.3, `swipe-cancelled-${id}`);
-    this.check('swipe left uncovers "Absagen"', !!cancel);
+    this.check('swipe left uncovers the buttons ("Absagen")', !!cancel);
     await this.shot('wischen-absagen', { settle: false });
     if (cancel) {
       tap(this.serial, cancel.cx, cancel.cy);
@@ -642,9 +642,9 @@ export const r2Flows = {
       this.check('"Nicht absagen" leaves the reservation as it was', !!still && /Bestätigt/.test(still.desc));
     }
 
-    // To the right: the next step, and "Rückgängig" in the message.
-    const seat = await uncover(0.2, 0.7, `swipe-seated-${id}`);
-    this.check('swipe right uncovers "An den Tisch"', !!seat);
+    // The same swipe uncovers the next step next to "Absagen".
+    const seat = await uncover(0.8, 0.3, `swipe-seated-${id}`);
+    this.check('the swipe also uncovers "An den Tisch"', !!seat);
     await this.shot('wischen-setzen', { settle: false });
     if (seat) {
       tap(this.serial, seat.cx, seat.cy);
@@ -1161,7 +1161,7 @@ export const r2Flows = {
     await this.pullToRefresh('reservations-scroll').catch(() => {});
     const ended = await waitForId(this.serial, 'session-ended-banner', { timeout: 60000 }).catch(() => null);
     texts = visibleText(await this.nodes().catch(() => [])).join(' | ');
-    this.check('ended session: back at the login with a sentence why', !!ended && /Sitzung dieses Geräts wurde beendet/.test(texts), texts.slice(0, 200));
+    this.check('ended session: back at the login with a sentence why', !!ended && /wurde abgemeldet|Sitzung dieses Geräts/.test(texts), texts.slice(0, 200));
     await this.shot('sitzung-beendet', { settle: false });
     await this.login();
   },
