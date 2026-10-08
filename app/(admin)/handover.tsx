@@ -57,7 +57,7 @@ export default function HandoverScreen() {
       return { today: todays, pending };
     },
     [today, allDays],
-    { refreshMs: 60_000, enabled: mayRead },
+    { refreshMs: 60_000, live: ['reservation'], enabled: mayRead },
   );
   const { reload } = query;
   useAppEvent('reservations-changed', reload);

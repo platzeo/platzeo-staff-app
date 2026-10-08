@@ -77,7 +77,7 @@ export default function ActivitiesScreen() {
       return { bookings, resources, categories };
     },
     [seesBookings, seesResources],
-    { refreshMs: 60_000, enabled: seesBookings || seesResources },
+    { refreshMs: 60_000, live: ['resource'], enabled: seesBookings || seesResources },
   );
   const { reload } = query;
   useAppEvent('bookings-changed', reload);

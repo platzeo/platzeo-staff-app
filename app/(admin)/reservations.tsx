@@ -90,7 +90,7 @@ export default function ReservationsScreen() {
       return api.reservationsByDate(addDays(today, -1));
     },
     [scope],
-    { refreshMs: 60_000, enabled: mayRead },
+    { refreshMs: 60_000, live: ['reservation'], enabled: mayRead },
   );
   const { reload } = query;
   useAppEvent('reservations-changed', reload);

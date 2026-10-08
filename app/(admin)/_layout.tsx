@@ -14,6 +14,7 @@ import { useAuth } from '../../lib/auth-context';
 import { todayISO } from '../../lib/dates';
 import { appEvents } from '../../lib/events';
 import { haptics } from '../../lib/haptics';
+import { eventStream } from '../../lib/stream';
 import { RAIL_WIDTH, useLayout } from '../../lib/layout';
 import { PERMISSION } from '../../lib/permissions';
 import { useQuery } from '../../lib/use-query';
@@ -106,7 +107,7 @@ function usePendingCount(enabled: boolean, allDays: boolean): number {
       return rows.filter((r) => r.status === 'pending').length;
     },
     [allDays],
-    { refreshMs: 60_000, enabled },
+    { refreshMs: 60_000, live: ['reservation'], enabled },
   );
   const { reload } = query;
   useEffect(() => appEvents.on('reservations-changed', () => void reload()), [reload]);
@@ -116,7 +117,7 @@ function usePendingCount(enabled: boolean, allDays: boolean): number {
 export default function AdminLayout() {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
-  const { user, restaurant, loading, expiresAt, can } = useAuth();
+  const { user, restaurant, loading, expiresAt, can, permissions, refreshSession } = useAuth();
   const insets = useSafeAreaInsets();
   const netState = useNetState();
   const { sideTabs, compactHeight, fontScale, width } = useLayout();
@@ -124,6 +125,22 @@ export default function AdminLayout() {
     !!user && !restaurant?.locked && can(PERMISSION.reservationsRead),
     can(PERMISSION.reservationsReadAll),
   );
+
+  // The server's event stream runs while somebody is logged in and the
+  // restaurant is not locked. It tells the screens to load again
+  // (lib/events.ts) and asks for the session when the rights changed.
+  const userId = user?.id ?? null;
+  const restaurantId = restaurant?.id ?? null;
+  const locked = !!restaurant?.locked;
+  useEffect(() => {
+    if (!userId || locked) return;
+    return eventStream.start({ onAccessChanged: () => void refreshSession() });
+  }, [userId, restaurantId, locked, refreshSession]);
+  // A stream the server refused may be allowed after the rights changed.
+  const permissionKey = permissions ? permissions.join(',') : '';
+  useEffect(() => {
+    eventStream.retryIfRefused();
+  }, [permissionKey]);
 
   if (loading) {
     return (

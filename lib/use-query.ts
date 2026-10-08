@@ -15,13 +15,23 @@
  * server in the background (the floor plan alone sent seven requests every
  * ten seconds). A screen that comes back into view reloads when its data is
  * older than half its interval.
+ *
+ * A query that names the topics of the server's event stream it depends on
+ * (`live`) is told about changes the moment they happen (`lib/stream.ts`
+ * emits the app events the screens reload on). While the stream is open and
+ * carries those topics, the poll is only a safety net and runs every five
+ * minutes; while it is not, the screen polls at `refreshMs` as before.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { ApiError, messageFor } from './errors';
 import { netStatus } from './net-status';
+import { useStreamCovers, type StreamTopic } from './stream';
 import { toast } from './toast';
+
+/** The poll of a query whose changes arrive over the event stream. */
+export const LIVE_REFRESH_MS = 5 * 60_000;
 
 export type QueryStatus = 'loading' | 'error' | 'ready';
 
@@ -47,6 +57,11 @@ export interface QueryResult<T> {
 interface Options {
   /** Reload this often while the app is in the foreground. */
   refreshMs?: number;
+  /**
+   * Topics of the event stream that cover this data. While the stream
+   * delivers all of them, the query polls every five minutes instead.
+   */
+  live?: readonly StreamTopic[];
   /** Set to false to hold the query back (a sheet that is closed). */
   enabled?: boolean;
 }
@@ -54,8 +69,10 @@ interface Options {
 export function useQuery<T>(
   fetcher: () => Promise<T>,
   deps: readonly unknown[],
-  { refreshMs, enabled = true }: Options = {},
+  { refreshMs: fallbackMs, live, enabled = true }: Options = {},
 ): QueryResult<T> {
+  const covered = useStreamCovers(live);
+  const refreshMs = fallbackMs && covered ? Math.max(fallbackMs, LIVE_REFRESH_MS) : fallbackMs;
   const [data, setDataState] = useState<T | undefined>(undefined);
   const [status, setStatus] = useState<QueryStatus>('loading');
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +86,9 @@ export function useQuery<T>(
   const generation = useRef(0);
   const hasData = useRef(false);
   const inFlight = useRef<Promise<void> | null>(null);
+  // A reload was asked for while one was running: its answer may be older
+  // than the change that asked, so one more follows.
+  const again = useRef(false);
   const loadedAt = useRef(0);
   const focused = useIsFocused();
 
@@ -101,13 +121,24 @@ export function useQuery<T>(
   const reload = useCallback(() => {
     // One request at a time per query: a poll that fires while a slow load
     // is still running joins it instead of stacking up.
-    if (inFlight.current) return inFlight.current;
-    const p = run(false).finally(() => {
-      if (inFlight.current === p) inFlight.current = null;
+    if (inFlight.current) {
+      again.current = true;
+      return inFlight.current;
+    }
+    const gen = generation.current;
+    const p: Promise<void> = run(false).finally(() => {
+      if (inFlight.current !== p) return;
+      inFlight.current = null;
+      if (again.current && gen === generation.current) {
+        again.current = false;
+        return reloadRef.current();
+      }
     });
     inFlight.current = p;
     return p;
   }, [run]);
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -126,6 +157,7 @@ export function useQuery<T>(
   useEffect(() => {
     generation.current += 1;
     inFlight.current = null;
+    again.current = false;
     hasData.current = false;
     setDataState(undefined);
     setStale(false);

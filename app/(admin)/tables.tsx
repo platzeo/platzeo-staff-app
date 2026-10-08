@@ -70,7 +70,7 @@ export default function TablesScreen() {
       return { tables, reservations, areas, tags };
     },
     [],
-    { refreshMs: 30_000, enabled: mayRead },
+    { refreshMs: 30_000, live: ['reservation', 'table'], enabled: mayRead },
   );
   const { reload, setData } = query;
   useAppEvent('reservations-changed', reload);

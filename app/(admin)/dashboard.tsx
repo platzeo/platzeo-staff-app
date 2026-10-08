@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -94,7 +94,7 @@ export default function DashboardScreen() {
       return { summary, today: todays, upcoming: allDays ? upcoming : todays, tables, areas, tags };
     },
     [allDays, seesTables],
-    { refreshMs: REFRESH_MS, enabled: mayRead },
+    { refreshMs: REFRESH_MS, live: seesTables ? ['reservation', 'table'] : ['reservation'], enabled: mayRead },
   );
   const { data, status, reload } = query;
   const loading = status === 'loading';
@@ -169,7 +169,15 @@ export default function DashboardScreen() {
     };
   }, [upcoming]);
 
-  const alerts = useMemo(() => tableAlerts(todays, tables), [todays, tables]);
+  // "Seit 20 Min. überfällig" depends on the clock, not only on the data,
+  // and with the event stream open the data is loaded far less often.
+  const [minute, setMinute] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setMinute((n) => n + 1), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const alerts = useMemo(() => tableAlerts(todays, tables), [todays, tables, minute]);
 
   const { setData } = query;
   const { changeStatus, working: tableWorking } = useTableStatus(

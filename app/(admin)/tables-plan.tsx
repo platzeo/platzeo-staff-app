@@ -89,7 +89,11 @@ export default function TablesPlanScreen() {
       };
     },
     [seesActivities, seesBookings],
-    { refreshMs: 10_000, enabled: mayRead },
+    {
+      refreshMs: 10_000,
+      live: seesActivities || seesBookings ? ['reservation', 'table', 'resource'] : ['reservation', 'table'],
+      enabled: mayRead,
+    },
   );
   const data = query.data;
   const { reload, setData } = query;
