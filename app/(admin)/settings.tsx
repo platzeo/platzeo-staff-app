@@ -1,8 +1,8 @@
 import { ReactNode, useEffect, useMemo, useState } from 'react';
-import { Alert, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, AppState, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
-import { router } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import { ChevronRight, Settings as SettingsIcon } from 'lucide-react-native';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
 import { ChoiceRow } from '../../components/reservations/form-parts';
@@ -12,7 +12,9 @@ import { Sheet } from '../../components/ui/sheet';
 import { TwoPane } from '../../components/ui/two-pane';
 import { useAuth } from '../../lib/auth-context';
 import { roleLabel } from '../../lib/auth';
+import { api } from '../../lib/api';
 import { apiBase, defaultApiBase, isValidApiBase, setDevApiBase } from '../../lib/config';
+import { todayISO } from '../../lib/dates';
 import { formatDateTime } from '../../lib/dates';
 import { haptics } from '../../lib/haptics';
 import { useLayout } from '../../lib/layout';
@@ -25,6 +27,16 @@ import {
   StartScreen,
   usePreferences,
 } from '../../lib/preferences';
+import {
+  hasDevPushToken,
+  push,
+  setDevPushToken,
+  showDevNotification,
+  usePush,
+  type PushPreferences,
+  type PushStatus,
+} from '../../lib/push';
+import { toast } from '../../lib/toast';
 import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { ThemePreference, useStyles, useTheme } from '../../lib/theme-context';
 
@@ -33,7 +45,7 @@ function tail(value: string | undefined, n = 6) {
   return value.length <= n ? value : `…${value.slice(-n)}`;
 }
 
-type SectionKey = 'look' | 'use' | 'device' | 'session' | 'app' | 'dev';
+type SectionKey = 'look' | 'use' | 'notify' | 'device' | 'session' | 'app' | 'dev';
 
 interface SectionDef {
   key: SectionKey;
@@ -52,6 +64,7 @@ export default function SettingsScreen() {
   const { user, restaurant, device, expiresAt, permissions, can } = useAuth();
   const { preference, setPreference, scheme, brandColor } = useTheme();
   const prefs = usePreferences();
+  const pushState = usePush();
   const [selected, setSelected] = useState<SectionKey>('look');
 
   const apiHost = useMemo(() => {
@@ -174,9 +187,15 @@ export default function SettingsScreen() {
           <Text style={styles.note}>
             Kurze Vibration beim Wechsel des Bereichs, bei Schnellzugriffen und nach dem Speichern.
           </Text>
-          {/* Round 3: which push notifications this device gets goes here. */}
         </>
       ),
+    },
+    {
+      key: 'notify',
+      label: 'Benachrichtigungen',
+      hint: PUSH_HINTS[pushState.status],
+      bare: true,
+      content: <PushSettings />,
     },
     {
       key: 'device',
@@ -254,7 +273,12 @@ export default function SettingsScreen() {
       label: 'Entwicklung',
       hint: 'Server-Adresse dieses Entwicklungs-Builds',
       bare: true,
-      content: <DevServerField />,
+      content: (
+        <>
+          <DevServerField />
+          <DevPushTools />
+        </>
+      ),
     });
   }
 
@@ -410,6 +434,240 @@ function DevServerField() {
   );
 }
 
+/** One line for the list of sections on a tablet. */
+const PUSH_HINTS: Record<PushStatus, string> = {
+  loading: 'Wird geprüft',
+  'no-device-setup': 'Auf diesem Gerät nicht eingerichtet',
+  'no-server-setup': 'Noch nicht eingerichtet',
+  'not-allowed': 'Für dieses Gerät nicht vorgesehen',
+  off: 'Aus',
+  blocked: 'Von Android nicht erlaubt',
+  on: 'An',
+  error: 'Zurzeit nicht erreichbar',
+};
+
+const PUSH_KINDS: { key: keyof PushPreferences; label: string }[] = [
+  { key: 'newReservation', label: 'Neue Reservierung' },
+  { key: 'cancellation', label: 'Reservierung storniert' },
+  { key: 'guestArrival', label: 'Gast ist da' },
+];
+
+const ON_OFF: { value: 'on' | 'off'; label: string }[] = [
+  { value: 'on', label: 'An' },
+  { value: 'off', label: 'Aus' },
+];
+
+/**
+ * Which notifications this device gets. The choices live on the server and
+ * belong to the device. A device that cannot receive any says so in a
+ * sentence instead of showing switches that do nothing.
+ */
+function PushSettings() {
+  const styles = useStyles(makeStyles);
+  const { colors } = useTheme();
+  const state = usePush();
+  const focused = useIsFocused();
+
+  // Read the state again when the screen comes into view and when the
+  // app returns from Android's settings.
+  useEffect(() => {
+    if (!focused) return;
+    if (push.get().status !== 'loading') void push.refresh();
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void push.refresh();
+    });
+    return () => sub.remove();
+  }, [focused]);
+
+  if (state.status === 'loading') {
+    return (
+      <Text style={styles.note} testID="push-loading">
+        Wird geprüft …
+      </Text>
+    );
+  }
+
+  if (state.status === 'no-device-setup') {
+    return (
+      <>
+        <Text style={styles.statement} testID="push-unavailable">
+          Benachrichtigungen sind auf diesem Gerät nicht eingerichtet.
+        </Text>
+        <Text style={styles.note}>
+          Diese Installation der App kann keine Mitteilungen empfangen, solange sie geschlossen ist. Ist die App
+          geöffnet, sehen Sie neue Reservierungen, Absagen und angekommene Gäste weiterhin sofort.
+        </Text>
+      </>
+    );
+  }
+
+  if (state.status === 'no-server-setup') {
+    return (
+      <>
+        <Text style={styles.statement} testID="push-server-off">
+          Benachrichtigungen sind noch nicht eingerichtet.
+        </Text>
+        <Text style={styles.note}>
+          Platzeo verschickt zurzeit keine Mitteilungen an Geräte. Ist die App geöffnet, sehen Sie neue
+          Reservierungen, Absagen und angekommene Gäste weiterhin sofort.
+        </Text>
+      </>
+    );
+  }
+
+  if (state.status === 'not-allowed') {
+    return (
+      <>
+        <Text style={styles.statement} testID="push-not-allowed">
+          Dieses Gerät erhält keine Benachrichtigungen, weil es keine Reservierungen sehen darf.
+        </Text>
+        <Text style={styles.note}>
+          Ihre Restaurantleitung kann die Rechte dieses Geräts im Dashboard unter „Geräte“ ändern.
+        </Text>
+      </>
+    );
+  }
+
+  if (state.status === 'error') {
+    return (
+      <>
+        <Text style={styles.statement} testID="push-error">
+          {state.message ?? 'Die Benachrichtigungen konnten nicht eingerichtet werden.'}
+        </Text>
+        <View style={styles.buttonRow}>
+          <Button variant="secondary" onPress={() => void push.refresh()} testID="push-retry">
+            Erneut versuchen
+          </Button>
+        </View>
+      </>
+    );
+  }
+
+  const enabled = state.status !== 'off';
+  const prefs = state.preferences;
+
+  return (
+    <>
+      <ChoiceRow<'on' | 'off'>
+        label="Benachrichtigungen auf diesem Gerät"
+        testID="push-enabled"
+        value={enabled ? 'on' : 'off'}
+        onChange={(v) => void push.setEnabled(v === 'on')}
+        options={ON_OFF}
+      />
+      {state.status === 'off' ? (
+        <Text style={styles.note}>
+          Dieses Gerät wird nicht benachrichtigt. Andere Geräte Ihres Restaurants sind davon nicht betroffen.
+        </Text>
+      ) : null}
+
+      {state.status === 'blocked' ? (
+        <>
+          <Text style={[styles.note, { color: colors.error }]} testID="push-blocked">
+            Android zeigt Benachrichtigungen dieser App zurzeit nicht an.
+            {state.mustOpenSystemSettings ? ' Erlauben Sie sie in den Einstellungen des Geräts.' : ''}
+          </Text>
+          <View style={styles.buttonRow}>
+            {state.mustOpenSystemSettings ? (
+              <Button
+                variant="secondary"
+                onPress={() => Linking.openSettings().catch(() => {})}
+                testID="push-open-system-settings"
+              >
+                Einstellungen des Geräts öffnen
+              </Button>
+            ) : (
+              <Button variant="secondary" onPress={() => void push.setEnabled(true)} testID="push-allow">
+                Benachrichtigungen erlauben
+              </Button>
+            )}
+          </View>
+        </>
+      ) : null}
+
+      {enabled && prefs ? (
+        <>
+          {PUSH_KINDS.map(({ key, label }) => (
+            <ChoiceRow<'on' | 'off'>
+              key={key}
+              label={label}
+              testID={`push-${key}`}
+              value={prefs[key] ? 'on' : 'off'}
+              onChange={(v) => void push.setPreference(key, v === 'on')}
+              options={ON_OFF}
+            />
+          ))}
+          <ChoiceRow<'on' | 'off'>
+            label="Ruhe außerhalb der Öffnungszeiten"
+            testID="push-quietOutsideOpeningHours"
+            value={prefs.quietOutsideOpeningHours ? 'on' : 'off'}
+            onChange={(v) => void push.setPreference('quietOutsideOpeningHours', v === 'on')}
+            options={ON_OFF}
+          />
+          <Text style={styles.note}>
+            Mit „An“ kommt nichts, solange das Restaurant geschlossen ist. Eine Stunde vor und nach den
+            Öffnungszeiten wird weiter benachrichtigt. Die Auswahl gilt für dieses Gerät.
+          </Text>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Dev builds only, for a local server that records instead of sending: a
+ * made-up token, and a notification made on the device to try the tap.
+ */
+function DevPushTools() {
+  const styles = useStyles(makeStyles);
+  const { restaurant } = useAuth();
+  const [fake, setFake] = useState(false);
+
+  useEffect(() => {
+    hasDevPushToken().then(setFake);
+  }, []);
+
+  async function toggle() {
+    await setDevPushToken(!fake);
+    setFake(!fake);
+    await push.refresh();
+  }
+
+  async function notify() {
+    try {
+      const rows = await api.reservationsByDate(todayISO());
+      const first = rows.find((r) => r.status !== 'cancelled') ?? rows[0];
+      if (!first || !restaurant) {
+        toast.error('Heute gibt es keine Reservierung zum Zeigen.');
+        return;
+      }
+      const shown = await showDevNotification(first.id, restaurant.id);
+      if (!shown) toast.error('Android erlaubt dieser App keine Benachrichtigungen.');
+    } catch {
+      toast.error('Die Testbenachrichtigung konnte nicht gezeigt werden.');
+    }
+  }
+
+  return (
+    <>
+      <Text style={styles.fieldLabel}>Benachrichtigungen testen</Text>
+      <View style={styles.buttonRow}>
+        <Button variant="secondary" onPress={toggle} testID="dev-push-token">
+          {fake ? 'Test-Token entfernen' : 'Test-Token registrieren'}
+        </Button>
+        <Button variant="secondary" onPress={notify} testID="dev-push-notify">
+          Testbenachrichtigung zeigen
+        </Button>
+      </View>
+      <Text style={styles.note}>
+        Nur in Entwicklungs-Builds. Das Test-Token ist erfunden: Ein lokaler Server zeichnet damit auf, was er
+        gesendet hätte. Die Testbenachrichtigung entsteht auf dem Gerät und öffnet beim Antippen die erste
+        Reservierung von heute.
+      </Text>
+    </>
+  );
+}
+
 function Row({ label, value, testID }: { label: string; value: string; testID?: string }) {
   const styles = useStyles(makeStyles);
   return (
@@ -489,6 +747,12 @@ const makeStyles = (colors: Palette) =>
       fontFamily: fonts.sansMedium,
       fontSize: fontSize.sm,
       color: colors.onSurfaceVariant,
+    },
+    statement: {
+      fontFamily: fonts.sansMedium,
+      fontSize: fontSize.sm,
+      lineHeight: 20,
+      color: colors.onSurface,
     },
     note: {
       fontFamily: fonts.sans,

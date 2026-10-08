@@ -56,6 +56,14 @@
           "recordAudioAndroid": false
         }
       ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/splash-icon-white.png",
+          "color": "#14422b",
+          "defaultChannel": "reservations"
+        }
+      ],
       "./plugins/with-back-to-background",
       "./plugins/with-app-background",
       "./plugins/with-debug-overlay-permission"

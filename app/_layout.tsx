@@ -20,6 +20,7 @@ import {
 } from '@expo-google-fonts/manrope';
 import { api } from '../lib/api';
 import { AuthProvider, useAuth } from '../lib/auth-context';
+import { push } from '../lib/push';
 import { ThemeProvider, useTheme } from '../lib/theme-context';
 import { ToastHost } from '../components/ui/toast-host';
 
@@ -65,6 +66,7 @@ function ThemedRoot() {
       <SafeAreaProvider>
         <AuthProvider>
           <BrandSync />
+          <PushSync />
           <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
           {/* A stack, so Android Back returns from the scanner screens to
               the screen that opened them. */}
@@ -80,6 +82,30 @@ function ThemedRoot() {
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
+}
+
+/**
+ * Registers this device for push notifications while somebody is logged
+ * in: after the login and on every start (lib/push.ts). Not for a locked
+ * restaurant, whose routes all answer 403.
+ */
+function PushSync() {
+  const { user, restaurant, loading } = useAuth();
+  const userId = user?.id ?? null;
+  const restaurantId = restaurant?.id ?? null;
+  const locked = !!restaurant?.locked;
+
+  useEffect(() => {
+    push.start();
+  }, []);
+
+  useEffect(() => {
+    if (loading) return;
+    if (userId && restaurantId && !locked) void push.signedIn(restaurantId);
+    else push.signedOut();
+  }, [userId, restaurantId, locked, loading]);
+
+  return null;
 }
 
 /**

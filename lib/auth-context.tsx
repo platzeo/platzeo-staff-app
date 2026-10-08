@@ -16,6 +16,7 @@ import { setForbiddenHandler, setSessionLostHandler } from './api';
 import { has } from './permissions';
 import { MESSAGES, sessionEndMessage } from './errors';
 import { getSessionToken } from './session-store';
+import { push } from './push';
 
 // Re-validate the session against the server at most this often when the
 // app returns to the foreground. Every API call already surfaces 401/403,
@@ -167,7 +168,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
-    // End the session on the server first, while the token is still there.
+    // The server forgets the push token of this device and ends the
+    // session, in that order, while the session token is still there.
+    await push.forget();
     await endSessionOnServer();
     await clearSession();
     applySession(null);
