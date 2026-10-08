@@ -148,8 +148,8 @@ export const lightColors: Palette = {
 };
 
 export const darkColors: Palette = {
-  primary: '#256b47',
-  primaryContainer: '#2f7d55',
+  primary: '#1e5a3c',
+  primaryContainer: '#2a6f4b',
   onPrimary: '#ffffff',
   onPrimaryMuted: 'rgba(255,255,255,0.80)',
   onPrimaryFaint: 'rgba(255,255,255,0.16)',
@@ -231,6 +231,25 @@ export function withAlpha(hex: string, alpha: number): string {
   if (!m) return hex;
   return `rgba(${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}, ${alpha})`;
 }
+
+/**
+ * Background of a calendar day with `heat` from 0 (nothing) to 1 (the
+ * busiest day of the month), and whether it needs the strong text colour.
+ *
+ * The tint jumps over the middle strengths on purpose: on a half-strength
+ * green neither dark nor light text reaches a contrast of 4.5:1.
+ */
+export function heatColor(colors: Palette, heat: number): { background: string; strong: boolean } {
+  const h = Math.max(0, Math.min(1, heat));
+  const strong = h >= HEAT_STRONG_FROM;
+  const alpha = strong ? HEAT_STRONG_MIN_ALPHA + (h - HEAT_STRONG_FROM) * 0.45 : 0.12 + h * 0.5;
+  return { background: `rgba(${colors.heatRgb}, ${alpha.toFixed(2)})`, strong };
+}
+
+export const HEAT_STRONG_FROM = 0.6;
+/** Strongest tint that still carries normal text: 0.12 + 0.6 * 0.5. */
+export const HEAT_SOFT_MAX_ALPHA = 0.42;
+export const HEAT_STRONG_MIN_ALPHA = 0.72;
 
 export type ReservationStatusKey =
   | 'confirmed'

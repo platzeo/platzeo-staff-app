@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { borderRadius, fonts, fontSize, type Palette } from '../../lib/theme';
+import { borderRadius, fonts, fontSize, heatColor, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
 
 const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -109,12 +109,11 @@ export function MonthGrid({
             const isToday = iso === today;
             const isSelected = iso === selected;
             const heat = info?.heat ?? 0;
-            const strong = heat >= 0.55;
+            const tint = heat > 0 ? heatColor(colors, heat) : null;
+            const strong = tint?.strong ?? false;
             const background = isSelected
               ? colors.primary
-              : heat > 0
-                ? `rgba(${colors.heatRgb}, ${(0.14 + heat * 0.76).toFixed(2)})`
-                : colors.surfaceContainerLowest;
+              : (tint?.background ?? colors.surfaceContainerLowest);
             const foreground = isSelected
               ? colors.onPrimary
               : strong
