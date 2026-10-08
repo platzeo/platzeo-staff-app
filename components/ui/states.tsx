@@ -147,7 +147,9 @@ export function ErrorState({
       <Text style={styles.stateTitle}>
         {offline ? 'Keine Verbindung zum Server' : 'Die Daten konnten nicht geladen werden'}
       </Text>
-      <Text style={styles.stateHint}>{message}</Text>
+      <Text style={styles.stateHint}>
+        {offline ? 'Bitte prüfen Sie das WLAN. Die App versucht es von selbst weiter.' : message}
+      </Text>
       {onRetry ? (
         <View style={styles.stateAction}>
           <Button

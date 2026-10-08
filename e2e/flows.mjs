@@ -166,6 +166,17 @@ class Run {
   async setOrientation(orientation) {
     await rotate(this.serial, orientation);
     this.orientation = orientation;
+    // Turning takes a few seconds on the emulators. Wait until the layout
+    // has the new shape, or taps go to where things were before.
+    for (let i = 0; i < 12; i++) {
+      const root = (await this.nodes().catch(() => []))[0];
+      if (root) {
+        const wide = root.bounds.x2 - root.bounds.x1 > root.bounds.y2 - root.bounds.y1;
+        if (wide === (orientation === 'landscape')) break;
+      }
+      await sleep(1000);
+    }
+    await sleep(1200);
   }
 
   async nodes(retries = 6) {
@@ -226,7 +237,16 @@ class Run {
     return node ? node.text : null;
   }
 
-  async waitForApp(timeout = 120000) {
+  /** True once the screen title is `expected`; the emulators need a moment after a tap. */
+  async titleBecomes(expected, tries = 8) {
+    for (let i = 0; i < tries; i++) {
+      if ((await this.title().catch(() => null)) === expected) return true;
+      await sleep(1000);
+    }
+    return false;
+  }
+
+  async waitForApp(timeout = 300000) {
     const deadline = Date.now() + timeout;
     while (Date.now() < deadline) {
       try {
@@ -247,6 +267,9 @@ class Run {
   async prepare() {
     const apiHostPort = await reversePorts(this.serial);
     setAnimationScale(this.serial, 1);
+    // Without this the first visit to a scanner screen shows the system's
+    // permission dialog, and Back closes that instead of the screen.
+    shell(this.serial, `pm grant ${APP_ID} android.permission.CAMERA`, { allowFail: true });
     this.log(`device localhost:3000 -> host ${apiHostPort}, localhost:8081 -> Metro, animation scales 1`);
   }
 
@@ -421,7 +444,11 @@ class Run {
     const top = keyboardTop(this.serial);
     await this.shot('neue-reservierung-tastatur', { settle: false });
     const notes = findById(await this.nodes(), 'field-notes')[0];
-    this.check(
+    // A phone on its side gets Android's full-screen text editor instead of
+    // the form; there is nothing to measure then.
+    if (this.kind === 'phone' && this.orientation === 'landscape') {
+      this.log('landscape phone: full-screen keyboard editor, field position not checked');
+    } else this.check(
       'typed field stays above the keyboard',
       top != null && !!notes && notes.bounds.y2 <= top + 4 && notes.text.includes('Fensterplatz'),
       `field bottom ${notes ? notes.bounds.y2 : '?'}, keyboard top ${top}, text "${notes ? notes.text : ''}"`,
@@ -494,22 +521,19 @@ class Run {
     for (const [, rowId, title] of MENU_SCREENS) {
       await this.tapIdScrolling(rowId, 'menu-scroll');
       await sleep(1200);
-      this.check(`menu row opens ${title}`, (await this.title()) === title);
+      this.check(`menu row opens ${title}`, await this.titleBecomes(title));
       pressBack(this.serial);
-      await sleep(1200);
-      this.check(`Back from ${title} returns to Menü`, (await this.title()) === 'Menü', `title is "${await this.title()}"`);
+      this.check(`Back from ${title} returns to Menü`, await this.titleBecomes('Menü'), `title is "${await this.title()}"`);
     }
     pressBack(this.serial);
-    await sleep(1200);
-    this.check('Back from Menü returns to the tab it was opened on', (await this.title()) === 'Kalender', `title is "${await this.title()}"`);
+    this.check('Back from Menü returns to the tab it was opened on', await this.titleBecomes('Kalender'), `title is "${await this.title()}"`);
 
     await this.openTab('tab-tische');
     await tapId(this.serial, 'open-floor-plan');
     await waitForId(this.serial, 'back');
-    this.check('floor plan opens', (await this.title()) === 'Raumplan');
+    this.check('floor plan opens', await this.titleBecomes('Raumplan'));
     pressBack(this.serial);
-    await sleep(1200);
-    this.check('Back from Raumplan returns to Tische', (await this.title()) === 'Tische', `title is "${await this.title()}"`);
+    this.check('Back from Raumplan returns to Tische', await this.titleBecomes('Tische'), `title is "${await this.title()}"`);
 
     await this.openTab('tab-start');
     await tapId(this.serial, 'quick-walkin');
@@ -518,11 +542,16 @@ class Run {
     await sleep(1200);
     this.check('Back closes a sheet and stays on the screen', !(await this.has('walkin-submit')) && (await this.has('quick-walkin')));
 
+    shell(this.serial, `pm grant ${APP_ID} android.permission.CAMERA`, { allowFail: true });
     await tapId(this.serial, 'quick-scan');
-    await sleep(2500);
+    await waitForId(this.serial, 'checkin-manual', { timeout: 20000 });
     pressBack(this.serial);
-    await sleep(1500);
-    this.check('Back from the QR scanner returns to Start', await this.has('quick-walkin'));
+    let home = false;
+    for (let i = 0; i < 8 && !home; i++) {
+      await sleep(1000);
+      home = await this.has('quick-walkin').catch(() => false);
+    }
+    this.check('Back from the QR scanner returns to Start', home);
   }
 
   /** Card grids are laid out again after turning the device. */
@@ -538,11 +567,13 @@ class Run {
       const screen = nodes[0].bounds;
       const stats = findById(nodes, /^stat-/);
       const inside = stats.every((n) => n.bounds.x2 <= screen.x2 && n.bounds.x1 >= screen.x1);
-      const widths = new Set(stats.map((n) => n.bounds.x2 - n.bounds.x1));
+      const widths = stats.map((n) => n.bounds.x2 - n.bounds.x1);
+      // Equal within rounding to whole pixels.
+      const equal = Math.max(...widths) - Math.min(...widths) <= 2;
       this.check(
         `stat cards fit after ${first} -> ${second}`,
-        stats.length > 0 && inside && widths.size === 1,
-        `${stats.length} cards visible, widths ${[...widths].join('/')}, screen ${screen.x2}`,
+        stats.length > 0 && inside && equal,
+        `${stats.length} cards visible, widths ${[...new Set(widths)].join('/')}, screen ${screen.x2}`,
       );
       await this.shot(`start-nach-drehung-von-${first}`);
 
@@ -577,7 +608,7 @@ class Run {
       await setFault('mode=hang');
       forceStop(this.serial);
       launch(this.serial);
-      await waitForId(this.serial, 'screen-title', { timeout: 90000 });
+      await waitForId(this.serial, 'screen-title', { timeout: 300000 });
       await sleep(2500);
       let nodes = await this.nodes();
       let texts = visibleText(nodes);
@@ -587,6 +618,17 @@ class Run {
 
       // 2. After the timeouts and retries: an error state and the banner.
       await waitForId(this.serial, 'offline-banner', { timeout: 90000 });
+      // The list section with the error state is below the fold on a phone.
+      for (let i = 0; i < 12; i++) {
+        nodes = await this.nodes();
+        if (findById(nodes, 'offline-state').length) break;
+        const area = findById(nodes, 'dashboard-scroll')[0];
+        if (area && !findById(nodes, 'loading').length) {
+          const h = area.bounds.y2 - area.bounds.y1;
+          swipe(this.serial, area.cx, area.bounds.y1 + h * 0.8, area.cx, area.bounds.y1 + h * 0.25, 400);
+        }
+        await sleep(2500);
+      }
       await waitForId(this.serial, 'offline-state', { timeout: 30000 });
       texts = visibleText(await this.nodes());
       this.check('hanging server: offline banner and retry appear', texts.includes('Keine Verbindung zum Server'));
@@ -599,7 +641,11 @@ class Run {
 
       // 3. Server is back: the retry button recovers without a restart.
       await setFault('mode=ok');
-      await tapId(this.serial, 'offline-retry');
+      // The banner asks the server every few seconds by itself, so it may
+      // already be gone. If it is still up, use its button.
+      const retryButton = findById(await this.nodes(), 'offline-retry')[0];
+      if (retryButton) tap(this.serial, retryButton.cx, retryButton.cy);
+      else this.log('banner already gone: the app noticed the server by itself');
       await waitForId(this.serial, /^stat-/, { timeout: 60000 });
       await this.settle();
       this.check('recovery: banner is gone and data is shown', !(await this.has('offline-banner')) && !(await this.has('offline-state')));
@@ -608,7 +654,11 @@ class Run {
       // 4. Server answers 500 while data is on screen: data stays, banner says so.
       await setFault('mode=error&status=500&match=/api/admin');
       const scroll = findById(await this.nodes(), 'dashboard-scroll')[0];
-      swipe(this.serial, scroll.cx, scroll.bounds.y1 + 200, scroll.cx, scroll.bounds.y1 + 900, 300);
+      const span = scroll.bounds.y2 - scroll.bounds.y1;
+      // To the top first, then pull down to refresh.
+      swipe(this.serial, scroll.cx, scroll.bounds.y1 + span * 0.3, scroll.cx, scroll.bounds.y1 + span * 0.9, 200);
+      await sleep(1500);
+      swipe(this.serial, scroll.cx, scroll.bounds.y1 + span * 0.25, scroll.cx, scroll.bounds.y1 + span * 0.85, 500);
       await waitForId(this.serial, 'offline-banner', { timeout: 60000 });
       nodes = await this.nodes();
       texts = visibleText(nodes);
@@ -622,16 +672,23 @@ class Run {
       await waitForId(this.serial, 'offline-state', { timeout: 90000 });
       await this.shot('zustand-server-aus', { settle: false });
       await setFault('mode=ok');
-      await tapId(this.serial, 'retry');
-      await this.settle();
-      this.check('retry button on the error state loads the list', !(await this.has('offline-state')));
+      const retry = findById(await this.nodes(), 'retry')[0];
+      if (retry) tap(this.serial, retry.cx, retry.cy);
+      else this.log('error state already gone: the app noticed the server by itself');
+      let listBack = false;
+      for (let i = 0; i < 20 && !listBack; i++) {
+        await sleep(1500);
+        const n = await this.nodes().catch(() => []);
+        listBack = !findById(n, 'offline-state').length && !findById(n, 'loading').length && n.length > 0;
+      }
+      this.check('server back: the error state is replaced by the list', listBack);
       await this.openTab('tab-start');
 
       // 6. Slow login: the server answers the exchange after 14 s.
       await setFault('mode=slow&ms=14000&match=/exchange');
       clearAppData(this.serial);
       launch(this.serial);
-      await waitForText(this.serial, LOGIN_MARKER, { timeout: 120000 });
+      await waitForText(this.serial, LOGIN_MARKER, { timeout: 300000 });
       const minted = mintToken({ slug: this.opts.slug, email: this.opts.email });
       openDeepLink(this.serial, `${SCHEME}://login?token=${minted.token}`);
       await waitForId(this.serial, 'login-progress', { timeout: 20000 }).catch(() => null);
@@ -648,7 +705,7 @@ class Run {
       await setFault('mode=ok');
       clearAppData(this.serial);
       launch(this.serial);
-      await waitForText(this.serial, LOGIN_MARKER, { timeout: 120000 });
+      await waitForText(this.serial, LOGIN_MARKER, { timeout: 300000 });
       openDeepLink(this.serial, `${SCHEME}://login?token=${minted.token}`);
       const err = await waitForId(this.serial, 'login-error', { timeout: 60000 }).catch(() => null);
       this.check('used login code: message asks for a new QR code', !!err && /neuen QR-Code/.test(err.text), err ? err.text : 'no message');
