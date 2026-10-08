@@ -24,8 +24,12 @@ export function setSessionLostHandler(handler: SessionLostHandler | null) {
 
 // How long one attempt may take. Reads are retried, so they get a shorter
 // window than writes, which run exactly once.
-const READ_TIMEOUT_MS = 12_000;
+const READ_TIMEOUT_MS = 10_000;
 const WRITE_TIMEOUT_MS = 20_000;
+// No new attempt of a read starts after this long. A server that refuses
+// connections fails three times within a few seconds; one that hangs is
+// given up after two attempts, about 20 seconds, instead of three.
+const READ_BUDGET_MS = 15_000;
 // Pauses before the second and third attempt of a read.
 const RETRY_DELAYS_MS = [700, 1800];
 
@@ -64,7 +68,8 @@ async function attempt(url: string, init: RequestInit, timeoutMs: number): Promi
  *
  * - each attempt has a time limit, so nothing waits forever;
  * - reads (GET) are tried up to three times when the server cannot be
- *   reached, times out or answers 502/503/504. Writes are sent once: after a
+ *   reached, times out or answers 502/503/504, within a total budget of
+ *   about 20 seconds. Writes are sent once: after a
  *   timeout nobody knows whether the server acted on it, and sending a
  *   walk-in twice seats two parties;
  * - failures become an ApiError with a German sentence (lib/errors.ts);
@@ -86,9 +91,13 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   };
 
   let lastError: ApiError | null = null;
+  const startedAt = Date.now();
 
   for (let n = 0; n <= extraAttempts; n++) {
-    if (n > 0) await sleep(RETRY_DELAYS_MS[Math.min(n - 1, RETRY_DELAYS_MS.length - 1)]);
+    if (n > 0) {
+      if (Date.now() - startedAt > READ_BUDGET_MS) break;
+      await sleep(RETRY_DELAYS_MS[Math.min(n - 1, RETRY_DELAYS_MS.length - 1)]);
+    }
 
     let res: Response;
     try {
