@@ -33,7 +33,7 @@ export default function AdminLayout() {
   const { user, loading, expiresAt } = useAuth();
   const insets = useSafeAreaInsets();
   const netState = useNetState();
-  const { sideTabs, fontScale } = useLayout();
+  const { sideTabs, fontScale, width } = useLayout();
 
   if (loading) {
     return (
@@ -47,9 +47,11 @@ export default function AdminLayout() {
 
   const bottomInset = Math.max(insets.bottom, 8);
   const barContentHeight = 56;
-  // Tab labels follow the system font size only a little: four labels share
-  // the width of a phone, and "Reservierungen" is cut off beyond this.
-  const labelSize = Math.round(fontSize.tiny * Math.min(fontScale, 1.15));
+  // Four labels share the width of the bar, and "Reservierungen" at 11 px
+  // just fits a quarter of a phone. So the labels follow the system font
+  // size only where each tab is wide enough for it (tablets).
+  const roomy = !sideTabs && width / 4 >= 130;
+  const labelSize = roomy ? Math.round(fontSize.tiny * Math.min(fontScale, 1.3)) : fontSize.tiny;
 
   // A banner at the top takes over the status bar inset. Whatever is below
   // it (a second banner, the screen headers) must not add it again.
