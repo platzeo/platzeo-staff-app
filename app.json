@@ -55,7 +55,10 @@
           "cameraPermission": "Kamera wird für den QR-Code-Login benötigt.",
           "recordAudioAndroid": false
         }
-      ]
+      ],
+      "./plugins/with-back-to-background",
+      "./plugins/with-app-background",
+      "./plugins/with-debug-overlay-permission"
     ]
   }
 }
