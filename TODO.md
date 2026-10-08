@@ -126,7 +126,7 @@ screenshots: `../.full-pass/findings/staff-setup.md`,
 - [x] **S-005 P2** First build after the id change fails on a stale autolinking cache
 - [ ] **S-006 P2** App version differs between `app.json` and the native project **Awaiting independent check:** fixed in staff round 1 (per-finding commit, re-check and evidence in `../.full-pass/findings/staff-r1.md`).
 - [ ] **S-007 P2** Release manifest asks for permissions the app does not use **Awaiting independent check:** fixed in staff round 1 (per-finding commit, re-check and evidence in `../.full-pass/findings/staff-r1.md`).
-- [ ] **S-008 P1** "Nächste Reservierungen" shows yesterday's bookings after midnight (server side, in web/)
+- [x] **S-008 P1** "Nächste Reservierungen" shows yesterday's bookings after midnight (server side, in web/) **Verified:** re-run on build bf5f2d9: agent staffapi (not the author) found it fixed in web e3cad18; both routes take today from todayStr(), tests/unit/admin-today.test.ts (29 tests, clock before and after midnight Berlin, summer, winter, both DST dates) and no-utc-day.test.ts pass, and a sweep of every route the app calls found no UTC day.
 - [ ] **S-009 P1** Calendar on a phone puts days under the wrong weekday **Awaiting independent check:** fixed in staff round 1 (per-finding commit, re-check and evidence in `../.full-pass/findings/staff-r1.md`).
 - [ ] **S-010 P2** Calendar cells do not line up with the weekday header on the tablet **Awaiting independent check:** fixed in staff round 1 (per-finding commit, re-check and evidence in `../.full-pass/findings/staff-r1.md`).
 - [ ] **S-011 P1** Status filter chips on Tische are stretched, clipped or collapsed **Awaiting independent check:** fixed in staff round 1 (per-finding commit, re-check and evidence in `../.full-pass/findings/staff-r1.md`).
@@ -153,8 +153,8 @@ screenshots: `../.full-pass/findings/staff-setup.md`,
 - [ ] **R1-04 P2 staff app phone** Floor plan zoom reset itself every ten seconds. **Awaiting independent check:** fixed in 44d88bb; `run2/tablet-*-raumplan-vergroessert.png` show the zoomed plan
 - [ ] **R1-05 P2 staff app phone** Every visited screen kept polling in the background. **Awaiting independent check:** fixed in e48360d. Not measured again afterwards.
 - [ ] **R1-06 P1 staff app phone** "Abmelden" does not end the session on the server.
-- [ ] **R1-07 P1 api** The dashboard route also takes "today" in UTC.
-- [ ] **R1-08 P1 api** A lost answer to the login exchange spends the code.
+- [x] **R1-07 P1 api** The dashboard route also takes "today" in UTC. **Verified:** re-run on build bf5f2d9: agent staffapi (not the author) found it fixed in web e3cad18 together with S-008; the dashboard handler passes the midnight and DST cases of tests/unit/admin-today.test.ts.
+- [x] **R1-08 P1 api** A lost answer to the login exchange spends the code. **Verified:** re-run on build bf5f2d9: agent staffapi (not the author) found it fixed in web feefa0d; on :3300 a fresh code answered 200, the same code with the same fingerprint 200 with the same session, another fingerprint 401, and a repeat after the session ended 401.
 - [ ] **R1-09 P2 api** API errors are sentences in two languages, mostly without a code.
 - [ ] **R1-10 P2 staff app** Every walk-in creates a placeholder guest. (needs decision)
 - [ ] **R1-11 P2 staff app** Table status and seated reservations disagree. (needs decision)
