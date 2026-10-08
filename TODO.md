@@ -116,23 +116,43 @@ screenshots: `../.full-pass/findings/staff-setup.md`,
 - [ ] **S-003 P1** Old and new app both claim the login link (needs decision)
 - [ ] **S-004 P2** Web dev server is not reachable from an emulator
 - [x] **S-005 P2** First build after the id change fails on a stale autolinking cache
-- [ ] **S-006 P2** App version differs between `app.json` and the native project
-- [ ] **S-007 P2** Release manifest asks for permissions the app does not use
+- [ ] **S-006 P2** App version differs between `app.json` and the native project **Awaiting independent check:** fixed in staff round 1 (per-finding commit, re-check and evidence in `../.full-pass/findings/staff-r1.md`).
+- [ ] **S-007 P2** Release manifest asks for permissions the app does not use **Awaiting independent check:** fixed in staff round 1 (per-finding commit, re-check and evidence in `../.full-pass/findings/staff-r1.md`).
 - [ ] **S-008 P1** "Nächste Reservierungen" shows yesterday's bookings after midnight (server side, in web/)
-- [ ] **S-009 P1** Calendar on a phone puts days under the wrong weekday
-- [ ] **S-010 P2** Calendar cells do not line up with the weekday header on the tablet
-- [ ] **S-011 P1** Status filter chips on Tische are stretched, clipped or collapsed
-- [ ] **S-012 P1** Card grids keep the width of the previous orientation after rotating
-- [ ] **S-013 P1** Floor plan labels cover the tables, and the plan does not fit
-- [ ] **S-014 P2** Phone in landscape leaves little room for content (needs decision)
-- [ ] **S-015 P2** Large system font truncates labels
-- [ ] **S-016 P1** Android Back skips the screen you came from
-- [ ] **S-017 P1** Keyboard covers the lower fields of "Neue Reservierung"
-- [ ] **S-018 P1** A slow server turns login into "Aborted" and uses up the code
-- [ ] **S-019 P1** While requests hang, the dashboard says there is nothing today
-- [ ] **S-020 P2** "Today" follows the device clock, whatever its time zone (needs decision)
-- [ ] **S-021 P2** Role is shown in English
-- [ ] **S-022 P2** Date and time of a new reservation are typed as text
-- [ ] **S-023 P2** Labels and badges go against the owner's design rules
-- [ ] **S-024 P2** Icon buttons have no accessible name or test id
-- [ ] **S-025 P2** Dev build shows a keep-awake error after leaving with Back
+- [ ] **S-009 P1** Calendar on a phone puts days under the wrong weekday **Awaiting independent check:** fixed in staff round 1 (per-finding commit, re-check and evidence in `../.full-pass/findings/staff-r1.md`).
+- [ ] **S-010 P2** Calendar cells do not line up with the weekday header on the tablet **Awaiting independent check:** fixed in staff round 1 (per-finding commit, re-check and evidence in `../.full-pass/findings/staff-r1.md`).
+- [ ] **S-011 P1** Status filter chips on Tische are stretched, clipped or collapsed **Awaiting independent check:** fixed in staff round 1 (per-finding commit, re-check and evidence in `../.full-pass/findings/staff-r1.md`).
+- [ ] **S-012 P1** Card grids keep the width of the previous orientation after rotating **Awaiting independent check:** fixed in ad92120; rotation flow passes on the tablet, the table-card check did not complete on the phone.
+- [ ] **S-013 P1** Floor plan labels cover the tables, and the plan does not fit **Awaiting independent check:** fixed in ad92120 and 44d88bb (fit to content, zoom buttons); pinch and drag are coded but could not be exercised through adb.
+- [ ] **S-014 P2** Phone in landscape leaves little room for content (needs decision) **Awaiting independent check:** fixed in staff round 1 (per-finding commit, re-check and evidence in `../.full-pass/findings/staff-r1.md`).
+- [ ] **S-015 P2** Large system font truncates labels **Awaiting independent check:** fixed in staff round 1 (per-finding commit, re-check and evidence in `../.full-pass/findings/staff-r1.md`).
+- [ ] **S-016 P1** Android Back skips the screen you came from **Awaiting independent check:** fixed in staff round 1 (per-finding commit, re-check and evidence in `../.full-pass/findings/staff-r1.md`).
+- [ ] **S-017 P1** Keyboard covers the lower fields of "Neue Reservierung" **Awaiting independent check:** fixed in staff round 1 (per-finding commit, re-check and evidence in `../.full-pass/findings/staff-r1.md`).
+- [ ] **S-018 P1** A slow server turns login into "Aborted" and uses up the code **Awaiting independent check:** fixed in b7721d2 and c235272 on the app side; a lost answer to the exchange still spends the code (server, W-128).
+- [ ] **S-019 P1** While requests hang, the dashboard says there is nothing today **Awaiting independent check:** fixed in staff round 1 (per-finding commit, re-check and evidence in `../.full-pass/findings/staff-r1.md`).
+- [ ] **S-020 P2** "Today" follows the device clock, whatever its time zone (needs decision) **Awaiting independent check:** fixed in ad92120 (today from the server date in Europe/Berlin); only checked with the device already in Berlin time.
+- [ ] **S-021 P2** Role is shown in English **Awaiting independent check:** fixed in staff round 1 (per-finding commit, re-check and evidence in `../.full-pass/findings/staff-r1.md`).
+- [ ] **S-022 P2** Date and time of a new reservation are typed as text **Awaiting independent check:** fixed in staff round 1 (per-finding commit, re-check and evidence in `../.full-pass/findings/staff-r1.md`).
+- [ ] **S-023 P2** Labels and badges go against the owner's design rules **Awaiting independent check:** fixed in staff round 1 (per-finding commit, re-check and evidence in `../.full-pass/findings/staff-r1.md`).
+- [ ] **S-024 P2** Icon buttons have no accessible name or test id **Awaiting independent check:** fixed in staff round 1 (per-finding commit, re-check and evidence in `../.full-pass/findings/staff-r1.md`).
+- [ ] **S-025 P2** Dev build shows a keep-awake error after leaving with Back **Awaiting independent check:** could not be reproduced before the change; Back on Start now backgrounds the app. Unconfirmed.
+
+#### Found in staff round 1 (details: `../.full-pass/findings/staff-r1.md`, evidence `../.full-pass/evidence/staff-r1/`)
+
+- [ ] **R1-01 P1 staff app phone** Reservation sheet lost the guest after a status change. **Awaiting independent check:** fixed in ad92120 (guest and table are kept); re-checked in the `writes` flow
+- [ ] **R1-02 P2 staff app phone** Table sheet showed tag ids instead of names. **Awaiting independent check:** fixed in 7cb959a
+- [ ] **R1-03 P1 staff app phone** Floor plan was drawn with different scales for x and y. **Awaiting independent check:** fixed in ad92120
+- [ ] **R1-04 P2 staff app phone** Floor plan zoom reset itself every ten seconds. **Awaiting independent check:** fixed in 44d88bb; `run2/tablet-*-raumplan-vergroessert.png` show the zoomed plan
+- [ ] **R1-05 P2 staff app phone** Every visited screen kept polling in the background. **Awaiting independent check:** fixed in e48360d. Not measured again afterwards.
+- [ ] **R1-06 P1 staff app phone** "Abmelden" does not end the session on the server.
+- [ ] **R1-07 P1 api** The dashboard route also takes "today" in UTC.
+- [ ] **R1-08 P1 api** A lost answer to the login exchange spends the code.
+- [ ] **R1-09 P2 api** API errors are sentences in two languages, mostly without a code.
+- [ ] **R1-10 P2 staff app** Every walk-in creates a placeholder guest. (needs decision)
+- [ ] **R1-11 P2 staff app** Table status and seated reservations disagree. (needs decision)
+- [ ] **R1-12 P2 admin** Seeded floor plan labels are four to five times the editor's size.
+- [ ] **R1-13 P2 staff app phone** "QR-Code scannen" in Menü opened the login scanner. **Awaiting independent check:** fixed in ad92120 (now "Mit anderem QR-Code anmelden" with a line of explanation, last in the list)
+- [ ] **R1-14 P2 staff app phone** Guest QR screen had no way in without a working camera. **Awaiting independent check:** fixed in ad92120 ("Code eingeben" on the scanner and on the permission screen)
+- [ ] **R1-15 P2 staff app phone** Activity bookings: status through a system dialog, delete on long press. **Awaiting independent check:** fixed in ad92120 (detail sheet with named buttons, delete asks first)
+- [ ] **R1-16 P2 infra** The phone emulator runs out of memory under the flows.
+- [ ] **R1-17 P2 staff app** The dev build's memory grows while the flows run.
