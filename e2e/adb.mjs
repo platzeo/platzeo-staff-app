@@ -28,6 +28,10 @@ export function adb(serial, args, { allowFail = false } = {}) {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
       maxBuffer: 64 * 1024 * 1024,
+      // A `uiautomator dump` can hang for good while the screen animates,
+      // and then blocks every later adb call to that device.
+      timeout: 40000,
+      killSignal: 'SIGKILL',
     });
   } catch (err) {
     if (allowFail) return `${err.stdout || ''}${err.stderr || ''}`;
@@ -172,6 +176,8 @@ export function screenshot(serial, file) {
   mkdirSync(dirname(file), { recursive: true });
   const png = execFileSync(ADB, ['-s', serial, 'exec-out', 'screencap', '-p'], {
     maxBuffer: 64 * 1024 * 1024,
+    timeout: 40000,
+    killSignal: 'SIGKILL',
   });
   writeFileSync(file, png);
   return file;
@@ -201,7 +207,17 @@ export async function dumpUi(serial, { retries = 8 } = {}) {
     last = shell(serial, 'uiautomator dump /sdcard/window_dump.xml', { allowFail: true });
     if (/dumped to/.test(last)) {
       const xml = adb(serial, ['exec-out', 'cat', '/sdcard/window_dump.xml']);
-      return parseNodes(xml);
+      const nodes = parseNodes(xml);
+      // The emulators render in software and now and then show "System UI
+      // isn't responding". Tap "Wait" and look again.
+      const anr = nodes.some((n) => /isn't responding|reagiert nicht/.test(n.text));
+      const wait = anr && nodes.find((n) => /^(Wait|Warten)$/.test(n.text));
+      if (wait && i < retries - 1) {
+        tap(serial, wait.cx, wait.cy);
+        await sleep(2500);
+        continue;
+      }
+      return nodes;
     }
     await sleep(700);
   }
