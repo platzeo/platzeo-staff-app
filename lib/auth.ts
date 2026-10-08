@@ -2,7 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as Crypto from 'expo-crypto';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
-import { API_BASE } from './config';
+import { apiBase } from './config';
 import { noteServerTime } from './clock';
 import { ApiError, MESSAGES } from './errors';
 import { netStatus } from './net-status';
@@ -11,6 +11,7 @@ import {
   clearSession,
   DEVICE_FINGERPRINT_KEY,
   DEVICE_INFO_KEY,
+  PERMISSIONS_KEY,
   RESTAURANT_KEY,
   SESSION_EXPIRES_KEY,
   SESSION_LAST_VALIDATED_KEY,
@@ -87,11 +88,56 @@ export function roleLabel(user: Pick<User, 'role' | 'roleLabel'> | null | undefi
 export interface Restaurant {
   id: string;
   name: string;
+  /** Locked by the platform: every other call answers 403 TENANT_LOCKED. */
+  locked?: boolean;
 }
 
 export interface Device {
   id: string;
   name: string;
+  /** The set chosen for this device at pairing; null: no limit beyond the role. */
+  permissions?: string[] | null;
+}
+
+export interface Session {
+  user: User;
+  restaurant: Restaurant;
+  device: Device | null;
+  expiresAt: Date | null;
+  /**
+   * What this device may do (web/lib/permissions/catalogue.ts). Null when
+   * the server did not say, which only an old server does; the app then
+   * shows everything and lets the server refuse.
+   */
+  permissions: string[] | null;
+}
+
+function readPermissions(raw: unknown): string[] | null {
+  return Array.isArray(raw) ? raw.filter((p): p is string => typeof p === 'string') : null;
+}
+
+/** Keep what the server said about this session for the next cold start. */
+async function storeSession(data: {
+  user: User;
+  restaurant: Restaurant;
+  device?: Device | null;
+  expiresAt?: string | null;
+  permissions: string[] | null;
+}) {
+  await SecureStore.setItemAsync(USER_KEY, JSON.stringify(data.user));
+  await SecureStore.setItemAsync(RESTAURANT_KEY, JSON.stringify(data.restaurant));
+  if (data.device) {
+    await SecureStore.setItemAsync(DEVICE_INFO_KEY, JSON.stringify(data.device));
+  }
+  if (data.expiresAt) {
+    await SecureStore.setItemAsync(SESSION_EXPIRES_KEY, data.expiresAt);
+  }
+  if (data.permissions) {
+    await SecureStore.setItemAsync(PERMISSIONS_KEY, JSON.stringify(data.permissions));
+  } else {
+    await SecureStore.deleteItemAsync(PERMISSIONS_KEY);
+  }
+  await SecureStore.setItemAsync(SESSION_LAST_VALIDATED_KEY, String(Date.now()));
 }
 
 export class DeviceLockedError extends Error {
@@ -140,12 +186,7 @@ async function getDeviceMetadata() {
 /**
  * Exchange a QR login token for a session, registering this device in the process.
  */
-export async function exchangeQrToken(token: string): Promise<{
-  user: User;
-  restaurant: Restaurant;
-  device: Device | null;
-  expiresAt: Date | null;
-}> {
+export async function exchangeQrToken(token: string): Promise<Session> {
   const device = await getDeviceMetadata();
 
   let data: any;
@@ -182,22 +223,16 @@ export async function exchangeQrToken(token: string): Promise<{
     user: { ...data.user, roleLabel: data.roleLabel ?? data.user?.roleLabel ?? null },
   };
 
+  const permissions = readPermissions(data.permissions);
   await SecureStore.setItemAsync(SESSION_TOKEN_KEY, data.sessionToken);
-  await SecureStore.setItemAsync(USER_KEY, JSON.stringify(data.user));
-  await SecureStore.setItemAsync(RESTAURANT_KEY, JSON.stringify(data.restaurant));
-  if (data.device) {
-    await SecureStore.setItemAsync(DEVICE_INFO_KEY, JSON.stringify(data.device));
-  }
-  if (data.expiresAt) {
-    await SecureStore.setItemAsync(SESSION_EXPIRES_KEY, data.expiresAt);
-  }
-  await SecureStore.setItemAsync(SESSION_LAST_VALIDATED_KEY, String(Date.now()));
+  await storeSession({ ...data, permissions });
 
   return {
     user: data.user,
     restaurant: data.restaurant,
     device: data.device ?? null,
     expiresAt: data.expiresAt ? new Date(data.expiresAt) : null,
+    permissions,
   };
 }
 
@@ -209,17 +244,12 @@ export async function exchangeQrToken(token: string): Promise<{
  * - anything else (5xx, 429, other 403s, timeouts, no network) → treat as
  *   transient and fall back to the cached session, bounded by MAX_OFFLINE_MS.
  */
-export async function validateSession(): Promise<{
-  user: User;
-  restaurant: Restaurant;
-  device: Device | null;
-  expiresAt: Date | null;
-} | null> {
+export async function validateSession(): Promise<Session | null> {
   const sessionToken = await SecureStore.getItemAsync(SESSION_TOKEN_KEY);
   if (!sessionToken) return null;
 
   try {
-    const res = await fetchWithTimeout(`${API_BASE}/api/admin/staff-app/session`, {
+    const res = await fetchWithTimeout(`${apiBase()}/api/admin/staff-app/session`, {
       headers: { Authorization: `Bearer ${sessionToken}` },
     });
     noteServerTime(res.headers.get('date'));
@@ -253,21 +283,15 @@ export async function validateSession(): Promise<{
       ...raw,
       user: { ...raw.user, roleLabel: raw.roleLabel ?? raw.user?.roleLabel ?? null } as User,
     };
-    await SecureStore.setItemAsync(USER_KEY, JSON.stringify(data.user));
-    await SecureStore.setItemAsync(RESTAURANT_KEY, JSON.stringify(data.restaurant));
-    if (data.device) {
-      await SecureStore.setItemAsync(DEVICE_INFO_KEY, JSON.stringify(data.device));
-    }
-    if (data.expiresAt) {
-      await SecureStore.setItemAsync(SESSION_EXPIRES_KEY, data.expiresAt);
-    }
-    await SecureStore.setItemAsync(SESSION_LAST_VALIDATED_KEY, String(Date.now()));
+    const permissions = readPermissions(data.permissions);
+    await storeSession({ ...data, permissions });
 
     return {
       user: data.user,
       restaurant: data.restaurant,
       device: data.device ?? null,
       expiresAt: data.expiresAt ? new Date(data.expiresAt) : null,
+      permissions,
     };
   } catch (err) {
     if (err instanceof DeviceLockedError) throw err;
@@ -280,18 +304,14 @@ export async function validateSession(): Promise<{
 /**
  * Get locally cached session (for offline use).
  */
-export async function getStoredSession(): Promise<{
-  user: User;
-  restaurant: Restaurant;
-  device: Device | null;
-  expiresAt: Date | null;
-} | null> {
+export async function getStoredSession(): Promise<Session | null> {
   const userJson = await SecureStore.getItemAsync(USER_KEY);
   const token = await SecureStore.getItemAsync(SESSION_TOKEN_KEY);
   const restaurantJson = await SecureStore.getItemAsync(RESTAURANT_KEY);
   const deviceJson = await SecureStore.getItemAsync(DEVICE_INFO_KEY);
   const expiresAtStr = await SecureStore.getItemAsync(SESSION_EXPIRES_KEY);
   const lastValidatedStr = await SecureStore.getItemAsync(SESSION_LAST_VALIDATED_KEY);
+  const permissionsJson = await SecureStore.getItemAsync(PERMISSIONS_KEY);
 
   if (!userJson || !token) return null;
 
@@ -308,5 +328,26 @@ export async function getStoredSession(): Promise<{
     restaurant: restaurantJson ? JSON.parse(restaurantJson) : { id: '', name: '' },
     device: deviceJson ? JSON.parse(deviceJson) : null,
     expiresAt: expiresAtStr ? new Date(expiresAtStr) : null,
+    permissions: permissionsJson ? readPermissions(JSON.parse(permissionsJson)) : null,
   };
+}
+
+/**
+ * Tell the server that this device logs out, so the session token stops
+ * working there too. Best effort: the local session is cleared either way.
+ * A server without this route answers 405, which is ignored.
+ */
+export async function endSessionOnServer(): Promise<boolean> {
+  try {
+    await request<unknown>('/api/admin/staff-app/session', {
+      method: 'DELETE',
+      silent: true,
+      retries: 0,
+      timeoutMs: 5000,
+      keepSessionOnAuthError: true,
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }

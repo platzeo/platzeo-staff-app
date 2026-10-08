@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { ChevronLeft, ChevronRight } from 'lucide-react-native';
+import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
 import { UpcomingList } from '../../components/dashboard/upcoming-list';
 import { ReservationDetailSheet } from '../../components/reservations/reservation-detail-sheet';
@@ -10,9 +10,15 @@ import { Button } from '../../components/ui/button';
 import { IconButton } from '../../components/ui/icon-button';
 import { MonthGrid, monthLabel, monthWeeks, type DayInfo } from '../../components/ui/month-grid';
 import { Screen, ScreenScroll, useContentInsets } from '../../components/ui/screen';
-import { ErrorState, Skeleton } from '../../components/ui/states';
+import { ErrorState, NoAccessState, Skeleton } from '../../components/ui/states';
+import { TwoPane } from '../../components/ui/two-pane';
 import { api, Reservation } from '../../lib/api';
+import { useAuth } from '../../lib/auth-context';
 import { formatDateFull, todayISO } from '../../lib/dates';
+import { useAppEvent } from '../../lib/events';
+import { useLayout } from '../../lib/layout';
+import { PERMISSION } from '../../lib/permissions';
+import { useReservationActions } from '../../lib/reservation-actions';
 import { useQuery } from '../../lib/use-query';
 import { fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles } from '../../lib/theme-context';
@@ -23,21 +29,34 @@ export default function CalendarScreen() {
   const today = todayISO();
   const [year, setYear] = useState(() => Number(today.slice(0, 4)));
   const [month, setMonth] = useState(() => Number(today.slice(5, 7)));
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const { twoPane } = useLayout();
+  const { can } = useAuth();
+  const mayRead = can(PERMISSION.reservationsReadAll);
+  const mayCreate = can(PERMISSION.reservationsCreate);
+  const [pickedDate, setPickedDate] = useState<string | null>(null);
+  // Next to the month a tablet shows today until another day is picked or
+  // the pane is closed. A phone opens a day only when it is tapped.
+  const [showToday, setShowToday] = useState(true);
+  const selectedDate = pickedDate ?? (twoPane && showToday ? today : null);
+  const setSelectedDate = (iso: string | null) => {
+    setPickedDate(iso);
+    if (iso === null) setShowToday(false);
+  };
   const [detailId, setDetailId] = useState<string | null>(null);
   const [newOpen, setNewOpen] = useState(false);
   // Height left for the grid, so a month fits without scrolling where the
   // screen is tall enough.
   const [bodyHeight, setBodyHeight] = useState(0);
 
-  const summary = useQuery(() => api.reservationSummary(year, month), [year, month]);
+  const summary = useQuery(() => api.reservationSummary(year, month), [year, month], { enabled: mayRead });
   const counts = summary.data;
 
   const day = useQuery<Reservation[]>(
     () => api.reservationsByDate(selectedDate as string),
     [selectedDate],
-    { enabled: !!selectedDate },
+    { enabled: !!selectedDate && mayRead },
   );
+  const actions = useReservationActions();
 
   const maxCount = useMemo(() => Math.max(1, ...Object.values(counts ?? {})), [counts]);
 
@@ -76,10 +95,84 @@ export default function CalendarScreen() {
     summary.reload();
     if (selectedDate) day.reload();
   }
+  useAppEvent('reservations-changed', reloadAfterWrite);
+
+  if (!mayRead) {
+    return (
+      <Screen>
+        <ScreenHeader title="Kalender" />
+        <NoAccessState what="den Kalender" />
+      </Screen>
+    );
+  }
 
   return (
     <Screen>
       <ScreenHeader title="Kalender" subtitle="Reservierungen pro Tag" />
+
+      <TwoPane
+        split="main"
+        placeholder={{
+          icon: CalendarDays,
+          title: 'Kein Tag gewählt',
+          hint: 'Tippen Sie im Monat auf einen Tag. Seine Reservierungen erscheinen hier.',
+        }}
+        detail={
+          <>
+            <Sheet
+              visible={!!selectedDate}
+              onClose={() => {
+                setDetailId(null);
+                setSelectedDate(null);
+              }}
+              testID="day-sheet"
+              title={selectedDate ? formatDateFull(selectedDate, true) : ''}
+              subtitle={
+                day.status === 'ready'
+                  ? day.data?.length === 1
+                    ? '1 Reservierung'
+                    : `${day.data?.length ?? 0} Reservierungen`
+                  : undefined
+              }
+              footer={
+                selectedDate && selectedDate >= today && mayCreate ? (
+                  <Button onPress={() => setNewOpen(true)} variant="primary" fullWidth testID="day-new-reservation">
+                    Reservierung anlegen
+                  </Button>
+                ) : undefined
+              }
+            >
+              {day.status === 'error' ? (
+                <ErrorState plain message={day.error ?? ''} offline={day.offline} onRetry={day.refresh} />
+              ) : (
+                <UpcomingList
+                  plain
+                  items={day.data ?? []}
+                  loading={day.status === 'loading'}
+                  emptyText="Keine Reservierungen an diesem Tag"
+                  swipe={{ allowed: actions.allowed, onAction: (r, next) => void actions.change(r, next) }}
+                  onPressItem={setDetailId}
+                />
+              )}
+            </Sheet>
+
+            <ReservationDetailSheet
+              visible={!!detailId}
+              reservationId={detailId}
+              onClose={() => setDetailId(null)}
+              onChanged={reloadAfterWrite}
+              stacked={!!selectedDate}
+            />
+            <NewReservationModal
+              visible={newOpen}
+              initialDate={selectedDate ?? undefined}
+              onClose={() => setNewOpen(false)}
+              onCreated={reloadAfterWrite}
+              stacked={!!selectedDate}
+            />
+          </>
+        }
+      >
 
       <View style={[styles.monthRow, sides]}>
         <IconButton icon={ChevronLeft} label="Vorheriger Monat" testID="month-prev" onPress={() => shift(-1)} />
@@ -109,9 +202,14 @@ export default function CalendarScreen() {
             year={year}
             month={month}
             today={today}
+            selected={twoPane ? selectedDate : null}
             dayInfo={dayInfo}
             cellHeight={cellHeight}
-            onSelect={setSelectedDate}
+            onSelect={(iso) => {
+              setDetailId(null);
+              setNewOpen(false);
+              setSelectedDate(iso);
+            }}
           />
 
           {summary.status === 'loading' ? (
@@ -137,51 +235,7 @@ export default function CalendarScreen() {
         </ScreenScroll>
       </View>
 
-      <Sheet
-        visible={!!selectedDate}
-        onClose={() => setSelectedDate(null)}
-        testID="day-sheet"
-        title={selectedDate ? formatDateFull(selectedDate, true) : ''}
-        subtitle={
-          day.status === 'ready'
-            ? day.data?.length === 1
-              ? '1 Reservierung'
-              : `${day.data?.length ?? 0} Reservierungen`
-            : undefined
-        }
-        footer={
-          selectedDate && selectedDate >= today ? (
-            <Button onPress={() => setNewOpen(true)} variant="primary" fullWidth testID="day-new-reservation">
-              Reservierung anlegen
-            </Button>
-          ) : undefined
-        }
-      >
-        {day.status === 'error' ? (
-          <ErrorState plain message={day.error ?? ''} offline={day.offline} onRetry={day.refresh} />
-        ) : (
-          <UpcomingList
-            plain
-            items={day.data ?? []}
-            loading={day.status === 'loading'}
-            emptyText="Keine Reservierungen an diesem Tag"
-            onPressItem={setDetailId}
-          />
-        )}
-      </Sheet>
-
-      <ReservationDetailSheet
-        visible={!!detailId}
-        reservationId={detailId}
-        onClose={() => setDetailId(null)}
-        onChanged={reloadAfterWrite}
-      />
-      <NewReservationModal
-        visible={newOpen}
-        initialDate={selectedDate ?? undefined}
-        onClose={() => setNewOpen(false)}
-        onCreated={reloadAfterWrite}
-      />
+      </TwoPane>
     </Screen>
   );
 }

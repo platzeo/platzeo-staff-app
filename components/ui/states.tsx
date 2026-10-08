@@ -1,6 +1,6 @@
 import { ReactNode, useEffect, useRef } from 'react';
 import { Animated, DimensionValue, StyleSheet, Text, View, ViewStyle } from 'react-native';
-import { CloudOff, RefreshCw, TriangleAlert } from 'lucide-react-native';
+import { CloudOff, Lock, RefreshCw, TriangleAlert } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { Button } from './button';
 import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
@@ -122,6 +122,25 @@ export function EmptyState({ icon: Icon, title, hint, action, plain, testID = 'e
   );
 }
 
+/**
+ * A screen this device may not use. The tabs and menu rows that lead to it
+ * are hidden, so this only shows when the rights changed while the screen
+ * was open, or after a deep link.
+ */
+export function NoAccessState({ what }: { what: string }) {
+  const styles = useStyles(makeStyles);
+  return (
+    <View style={styles.noAccess}>
+      <EmptyState
+        icon={Lock}
+        title={`Dieses Gerät darf ${what} nicht ansehen`}
+        hint="Ihre Restaurantleitung kann das im Dashboard unter „Geräte“ ändern."
+        testID="no-access"
+      />
+    </View>
+  );
+}
+
 export function ErrorState({
   message,
   offline,
@@ -221,5 +240,8 @@ const makeStyles = (colors: Palette) =>
     },
     stateAction: {
       marginTop: spacing.sm,
+    },
+    noAccess: {
+      padding: spacing.lg,
     },
   });

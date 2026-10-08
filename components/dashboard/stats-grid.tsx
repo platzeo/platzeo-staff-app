@@ -21,6 +21,8 @@ interface StatsGridProps {
   covers?: number;
   freeTables?: number;
   totalTables?: number;
+  /** False for a device that may not see the tables: the card is left out. */
+  showTables?: boolean;
   pending?: number;
   /** First load is running: draw placeholders instead of numbers. */
   loading?: boolean;
@@ -35,6 +37,7 @@ export function StatsGrid({
   covers,
   freeTables,
   totalTables,
+  showTables = true,
   pending,
   loading,
   unavailable,
@@ -47,7 +50,7 @@ export function StatsGrid({
   const [width, setWidth] = useState(0);
   const { itemWidth } = gridColumns(width, 150, GAP, 4);
 
-  const stats: Stat[] = [
+  const all: (Stat | null)[] = [
     {
       key: 'reservations',
       label: 'Reservierungen',
@@ -64,14 +67,16 @@ export function StatsGrid({
       icon: Users,
       color: colors.tertiary,
     },
-    {
-      key: 'free-tables',
-      label: 'Freie Tische',
-      value: freeTables,
-      sub: totalTables != null && !loading && !unavailable ? `von ${totalTables}` : undefined,
-      icon: Armchair,
-      color: colors.statusSeated,
-    },
+    showTables
+      ? {
+          key: 'free-tables',
+          label: 'Freie Tische',
+          value: freeTables,
+          sub: totalTables != null && !loading && !unavailable ? `von ${totalTables}` : undefined,
+          icon: Armchair,
+          color: colors.statusSeated,
+        }
+      : null,
     {
       key: 'pending',
       label: 'Offene Anfragen',
@@ -81,6 +86,7 @@ export function StatsGrid({
       color: colors.statusPending,
     },
   ];
+  const stats = all.filter((x): x is Stat => x !== null);
 
   return (
     <View

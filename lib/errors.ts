@@ -6,6 +6,7 @@
  * the order here is: code, then known English sentences, then a German
  * sentence from the server as it is, then the HTTP status.
  */
+import { refusedMessage } from './permissions';
 
 export type ErrorKind =
   | 'offline'
@@ -62,6 +63,9 @@ export const MESSAGES = {
   rate_limited: 'Zu viele Anfragen. Bitte warten Sie einen Moment.',
   server: 'Der Server meldet einen Fehler. Bitte versuchen Sie es gleich noch einmal.',
   unknown: 'Das hat nicht funktioniert. Bitte versuchen Sie es erneut.',
+  /** Shown on the login screen after the server ended the session. */
+  sessionEnded:
+    'Die Sitzung dieses Geräts wurde beendet oder ist abgelaufen. Bitte melden Sie sich mit einem neuen QR-Code aus dem Dashboard an.',
   /** A write that timed out may or may not have reached the server. */
   writeUncertain:
     'Der Server hat nicht geantwortet. Bitte prüfen Sie, ob die Änderung gespeichert wurde, bevor Sie es erneut versuchen.',
@@ -79,7 +83,7 @@ const BY_CODE: Record<string, string> = {
   NO_RESTAURANT: 'Diesem Gerät ist kein Restaurant mehr zugeordnet. Bitte melden Sie sich neu an.',
   TENANT_LOCKED: 'Dieses Restaurant ist gesperrt. Bitte wenden Sie sich an den Platzeo-Support.',
   BILLING_PAUSED:
-    'Das Abonnement ist pausiert. Neue Reservierungen können derzeit nicht eingetragen werden.',
+    'Das Abonnement des Restaurants ist pausiert. Neue Reservierungen und Walk-ins können erst wieder eingetragen werden, wenn ein Tarif aktiv ist. Bestehende Reservierungen bleiben bearbeitbar.',
   LOYALTY_ADDON_REQUIRED: 'Das Treueprogramm ist für dieses Restaurant nicht gebucht.',
 };
 
@@ -143,6 +147,8 @@ export function errorFromResponse(status: number, body: unknown): ApiError {
   let message: string | undefined;
 
   if (locked) message = MESSAGES.locked;
+  // A missing permission: say which one, when the server names it.
+  if (!message && code === 'FORBIDDEN') message = refusedMessage(data.permission) ?? undefined;
   if (!message && code) message = BY_CODE[code];
   if (!message && serverSentence) message = BY_SERVER_SENTENCE[serverSentence.toLowerCase()];
   if (!message && serverSentence && status < 500 && looksGerman(serverSentence)) {

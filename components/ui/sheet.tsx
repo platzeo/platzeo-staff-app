@@ -1,13 +1,16 @@
-import { ReactNode, useEffect, useState } from 'react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
 import {
+  BackHandler,
   LayoutChangeEvent,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from 'react-native';
+import { useIsFocused } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Gesture,
@@ -22,9 +25,11 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { X } from 'lucide-react-native';
+import { ArrowLeft, X } from 'lucide-react-native';
 import { ToastHost } from './toast-host';
+import { useInPane } from './two-pane';
 import { useKeyboardOverlap } from '../../lib/keyboard';
+import { useLayout } from '../../lib/layout';
 import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
 
@@ -42,9 +47,150 @@ interface SheetProps {
   footer?: ReactNode;
   scrollable?: boolean;
   testID?: string;
+  /**
+   * In the right-hand pane of a tablet: this sheet lies on top of another
+   * one (a reservation on top of a day's list), so closing it goes back
+   * and the button is an arrow instead of a cross.
+   */
+  stacked?: boolean;
+  /**
+   * In the right-hand pane: this content is always there (a settings
+   * section, the account summary), so it has no close button and Android
+   * Back leaves the screen instead of emptying the pane.
+   */
+  persistent?: boolean;
 }
 
-export function Sheet({
+/**
+ * A bottom sheet on a phone. Inside the right-hand pane of a two-pane
+ * screen (see TwoPane) the same component fills that pane instead: same
+ * title, body, footer and test ids, no backdrop and no drag handle.
+ */
+export function Sheet(props: SheetProps) {
+  const inPane = useInPane();
+  return inPane ? <PaneSheet {...props} /> : <ModalSheet {...props} />;
+}
+
+function PaneSheet({
+  visible,
+  onClose,
+  title,
+  subtitle,
+  children,
+  footer,
+  scrollable = true,
+  testID = 'sheet',
+  stacked,
+  persistent,
+}: SheetProps) {
+  const { colors } = useTheme();
+  const styles = useStyles(makeStyles);
+  const insets = useSafeAreaInsets();
+  const { sideTabs } = useLayout();
+  const focused = useIsFocused();
+  const rootRef = useRef<View>(null);
+  // Bottom edge of the pane in window coordinates: the keyboard covers
+  // whatever lies below its top edge.
+  const [bottomY, setBottomY] = useState(0);
+  const keyboardOverlap = useKeyboardOverlap(bottomY);
+
+  // Android Back closes what is open in the pane before it leaves the
+  // screen, like it closes a sheet on a phone.
+  useEffect(() => {
+    if (!visible || !focused || persistent) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [visible, focused, persistent, onClose]);
+
+  if (!visible) return null;
+
+  const CloseIcon = stacked ? ArrowLeft : X;
+
+  return (
+    <View
+      ref={rootRef}
+      style={[styles.paneRoot, { paddingBottom: keyboardOverlap > 0 ? keyboardOverlap : 0 }]}
+      testID={testID}
+      onLayout={() => {
+        // The pane fills its container, so its size does not depend on the
+        // padding added for the keyboard below.
+        rootRef.current?.measureInWindow((_x, y, _w, h) => {
+          const next = Math.round(y + h);
+          if (Math.abs(next - bottomY) > 1) setBottomY(next);
+        });
+      }}
+    >
+      <View style={[styles.header, styles.paneHeader, stacked && styles.paneHeaderStacked]}>
+        {stacked ? (
+          <Pressable
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel="Zurück"
+            testID={`${testID}-close`}
+            style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.7 }]}
+            hitSlop={10}
+          >
+            <CloseIcon size={20} color={colors.onSurfaceVariant} />
+          </Pressable>
+        ) : null}
+        <View style={{ flex: 1 }}>
+          {title ? (
+            <Text style={styles.title} accessibilityRole="header" testID={`${testID}-title`}>
+              {title}
+            </Text>
+          ) : null}
+          {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+        </View>
+        {stacked || persistent ? null : (
+          <Pressable
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel="Schließen"
+            testID={`${testID}-close`}
+            style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.7 }]}
+            hitSlop={10}
+          >
+            <CloseIcon size={20} color={colors.onSurfaceVariant} />
+          </Pressable>
+        )}
+      </View>
+      {scrollable ? (
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={styles.bodyPadding}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          testID={`${testID}-scroll`}
+        >
+          {children}
+        </ScrollView>
+      ) : (
+        <View style={[styles.bodyPadding, { flex: 1 }]}>{children}</View>
+      )}
+      {footer ? (
+        <View
+          style={[
+            styles.footer,
+            {
+              // Below the pane is the tab bar (portrait) or the edge of the
+              // screen with the system's bar (landscape, rail on the left).
+              paddingBottom:
+                keyboardOverlap > 0 ? spacing.sm : sideTabs ? Math.max(insets.bottom, spacing.md) : spacing.md,
+            },
+          ]}
+        >
+          {footer}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function ModalSheet({
   visible,
   onClose,
   title,
@@ -287,5 +433,17 @@ const makeStyles = (colors: Palette) =>
       paddingTop: spacing.md,
       backgroundColor: colors.surface,
       gap: spacing.sm,
+    },
+    // The same sheet, filling the right-hand pane of a two-pane screen.
+    paneRoot: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: colors.surface,
+    },
+    paneHeader: {
+      paddingTop: spacing.md,
+      alignItems: 'center',
+    },
+    paneHeaderStacked: {
+      gap: spacing.sm + 4,
     },
   });

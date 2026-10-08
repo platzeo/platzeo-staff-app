@@ -5,34 +5,42 @@ import {
   Restaurant,
   Device,
   DeviceLockedError,
+  Session,
   validateSession,
   exchangeQrToken,
   clearSession,
+  endSessionOnServer,
 } from './auth';
-import { setSessionLostHandler } from './api';
+import { setForbiddenHandler, setSessionLostHandler } from './api';
+import { has } from './permissions';
+import { MESSAGES } from './errors';
+import { getSessionToken } from './session-store';
 
 // Re-validate the session against the server at most this often when the
 // app returns to the foreground. Every API call already surfaces 401/403,
 // so this only needs to catch devices that sat idle on the dashboard.
 const REVALIDATE_MIN_INTERVAL_MS = 60 * 1000;
 
-type Session = {
-  user: User;
-  restaurant: Restaurant;
-  device: Device | null;
-  expiresAt: Date | null;
-};
-
 interface AuthContextType {
   user: User | null;
   restaurant: Restaurant | null;
   device: Device | null;
   expiresAt: Date | null;
+  /** Effective permission keys of this device; null when unknown. */
+  permissions: string[] | null;
+  /** True when this device may do what `key` names (lib/permissions.ts). */
+  can: (key: string) => boolean;
   loading: boolean;
   lockedMessage: string | null;
-  loginWithQr: (token: string) => Promise<void>;
+  /** Why the last session ended, when the server ended it. */
+  endedMessage: string | null;
+  /** Resolves to the permissions of the new session. */
+  loginWithQr: (token: string) => Promise<string[] | null>;
   logout: () => Promise<void>;
   dismissLocked: () => void;
+  dismissEnded: () => void;
+  /** Ask the server again who this device is and what it may do. */
+  refreshSession: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType>({
@@ -40,11 +48,16 @@ const AuthContext = createContext<AuthContextType>({
   restaurant: null,
   device: null,
   expiresAt: null,
+  permissions: null,
+  can: () => true,
   loading: true,
   lockedMessage: null,
-  loginWithQr: async () => {},
+  endedMessage: null,
+  loginWithQr: async () => null,
   logout: async () => {},
   dismissLocked: () => {},
+  dismissEnded: () => {},
+  refreshSession: async () => {},
 });
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -52,8 +65,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
   const [device, setDevice] = useState<Device | null>(null);
   const [expiresAt, setExpiresAt] = useState<Date | null>(null);
+  const [permissions, setPermissions] = useState<string[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [lockedMessage, setLockedMessage] = useState<string | null>(null);
+  const [endedMessage, setEndedMessage] = useState<string | null>(null);
   const lastValidatedAt = useRef(0);
   const validating = useRef(false);
 
@@ -62,6 +77,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setRestaurant(session?.restaurant ?? null);
     setDevice(session?.device ?? null);
     setExpiresAt(session?.expiresAt ?? null);
+    setPermissions(session?.permissions ?? null);
   }, []);
 
   // Ask the server whether the stored session is still good and mirror the
@@ -71,7 +87,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (validating.current) return;
     validating.current = true;
     try {
+      const hadToken = !!(await getSessionToken().catch(() => null));
       const session = await validateSession();
+      // There was a session and the server (or the 24 h offline limit) ended
+      // it: the login screen says so instead of appearing without a word.
+      if (hadToken && !session) setEndedMessage(MESSAGES.sessionEnded);
       applySession(session);
       lastValidatedAt.current = Date.now();
     } catch (err) {
@@ -94,10 +114,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setSessionLostHandler(({ locked, message }) => {
       if (locked) setLockedMessage(message);
+      // The login screen says why the app is back there: the session was
+      // ended in the dashboard, has expired, or the person left the team.
+      else setEndedMessage(message === MESSAGES.unauthorized ? MESSAGES.sessionEnded : message);
       applySession(null);
     });
     return () => setSessionLostHandler(null);
   }, [applySession]);
+
+  // A refused action usually means the device's rights were changed in the
+  // dashboard. Fetch them again so the screens stop offering it.
+  useEffect(() => {
+    setForbiddenHandler(() => {
+      if (Date.now() - lastValidatedAt.current < 5000) return;
+      revalidate();
+    });
+    return () => setForbiddenHandler(null);
+  }, [revalidate]);
 
   // Re-check the session when the app comes back to the foreground, at most
   // once per minute, so a device locked while the tablet was asleep gets
@@ -117,6 +150,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       applySession(session);
       lastValidatedAt.current = Date.now();
       setLockedMessage(null);
+      setEndedMessage(null);
+      return session.permissions;
     } catch (err) {
       if (err instanceof DeviceLockedError) {
         setLockedMessage(err.message);
@@ -126,15 +161,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
+    // End the session on the server first, while the token is still there.
+    await endSessionOnServer();
     await clearSession();
     applySession(null);
   };
 
   const dismissLocked = () => setLockedMessage(null);
+  const dismissEnded = () => setEndedMessage(null);
+
+  const can = useCallback((key: string) => has(permissions, key), [permissions]);
 
   return (
     <AuthContext.Provider
-      value={{ user, restaurant, device, expiresAt, loading, lockedMessage, loginWithQr, logout, dismissLocked }}
+      value={{
+        user,
+        restaurant,
+        device,
+        expiresAt,
+        permissions,
+        can,
+        loading,
+        lockedMessage,
+        endedMessage,
+        loginWithQr,
+        logout,
+        dismissLocked,
+        dismissEnded,
+        refreshSession: revalidate,
+      }}
     >
       {children}
     </AuthContext.Provider>

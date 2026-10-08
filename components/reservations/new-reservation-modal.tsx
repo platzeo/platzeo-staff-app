@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Sheet } from '../ui/sheet';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
@@ -9,10 +9,14 @@ import {
   AvailabilityTable,
   AvailabilityCombination,
   ReservationStatus,
+  Shift,
   Tag,
 } from '../../lib/api';
+import { entryWarnings } from '../../lib/entry-warnings';
 import { ApiError, messageFor } from '../../lib/errors';
 import { toast } from '../../lib/toast';
+import { appEvents } from '../../lib/events';
+import { haptics } from '../../lib/haptics';
 import { useLayout } from '../../lib/layout';
 import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles } from '../../lib/theme-context';
@@ -25,11 +29,15 @@ interface NewReservationModalProps {
   onClose: () => void;
   initialDate?: string;
   onCreated?: (id: string) => void;
+  /** Lies on top of another sheet in the tablet's detail pane. */
+  stacked?: boolean;
 }
 
 function validateEmail(e: string) {
   return /^\S+@\S+\.\S+$/.test(e);
 }
+
+const CONTACT_REQUIRED = 'Bitte geben Sie eine E-Mail-Adresse oder eine Telefonnummer an.';
 
 type Source = 'phone' | 'online' | 'walkin';
 type NewStatus = Extract<ReservationStatus, 'pending' | 'confirmed' | 'seated'>;
@@ -49,9 +57,10 @@ export function NewReservationModal({
   onClose,
   initialDate,
   onCreated,
+  stacked,
 }: NewReservationModalProps) {
   const styles = useStyles(makeStyles);
-  const { width } = useLayout();
+  const { available } = useLayout();
   const [date, setDate] = useState(initialDate ?? todayISO());
   const [time, setTime] = useState('19:00');
   const [partySize, setPartySize] = useState(2);
@@ -73,6 +82,12 @@ export function NewReservationModal({
   const [tablesError, setTablesError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  // Whether the guest gets the confirmation mail. Only asked when there is
+  // an address to send it to.
+  const [notifyGuest, setNotifyGuest] = useState(true);
+  // Opening hours, for the warnings. Null until loaded or when the device
+  // may not read them: then nothing is said about opening hours.
+  const [shifts, setShifts] = useState<Shift[] | null>(null);
 
   const lastNameRef = useRef<TextInput>(null);
   const emailRef = useRef<TextInput>(null);
@@ -100,7 +115,31 @@ export function NewReservationModal({
     setRequiredTagIds([]);
     setFieldErrors({});
     setTablesError(null);
+    setNotifyGuest(true);
   }, [visible, initialDate]);
+
+  useEffect(() => {
+    if (!visible) return;
+    let cancelled = false;
+    api
+      .shifts()
+      .then((rows) => {
+        if (!cancelled) setShifts(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setShifts(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible]);
+
+  // A closed day, a time outside the opening hours, a time that has passed:
+  // the server takes these from staff, so they are shown and confirmed.
+  const warnings = useMemo(() => entryWarnings({ date, time, shifts }), [date, time, shifts]);
+  const hasEmail = email.trim() !== '';
+  // The confirmation goes out for a reservation that is still to come.
+  const sendsMail = hasEmail && status !== 'seated' && source !== 'walkin';
 
   useEffect(() => {
     if (!visible) return;
@@ -164,18 +203,34 @@ export function NewReservationModal({
     const errs: Record<string, string> = {};
     if (!firstName.trim()) errs.firstName = 'Bitte geben Sie den Vornamen ein.';
     if (!lastName.trim()) errs.lastName = 'Bitte geben Sie den Nachnamen ein.';
-    if (!email.trim()) errs.email = 'Bitte geben Sie eine E-Mail-Adresse ein.';
-    else if (!validateEmail(email.trim())) errs.email = 'Diese E-Mail-Adresse ist nicht gültig.';
-    if (date < today) errs.date = 'Das Datum liegt in der Vergangenheit.';
+    // A caller needs a name and one way to reach them.
+    const digits = phone.replace(/\D/g, '').length;
+    if (email.trim() && !validateEmail(email.trim())) {
+      errs.email = 'Diese E-Mail-Adresse ist nicht gültig.';
+    } else if (!email.trim() && digits < 5) {
+      errs.email = CONTACT_REQUIRED;
+      errs.phone = CONTACT_REQUIRED;
+    }
     setFieldErrors(errs);
     return Object.keys(errs).length === 0;
   }
 
-  async function submit() {
+  function submit() {
     if (!validate()) {
       toast.error('Bitte prüfen Sie die markierten Felder.');
       return;
     }
+    if (!warnings.length) {
+      void create();
+      return;
+    }
+    Alert.alert('Trotzdem anlegen?', warnings.join('\n\n'), [
+      { text: 'Abbrechen', style: 'cancel' },
+      { text: 'Anlegen', onPress: () => void create() },
+    ]);
+  }
+
+  async function create() {
     setSubmitting(true);
     try {
       const created = await api.createReservation({
@@ -184,8 +239,9 @@ export function NewReservationModal({
         partySize,
         guestFirstName: firstName.trim(),
         guestLastName: lastName.trim(),
-        guestEmail: email.trim(),
+        guestEmail: email.trim() || undefined,
         guestPhone: phone.trim() || undefined,
+        notifyGuest: sendsMail ? notifyGuest : undefined,
         occasion: occasion.trim() || undefined,
         notes: notes.trim() || undefined,
         status,
@@ -194,7 +250,13 @@ export function NewReservationModal({
         combinedTableIds: selectedComboIds ?? undefined,
         requiredTagIds: requiredTagIds.length > 0 ? requiredTagIds : undefined,
       });
-      toast.success('Reservierung angelegt.');
+      haptics.success();
+      appEvents.emit('reservations-changed');
+      toast.success(
+        `Reservierung angelegt.${
+          sendsMail && notifyGuest ? ' Der Gast erhält eine Bestätigung per E-Mail.' : ''
+        }`,
+      );
       onCreated?.(created.id);
       onClose();
     } catch (e) {
@@ -206,6 +268,7 @@ export function NewReservationModal({
         }
         setFieldErrors(errs);
       }
+      haptics.warning();
       toast.error(messageFor(e, 'Die Reservierung konnte nicht angelegt werden.'));
     } finally {
       setSubmitting(false);
@@ -251,7 +314,7 @@ export function NewReservationModal({
       displayCombos.some((c) => !c.isBooked && c.fitsPartySize));
 
   // Two fields side by side need room; on a narrow phone they stack.
-  const sideBySide = width >= 380;
+  const sideBySide = available >= 380;
   const pair = sideBySide ? styles.pair : styles.stack;
   const pairItem = sideBySide ? styles.pairItem : undefined;
 
@@ -260,6 +323,7 @@ export function NewReservationModal({
       visible={visible}
       onClose={onClose}
       testID="new-reservation-sheet"
+      stacked={stacked}
       title="Neue Reservierung"
       footer={
         <Button
@@ -290,6 +354,17 @@ export function NewReservationModal({
         error={fieldErrors.time}
         testID="new-reservation-time"
       />
+
+      {warnings.length ? (
+        <View style={styles.notice} accessibilityRole="alert" testID="entry-warnings">
+          {warnings.map((w) => (
+            <Text key={w} style={styles.noticeText}>
+              {w}
+            </Text>
+          ))}
+          <Text style={styles.noticeText}>Sie können die Reservierung trotzdem anlegen.</Text>
+        </View>
+      ) : null}
 
       <PartySizeField value={partySize} onChange={setPartySize} />
 
@@ -323,7 +398,7 @@ export function NewReservationModal({
 
       <Input
         ref={emailRef}
-        label="E-Mail"
+        label="E-Mail (oder Telefon)"
         value={email}
         onChangeText={setEmail}
         keyboardType="email-address"
@@ -338,7 +413,7 @@ export function NewReservationModal({
       />
       <Input
         ref={phoneRef}
-        label="Telefon (optional)"
+        label="Telefon (oder E-Mail)"
         value={phone}
         onChangeText={setPhone}
         keyboardType="phone-pad"
@@ -394,6 +469,19 @@ export function NewReservationModal({
         ]}
       />
 
+      {sendsMail ? (
+        <ChoiceRow<'yes' | 'no'>
+          label="Bestätigung an den Gast"
+          testID="notify-guest"
+          value={notifyGuest ? 'yes' : 'no'}
+          onChange={(v) => setNotifyGuest(v === 'yes')}
+          options={[
+            { value: 'yes', label: 'Per E-Mail senden' },
+            { value: 'no', label: 'Nicht senden' },
+          ]}
+        />
+      ) : null}
+
       <TagFilter tags={tags} selectedTagIds={requiredTagIds} onChange={setRequiredTagIds} />
 
       {noTagMatch ? (
@@ -448,6 +536,7 @@ const makeStyles = (colors: Palette) =>
       backgroundColor: colors.warningContainer,
       borderRadius: borderRadius.sm,
       padding: spacing.sm + 4,
+      gap: spacing.xs,
     },
     noticeText: {
       fontFamily: fonts.sans,

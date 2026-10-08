@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { router } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { useAuth } from '../lib/auth-context';
 import { messageFor, MESSAGES } from '../lib/errors';
+import { homeHref } from '../lib/navigation';
 import { Button } from '../components/ui/button';
 import { CameraPermission, ScanHint, ScanOverlay } from '../components/scan-overlay';
 import { goBack } from '../components/dashboard/screen-header';
@@ -49,8 +51,8 @@ export default function ScanScreen() {
 
     setProcessing(true);
     try {
-      await loginWithQr(match[1]);
-      router.replace('/(admin)/dashboard');
+      const permissions = await loginWithQr(match[1]);
+      router.replace(homeHref(permissions));
     } catch (err) {
       setProblem(messageFor(err, MESSAGES.loginCodeSpent));
     } finally {
@@ -60,6 +62,8 @@ export default function ScanScreen() {
 
   return (
     <View style={styles.container}>
+      {/* The camera picture is dark in both themes: light status bar icons. */}
+      <StatusBar style="light" />
       <CameraView
         style={StyleSheet.absoluteFillObject}
         barcodeScannerSettings={{ barcodeTypes: ['qr'] }}

@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Plus, SearchX } from 'lucide-react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { CalendarDays, Plus, Printer, SearchX } from 'lucide-react-native';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
 import { UpcomingList } from '../../components/dashboard/upcoming-list';
 import { ReservationDetailSheet } from '../../components/reservations/reservation-detail-sheet';
@@ -10,10 +11,16 @@ import { FilterTabs } from '../../components/ui/filter-tabs';
 import { IconButton } from '../../components/ui/icon-button';
 import { Screen, ScreenScroll, useContentInsets } from '../../components/ui/screen';
 import { SearchBox } from '../../components/ui/search-box';
-import { ErrorState } from '../../components/ui/states';
-import { api, statusLabel, UpcomingReservation } from '../../lib/api';
-import { addDays, todayISO } from '../../lib/dates';
+import { ErrorState, NoAccessState } from '../../components/ui/states';
+import { TwoPane } from '../../components/ui/two-pane';
+import { api, realEmail, statusLabel, UpcomingReservation } from '../../lib/api';
+import { useAuth } from '../../lib/auth-context';
+import { addDays, formatDateFull, todayISO } from '../../lib/dates';
+import { useAppEvent } from '../../lib/events';
 import { useLayout } from '../../lib/layout';
+import { PERMISSION } from '../../lib/permissions';
+import { printReservationList } from '../../lib/print';
+import { useReservationActions } from '../../lib/reservation-actions';
 import { useQuery } from '../../lib/use-query';
 import { spacing } from '../../lib/theme';
 
@@ -35,14 +42,37 @@ const SCOPES: { value: Scope; label: string }[] = [
   { value: 'yesterday', label: 'Gestern' },
 ];
 
+const SCOPE_TITLE: Record<Scope, string> = {
+  today: 'Reservierungen heute',
+  upcoming: 'Anstehende Reservierungen',
+  yesterday: 'Reservierungen gestern',
+};
+
 export default function ReservationsScreen() {
   const sides = useContentInsets();
-  const { compactHeight } = useLayout();
-  const [scope, setScope] = useState<Scope>('today');
+  const { compactHeight, twoPane } = useLayout();
+  const { can, restaurant } = useAuth();
+  const mayRead = can(PERMISSION.reservationsRead);
+  // Without this the server only hands out today's plan.
+  const allDays = can(PERMISSION.reservationsReadAll);
+  const mayCreate = can(PERMISSION.reservationsCreate);
+  const seesContacts = can(PERMISSION.guestsRead);
+
+  const [scopeChoice, setScope] = useState<Scope>('today');
+  const scope: Scope = allDays ? scopeChoice : 'today';
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [search, setSearch] = useState('');
   const [detailId, setDetailId] = useState<string | null>(null);
   const [newOpen, setNewOpen] = useState(false);
+
+  // platzeo-staff://reservation/<id> lands here with `open`.
+  const { open } = useLocalSearchParams<{ open?: string }>();
+  useEffect(() => {
+    if (!open) return;
+    setNewOpen(false);
+    setDetailId(open);
+    router.setParams({ open: undefined });
+  }, [open]);
 
   const query = useQuery<UpcomingReservation[]>(
     () => {
@@ -52,8 +82,11 @@ export default function ReservationsScreen() {
       return api.reservationsByDate(addDays(today, -1));
     },
     [scope],
-    { refreshMs: 60_000 },
+    { refreshMs: 60_000, enabled: mayRead },
   );
+  const { reload } = query;
+  useAppEvent('reservations-changed', reload);
+  const actions = useReservationActions();
   const items = useMemo(() => query.data ?? [], [query.data]);
 
   const searched = useMemo(() => {
@@ -61,7 +94,7 @@ export default function ReservationsScreen() {
     if (!q) return items;
     return items.filter((r) => {
       const name = `${r.guest?.firstName ?? ''} ${r.guest?.lastName ?? ''}`.toLowerCase();
-      const email = r.guest?.email?.toLowerCase() ?? '';
+      const email = realEmail(r.guest?.email)?.toLowerCase() ?? '';
       const phone = r.guest?.phone ?? '';
       const tbl = r.table?.name?.toLowerCase() ?? '';
       return name.includes(q) || email.includes(q) || phone.includes(q) || tbl.includes(q);
@@ -81,34 +114,31 @@ export default function ReservationsScreen() {
 
   const narrowed = search.trim() !== '' || statusFilter !== 'all';
 
+  function openNew() {
+    setDetailId(null);
+    setNewOpen(true);
+  }
+
   const toolbar = (
     <View style={[styles.toolbar, compactHeight ? null : sides]}>
       <SearchBox
         value={search}
         onChangeText={setSearch}
-        placeholder="Name, E-Mail, Telefon, Tisch"
+        placeholder={seesContacts ? 'Name, E-Mail, Telefon, Tisch' : 'Name oder Tisch'}
         label="Reservierungen durchsuchen"
         testID="reservations-search"
       />
-      <IconButton
-        icon={Plus}
-        tone="primary"
-        label="Neue Reservierung"
-        testID="new-reservation"
-        onPress={() => setNewOpen(true)}
-      />
+      {mayCreate ? (
+        <IconButton icon={Plus} tone="primary" label="Neue Reservierung" testID="new-reservation" onPress={openNew} />
+      ) : null}
     </View>
   );
 
   const filters = (
     <>
-      <FilterTabs<Scope>
-        testID="scope"
-        value={scope}
-        onChange={setScope}
-        options={SCOPES}
-        flush={compactHeight}
-      />
+      {allDays ? (
+        <FilterTabs<Scope> testID="scope" value={scope} onChange={setScope} options={SCOPES} flush={compactHeight} />
+      ) : null}
       <FilterTabs<StatusFilter>
         testID="status"
         value={statusFilter}
@@ -123,76 +153,121 @@ export default function ReservationsScreen() {
     </>
   );
 
+  if (!mayRead) {
+    return (
+      <Screen>
+        <ScreenHeader title="Reservierungen" />
+        <NoAccessState what="die Reservierungen" />
+      </Screen>
+    );
+  }
+
   return (
     <Screen>
-      <ScreenHeader title="Reservierungen" />
+      <ScreenHeader
+        title="Reservierungen"
+        subtitle={allDays ? undefined : `Heute, ${formatDateFull(todayISO())}`}
+        action={
+          query.status === 'ready' && filtered.length > 0 ? (
+            <IconButton
+              icon={Printer}
+              label="Liste drucken"
+              testID="print-reservations"
+              onPress={() =>
+                printReservationList({
+                  title: SCOPE_TITLE[scope],
+                  restaurant: restaurant?.name ?? '',
+                  date: scope === 'today' ? todayISO() : scope === 'yesterday' ? addDays(todayISO(), -1) : null,
+                  reservations: filtered,
+                })
+              }
+            />
+          ) : undefined
+        }
+      />
 
-      {compactHeight ? null : (
-        <>
-          {toolbar}
-          {filters}
-        </>
-      )}
-
-      <ScreenScroll refreshing={query.refreshing} onRefresh={query.refresh} testID="reservations-scroll">
-        {compactHeight ? (
+      <TwoPane
+        placeholder={{
+          icon: CalendarDays,
+          title: 'Keine Reservierung gewählt',
+          hint: 'Tippen Sie links auf eine Reservierung. Gast, Tisch und die möglichen Schritte erscheinen hier.',
+        }}
+        detail={
+          <>
+            <ReservationDetailSheet
+              visible={!!detailId}
+              reservationId={detailId}
+              onClose={() => setDetailId(null)}
+              onChanged={reload}
+            />
+            <NewReservationModal visible={newOpen} onClose={() => setNewOpen(false)} onCreated={reload} />
+          </>
+        }
+      >
+        {compactHeight ? null : (
           <>
             {toolbar}
             {filters}
           </>
-        ) : null}
-
-        {query.status === 'error' ? (
-          <ErrorState message={query.error ?? ''} offline={query.offline} onRetry={query.refresh} />
-        ) : (
-          <UpcomingList
-            items={filtered}
-            loading={query.status === 'loading'}
-            emptyIcon={narrowed ? SearchX : undefined}
-            emptyText={
-              narrowed
-                ? 'Keine Reservierung passt zu Ihrer Suche'
-                : scope === 'today'
-                  ? 'Heute keine Reservierungen'
-                  : scope === 'upcoming'
-                    ? 'Keine anstehenden Reservierungen'
-                    : 'Gestern gab es keine Reservierungen'
-            }
-            emptyHint={narrowed ? 'Ändern Sie den Suchbegriff oder den Statusfilter.' : undefined}
-            emptyAction={
-              narrowed ? (
-                <Button
-                  variant="secondary"
-                  testID="clear-filters"
-                  onPress={() => {
-                    setSearch('');
-                    setStatusFilter('all');
-                  }}
-                >
-                  Filter zurücksetzen
-                </Button>
-              ) : scope !== 'yesterday' ? (
-                <Button variant="secondary" onPress={() => setNewOpen(true)} testID="empty-new-reservation">
-                  Reservierung anlegen
-                </Button>
-              ) : undefined
-            }
-            onPressItem={setDetailId}
-          />
         )}
-      </ScreenScroll>
 
-      <ReservationDetailSheet
-        visible={!!detailId}
-        reservationId={detailId}
-        onClose={() => setDetailId(null)}
-        onChanged={query.reload}
-      />
-      <NewReservationModal
-        visible={newOpen}
-        onClose={() => setNewOpen(false)}
-        onCreated={query.reload}
-      />
+        <ScreenScroll refreshing={query.refreshing} onRefresh={query.refresh} testID="reservations-scroll">
+          {compactHeight ? (
+            <>
+              {toolbar}
+              {filters}
+            </>
+          ) : null}
+
+          {query.status === 'error' ? (
+            <ErrorState message={query.error ?? ''} offline={query.offline} onRetry={query.refresh} />
+          ) : (
+            <UpcomingList
+              items={filtered}
+              loading={query.status === 'loading'}
+              selectedId={twoPane ? detailId : null}
+              swipe={{ allowed: actions.allowed, onAction: (r, status) => void actions.change(r, status) }}
+              emptyIcon={narrowed ? SearchX : undefined}
+              emptyText={
+                narrowed
+                  ? 'Keine Reservierung passt zu Ihrer Suche'
+                  : scope === 'today'
+                    ? 'Heute keine Reservierungen'
+                    : scope === 'upcoming'
+                      ? 'Keine anstehenden Reservierungen'
+                      : 'Gestern gab es keine Reservierungen'
+              }
+              emptyHint={narrowed ? 'Ändern Sie den Suchbegriff oder den Statusfilter.' : undefined}
+              emptyAction={
+                narrowed ? (
+                  <Button
+                    variant="secondary"
+                    testID="clear-filters"
+                    onPress={() => {
+                      setSearch('');
+                      setStatusFilter('all');
+                    }}
+                  >
+                    Filter zurücksetzen
+                  </Button>
+                ) : scope !== 'yesterday' && mayCreate ? (
+                  <Button variant="secondary" onPress={openNew} testID="empty-new-reservation">
+                    Reservierung anlegen
+                  </Button>
+                ) : scope === 'yesterday' ? (
+                  <Button variant="secondary" onPress={() => setScope('today')} testID="empty-show-today">
+                    Heute anzeigen
+                  </Button>
+                ) : undefined
+              }
+              onPressItem={(id) => {
+                setNewOpen(false);
+                setDetailId(id);
+              }}
+            />
+          )}
+        </ScreenScroll>
+      </TwoPane>
     </Screen>
   );
 }

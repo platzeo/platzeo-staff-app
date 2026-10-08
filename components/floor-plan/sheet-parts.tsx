@@ -1,5 +1,5 @@
 import { ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
@@ -34,16 +34,23 @@ export function SlotRow({
   lines,
   note,
   accent,
+  onPress,
+  testID,
 }: {
   label: string;
   title: string;
   lines: string[];
   note?: string | null;
   accent: string;
+  /** Makes the row a button, e.g. to open the reservation. */
+  onPress?: () => void;
+  testID?: string;
 }) {
   const styles = useStyles(makeStyles);
-  return (
-    <View style={styles.slot} accessible accessibilityLabel={`${label}: ${title}, ${lines.join(', ')}`}>
+  const { colors } = useTheme();
+  const spoken = `${label}: ${title}, ${lines.join(', ')}`;
+  const body = (
+    <>
       <View style={[styles.ribbon, { backgroundColor: accent }]} />
       <View style={styles.slotBody}>
         <Text style={[styles.slotLabel, { color: accent }]}>{label}</Text>
@@ -51,6 +58,25 @@ export function SlotRow({
         <Text style={styles.slotMeta}>{lines.join('  ·  ')}</Text>
         {note ? <Text style={styles.slotNote}>{`„${note}“`}</Text> : null}
       </View>
+    </>
+  );
+  if (onPress) {
+    return (
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={spoken}
+        accessibilityHint="Öffnet die Reservierung"
+        testID={testID}
+        style={({ pressed }) => [styles.slot, pressed && { backgroundColor: colors.surfaceContainerLow }]}
+      >
+        {body}
+      </Pressable>
+    );
+  }
+  return (
+    <View style={styles.slot} accessible accessibilityLabel={spoken} testID={testID}>
+      {body}
     </View>
   );
 }

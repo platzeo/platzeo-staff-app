@@ -114,6 +114,9 @@ export default function PrivacyScreen() {
       <ScreenHeader title="Datenschutz" showBack backFallback="/(admin)/more" showAvatar={false} />
 
       <ScreenScroll testID="privacy-scroll" contentStyle={styles.content}>
+        {/* A column of reading width: on a tablet the lines would otherwise
+            run across the whole screen. */}
+        <View style={styles.column}>
         <Text style={styles.lead}>
           Diese Erklärung beschreibt, wie platzeo personenbezogene Daten im
           Zusammenhang mit der App „platzeo Staff" verarbeitet. Für die
@@ -137,6 +140,7 @@ export default function PrivacyScreen() {
             ))}
           </View>
         ))}
+        </View>
       </ScreenScroll>
     </Screen>
   );
@@ -144,6 +148,12 @@ export default function PrivacyScreen() {
 
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
+    column: {
+      width: '100%',
+      maxWidth: 720,
+      alignSelf: 'center',
+      gap: spacing.lg,
+    },
   root: {
     flex: 1,
     backgroundColor: colors.surface,

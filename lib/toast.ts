@@ -8,13 +8,22 @@ import { useSyncExternalStore } from 'react';
 
 export type ToastTone = 'error' | 'success' | 'info';
 
+export interface ToastAction {
+  /** The word on the button, e.g. "Rückgängig". */
+  label: string;
+  onPress: () => void;
+}
+
 export interface ToastMessage {
   id: number;
   tone: ToastTone;
   text: string;
+  action?: ToastAction;
 }
 
 const DURATION_MS: Record<ToastTone, number> = { error: 6000, success: 3000, info: 4000 };
+// A toast that offers something stays long enough to read it and reach it.
+const ACTION_DURATION_MS = 8000;
 
 let current: ToastMessage | null = null;
 let nextId = 1;
@@ -25,24 +34,28 @@ function emit() {
   listeners.forEach((l) => l());
 }
 
-function show(tone: ToastTone, text: string) {
+function show(tone: ToastTone, text: string, action?: ToastAction) {
   if (!text) return;
   // The same sentence again (a poll failing every few seconds) keeps the
   // toast that is already up instead of restarting it.
-  if (current && current.text === text && current.tone === tone) return;
+  if (!action && current && !current.action && current.text === text && current.tone === tone) return;
   if (timer) clearTimeout(timer);
-  current = { id: nextId++, tone, text };
-  timer = setTimeout(() => {
-    current = null;
-    timer = null;
-    emit();
-  }, DURATION_MS[tone]);
+  current = { id: nextId++, tone, text, action };
+  timer = setTimeout(
+    () => {
+      current = null;
+      timer = null;
+      emit();
+    },
+    action ? ACTION_DURATION_MS : DURATION_MS[tone],
+  );
   emit();
 }
 
 export const toast = {
   error: (text: string) => show('error', text),
-  success: (text: string) => show('success', text),
+  /** `action` adds one button to the toast, e.g. to take the change back. */
+  success: (text: string, action?: ToastAction) => show('success', text, action),
   info: (text: string) => show('info', text),
   dismiss() {
     if (timer) clearTimeout(timer);

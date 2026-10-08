@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { UserPlus, CalendarPlus, Search, QrCode } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
-import { router } from 'expo-router';
+import { haptics } from '../../lib/haptics';
 import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
 
@@ -16,50 +16,67 @@ interface Action {
 }
 
 interface QuickActionsProps {
+  /** An action without a handler is not offered (missing permission). */
   onWalkin?: () => void;
   onNewReservation?: () => void;
+  onFindGuest?: () => void;
   onScanQr?: () => void;
   compact?: boolean;
+}
+
+/** True when at least one quick action would be shown. */
+export function hasQuickActions(p: QuickActionsProps): boolean {
+  return !!(p.onWalkin || p.onNewReservation || p.onFindGuest || p.onScanQr);
 }
 
 export function QuickActions({
   onWalkin,
   onNewReservation,
+  onFindGuest,
   onScanQr,
   compact,
 }: QuickActionsProps) {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
-  const actions: Action[] = [
-    {
-      key: 'walkin',
-      label: 'Walk-in',
-      spoken: 'Walk-in aufnehmen',
-      icon: UserPlus,
-      onPress: () => onWalkin?.(),
-      tone: 'primary',
-    },
-    {
-      key: 'reservation',
-      label: 'Reservierung',
-      spoken: 'Neue Reservierung',
-      icon: CalendarPlus,
-      onPress: () => onNewReservation?.(),
-    },
-    {
-      key: 'guests',
-      label: 'Gast suchen',
-      icon: Search,
-      onPress: () => router.push('/(admin)/guests'),
-    },
-    {
-      key: 'scan',
-      label: 'QR-Code scannen',
-      spoken: 'QR-Code einer Reservierung oder Treuekarte scannen',
-      icon: QrCode,
-      onPress: () => onScanQr?.(),
-    },
+  const all: (Action | null)[] = [
+    onWalkin
+      ? {
+          key: 'walkin',
+          label: 'Walk-in',
+          spoken: 'Walk-in aufnehmen',
+          icon: UserPlus,
+          onPress: onWalkin,
+          tone: 'primary',
+        }
+      : null,
+    onNewReservation
+      ? {
+          key: 'reservation',
+          label: 'Reservierung',
+          spoken: 'Neue Reservierung',
+          icon: CalendarPlus,
+          onPress: onNewReservation,
+        }
+      : null,
+    onFindGuest
+      ? {
+          key: 'guests',
+          label: 'Gast suchen',
+          icon: Search,
+          onPress: onFindGuest,
+        }
+      : null,
+    onScanQr
+      ? {
+          key: 'scan',
+          label: 'QR-Code scannen',
+          spoken: 'QR-Code einer Reservierung oder Treuekarte scannen',
+          icon: QrCode,
+          onPress: onScanQr,
+        }
+      : null,
   ];
+  const actions = all.filter((a): a is Action => a !== null);
 
   const rows: Action[][] = [];
   for (let i = 0; i < actions.length; i += 2) {
@@ -75,7 +92,10 @@ export function QuickActions({
             return (
               <Pressable
                 key={key}
-                onPress={onPress}
+                onPress={() => {
+                  haptics.tap();
+                  onPress();
+                }}
                 accessibilityRole="button"
                 accessibilityLabel={spoken ?? label}
                 testID={`quick-${key}`}

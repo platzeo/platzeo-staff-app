@@ -1,5 +1,6 @@
+import { useEffect } from 'react';
 import { Redirect, Tabs } from 'expo-router';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   LayoutDashboard,
@@ -8,32 +9,120 @@ import {
   Armchair,
 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
+import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
-import { useLayout } from '../../lib/layout';
-import { fonts, fontSize, type Palette } from '../../lib/theme';
+import { todayISO } from '../../lib/dates';
+import { appEvents } from '../../lib/events';
+import { haptics } from '../../lib/haptics';
+import { RAIL_WIDTH, useLayout } from '../../lib/layout';
+import { PERMISSION } from '../../lib/permissions';
+import { useQuery } from '../../lib/use-query';
+import { fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
 import { SessionExpiryBanner, sessionExpiryVisible } from '../../components/session-expiry-banner';
 import { OfflineBanner } from '../../components/ui/offline-banner';
 import { useNetState } from '../../lib/net-status';
 
-function TabIcon({ Icon, color, size }: { Icon: LucideIcon; color: string; size: number }) {
-  return <Icon size={size} color={color} strokeWidth={2} />;
+/**
+ * The icon of a tab. `count` is drawn as a plain number at the icon's
+ * upper right corner, in the colour of open requests: it is a number, not
+ * a badge.
+ */
+function TabIcon({
+  Icon,
+  color,
+  size,
+  count,
+  countColor,
+}: {
+  Icon: LucideIcon;
+  color: string;
+  size: number;
+  count?: number;
+  countColor?: string;
+}) {
+  return (
+    <View>
+      <Icon size={size} color={color} strokeWidth={2} />
+      {count ? (
+        <Text
+          allowFontScaling={false}
+          style={[tabStyles.count, { color: countColor }]}
+          testID="tab-pending-count"
+          accessibilityElementsHidden
+          importantForAccessibility="no"
+        >
+          {count > 99 ? '99+' : count}
+        </Text>
+      ) : null}
+    </View>
+  );
 }
 
-const TABS: { name: string; title: string; icon: LucideIcon; testID: string }[] = [
-  { name: 'dashboard', title: 'Start', icon: LayoutDashboard, testID: 'tab-start' },
-  { name: 'calendar', title: 'Kalender', icon: Calendar, testID: 'tab-kalender' },
-  { name: 'reservations', title: 'Reservierungen', icon: CalendarDays, testID: 'tab-reservierungen' },
-  { name: 'tables', title: 'Tische', icon: Armchair, testID: 'tab-tische' },
+const tabStyles = StyleSheet.create({
+  count: {
+    position: 'absolute',
+    top: -5,
+    left: '100%',
+    marginLeft: 1,
+    fontFamily: fonts.sansBold,
+    fontSize: fontSize.tiny,
+    lineHeight: 13,
+  },
+});
+
+interface TabDef {
+  name: string;
+  title: string;
+  icon: LucideIcon;
+  testID: string;
+  /** The tab is only shown to devices that hold this permission. */
+  needs: string;
+}
+
+const TABS: TabDef[] = [
+  { name: 'dashboard', title: 'Start', icon: LayoutDashboard, testID: 'tab-start', needs: PERMISSION.reservationsRead },
+  // A device that only sees today's plan has no use for a month.
+  { name: 'calendar', title: 'Kalender', icon: Calendar, testID: 'tab-kalender', needs: PERMISSION.reservationsReadAll },
+  {
+    name: 'reservations',
+    title: 'Reservierungen',
+    icon: CalendarDays,
+    testID: 'tab-reservierungen',
+    needs: PERMISSION.reservationsRead,
+  },
+  { name: 'tables', title: 'Tische', icon: Armchair, testID: 'tab-tische', needs: PERMISSION.tablesRead },
 ];
+
+/**
+ * How many requests wait for an answer, from today on. Devices that only
+ * see today count today's.
+ */
+function usePendingCount(enabled: boolean, allDays: boolean): number {
+  const query = useQuery<number>(
+    async () => {
+      const rows = allDays ? await api.upcoming(50, true) : await api.reservationsByDate(todayISO());
+      return rows.filter((r) => r.status === 'pending').length;
+    },
+    [allDays],
+    { refreshMs: 60_000, enabled },
+  );
+  const { reload } = query;
+  useEffect(() => appEvents.on('reservations-changed', () => void reload()), [reload]);
+  return query.data ?? 0;
+}
 
 export default function AdminLayout() {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
-  const { user, loading, expiresAt } = useAuth();
+  const { user, loading, expiresAt, can } = useAuth();
   const insets = useSafeAreaInsets();
   const netState = useNetState();
-  const { sideTabs, fontScale, width } = useLayout();
+  const { sideTabs, compactHeight, fontScale, width } = useLayout();
+  const pending = usePendingCount(
+    !!user && can(PERMISSION.reservationsRead),
+    can(PERMISSION.reservationsReadAll),
+  );
 
   if (loading) {
     return (
@@ -70,6 +159,7 @@ export default function AdminLayout() {
         // from the menu to the tab it was opened on, from the floor plan to
         // Tische. The default sent every Back press to the first tab.
         backBehavior="history"
+        screenListeners={{ tabPress: () => haptics.selection() }}
         screenOptions={{
           headerShown: false,
           sceneStyle: { backgroundColor: colors.surface },
@@ -79,7 +169,7 @@ export default function AdminLayout() {
           tabBarLabelStyle: {
             fontFamily: fonts.sansMedium,
             fontSize: labelSize,
-            letterSpacing: 0.2,
+            letterSpacing: sideTabs ? 0 : 0.2,
           },
           // A phone on its side has no height to spare: the tabs move to
           // the left edge.
@@ -91,9 +181,15 @@ export default function AdminLayout() {
                 backgroundColor: colors.surfaceBright,
                 borderRightWidth: StyleSheet.hairlineWidth,
                 borderRightColor: colors.outlineVariant,
-                paddingLeft: insets.left,
-                paddingTop: insets.top,
-                minWidth: 88 + insets.left,
+                // A fixed width: the screens next to it are laid out for
+                // exactly what is left (lib/layout.ts).
+                width: RAIL_WIDTH + insets.left,
+                // The items bring 10 dp of padding themselves; more here
+                // would cut "Reservierungen" off.
+                paddingStart: insets.left + 2,
+                paddingEnd: 2,
+                // On a tablet the rail starts below the height of the header.
+                paddingTop: insets.top + (compactHeight ? 0 : spacing.md),
                 elevation: 0,
               }
             : {
@@ -105,21 +201,38 @@ export default function AdminLayout() {
                 paddingBottom: bottomInset,
                 elevation: 0,
               },
-          tabBarItemStyle: sideTabs ? { paddingVertical: 4 } : { gap: 2 },
+          tabBarItemStyle: sideTabs
+            ? { paddingVertical: compactHeight ? 4 : 10, paddingHorizontal: 0 }
+            : { gap: 2 },
         }}
       >
-        {TABS.map(({ name, title, icon, testID }) => (
-          <Tabs.Screen
-            key={name}
-            name={name}
-            options={{
-              title,
-              tabBarAccessibilityLabel: title,
-              tabBarButtonTestID: testID,
-              tabBarIcon: ({ color, size }) => <TabIcon Icon={icon} color={color} size={size - 2} />,
-            }}
-          />
-        ))}
+        {TABS.map(({ name, title, icon, testID, needs }) => {
+          const count = name === 'reservations' ? pending : 0;
+          return (
+            <Tabs.Screen
+              key={name}
+              name={name}
+              options={{
+                title,
+                // A tab the device may not use is not offered.
+                href: can(needs) ? undefined : null,
+                tabBarAccessibilityLabel: count
+                  ? `${title}, ${count === 1 ? '1 offene Anfrage' : `${count} offene Anfragen`}`
+                  : title,
+                tabBarButtonTestID: testID,
+                tabBarIcon: ({ color, size }) => (
+                  <TabIcon
+                    Icon={icon}
+                    color={color}
+                    size={size - 2}
+                    count={count}
+                    countColor={colors.statusPending}
+                  />
+                ),
+              }}
+            />
+          );
+        })}
         {/* Secondary screens - hidden from tab bar, reachable via the menu */}
         <Tabs.Screen name="guests" options={{ href: null }} />
         <Tabs.Screen name="activities" options={{ href: null }} />
@@ -127,6 +240,7 @@ export default function AdminLayout() {
         <Tabs.Screen name="more" options={{ href: null }} />
         <Tabs.Screen name="tables-plan" options={{ href: null }} />
         <Tabs.Screen name="privacy" options={{ href: null }} />
+        <Tabs.Screen name="handover" options={{ href: null }} />
       </Tabs>
       </SafeAreaInsetsContext.Provider>
     </View>

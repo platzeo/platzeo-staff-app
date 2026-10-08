@@ -36,6 +36,22 @@ export function ToastHost() {
       >
         <tone.Icon size={18} color={tone.fg} />
         <Text style={[styles.text, { color: tone.fg }]}>{message.text}</Text>
+        {message.action ? (
+          <Pressable
+            onPress={() => {
+              const run = message.action?.onPress;
+              toast.dismiss();
+              run?.();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={message.action.label}
+            testID="toast-action"
+            hitSlop={10}
+            style={({ pressed }) => [styles.action, pressed && { opacity: 0.6 }]}
+          >
+            <Text style={[styles.actionText, { color: tone.fg }]}>{message.action.label}</Text>
+          </Pressable>
+        ) : null}
       </Pressable>
     </View>
   );
@@ -71,5 +87,15 @@ const makeStyles = (_colors: Palette) =>
       fontFamily: fonts.sansMedium,
       fontSize: fontSize.sm,
       lineHeight: 20,
+    },
+    action: {
+      minHeight: 32,
+      justifyContent: 'center',
+      paddingLeft: spacing.sm,
+    },
+    actionText: {
+      fontFamily: fonts.sansBold,
+      fontSize: fontSize.sm,
+      textDecorationLine: 'underline',
     },
   });

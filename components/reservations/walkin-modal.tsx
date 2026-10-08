@@ -6,6 +6,8 @@ import { TimeField } from '../ui/pickers';
 import { api, AvailabilityTable, AvailabilityCombination, Tag } from '../../lib/api';
 import { messageFor } from '../../lib/errors';
 import { toast } from '../../lib/toast';
+import { appEvents } from '../../lib/events';
+import { haptics } from '../../lib/haptics';
 import { fonts, fontSize, spacing, borderRadius, type Palette } from '../../lib/theme';
 import { useStyles } from '../../lib/theme-context';
 import { nowHHMM, todayISO } from '../../lib/dates';
@@ -16,9 +18,11 @@ interface WalkinModalProps {
   visible: boolean;
   onClose: () => void;
   onCreated?: (id: string) => void;
+  /** Lies on top of another sheet in the tablet's detail pane. */
+  stacked?: boolean;
 }
 
-export function WalkinModal({ visible, onClose, onCreated }: WalkinModalProps) {
+export function WalkinModal({ visible, onClose, onCreated, stacked }: WalkinModalProps) {
   const styles = useStyles(makeStyles);
   const [partySize, setPartySize] = useState(2);
   const [time, setTime] = useState(nowHHMM());
@@ -157,26 +161,26 @@ export function WalkinModal({ visible, onClose, onCreated }: WalkinModalProps) {
     }
     setSubmitting(true);
     try {
-      // The API wants a guest with an e-mail address for every reservation.
-      // A walk-in has neither, so it gets a placeholder guest.
-      const ts = Date.now();
+      // A walk-in is anonymous: no address. The server books it on the
+      // restaurant's shared walk-in guest.
       const created = await api.createReservation({
         date: todayISO(),
         time,
         partySize,
-        guestEmail: `${ts}@walkin.platzeo.de`,
         guestFirstName: 'Walk-in',
-        guestLastName: `${time}·${partySize}P`,
         status: 'seated',
         source: 'walkin',
         tableId: selectedComboIds ? undefined : selectedTableId,
         combinedTableIds: selectedComboIds ?? undefined,
         requiredTagIds: requiredTagIds.length > 0 ? requiredTagIds : undefined,
       });
+      haptics.success();
+      appEvents.emit('reservations-changed');
       toast.success('Walk-in ist am Tisch.');
       onCreated?.(created.id);
       onClose();
     } catch (e) {
+      haptics.warning();
       toast.error(messageFor(e, 'Der Walk-in konnte nicht angelegt werden.'));
     } finally {
       setSubmitting(false);
@@ -188,6 +192,7 @@ export function WalkinModal({ visible, onClose, onCreated }: WalkinModalProps) {
       visible={visible}
       onClose={onClose}
       testID="walkin-sheet"
+      stacked={stacked}
       title="Walk-in aufnehmen"
       subtitle="Der Gast ist schon da und wird sofort gesetzt."
       footer={

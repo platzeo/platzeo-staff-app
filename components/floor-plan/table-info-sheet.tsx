@@ -1,15 +1,18 @@
 import { useMemo } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import { Armchair, Globe, Link2, Tag, Users } from 'lucide-react-native';
 import { Sheet } from '../ui/sheet';
 import { Button } from '../ui/button';
+import { useInPane } from '../ui/two-pane';
 import { ChoiceRow } from '../reservations/form-parts';
 import type { Area, Reservation, Table, TableStatus, Tag as TagRow } from '../../lib/api';
 import { guestName, tableLabel, tableStatusLabel } from '../../lib/api';
 import { formatTime, nowHHMM } from '../../lib/dates';
 import { spacing, tableStatusColor } from '../../lib/theme';
 import { useTheme } from '../../lib/theme-context';
+import { useAuth } from '../../lib/auth-context';
+import { PERMISSION } from '../../lib/permissions';
 import { Block, DetailRow, SectionTitle, SlotRow, StatusLine } from './sheet-parts';
 
 const STATUS_ORDER: TableStatus[] = ['free', 'reserved', 'occupied', 'maintenance'];
@@ -26,6 +29,10 @@ interface TableInfoSheetProps {
   onClose: () => void;
   onChangeStatus: (tableId: string, status: TableStatus) => void;
   working?: boolean;
+  /** Open the reservation that sits at or comes to this table. */
+  onOpenReservation?: (id: string) => void;
+  /** Lies on top of another sheet in the tablet's detail pane. */
+  stacked?: boolean;
 }
 
 /** Detail of one table: who sits there, who comes next, and its status. */
@@ -38,8 +45,14 @@ export function TableInfoSheet({
   onClose,
   onChangeStatus,
   working = false,
+  onOpenReservation,
+  stacked,
 }: TableInfoSheetProps) {
   const { colors } = useTheme();
+  const { can } = useAuth();
+  const inPane = useInPane();
+  const maySetStatus = can(PERMISSION.tablesSetStatus);
+  const mayScan = can(PERMISSION.loyaltyScan) || can(PERMISSION.reservationsStatus);
   const areaName = useMemo(() => {
     if (!table) return null;
     if (table.area) return table.area;
@@ -93,6 +106,7 @@ export function TableInfoSheet({
       visible={!!table}
       onClose={onClose}
       testID="table-sheet"
+      stacked={stacked}
       title={table ? tableLabel(table.name) : ''}
       subtitle={areaName ?? undefined}
     >
@@ -112,6 +126,8 @@ export function TableInfoSheet({
                   lines={slot(partition.current)}
                   note={partition.current.notes}
                   accent={colors.statusSeated}
+                  testID="table-current"
+                  onPress={onOpenReservation ? () => onOpenReservation(partition.current!.id) : undefined}
                 />
               ) : null}
               {partition.next ? (
@@ -121,20 +137,43 @@ export function TableInfoSheet({
                   lines={slot(partition.next)}
                   note={partition.next.notes}
                   accent={colors.statusPending}
+                  testID="table-next"
+                  onPress={onOpenReservation ? () => onOpenReservation(partition.next!.id) : undefined}
                 />
               ) : null}
             </Block>
           ) : null}
 
-          <ChoiceRow<TableStatus>
-            label="Status ändern"
-            testID="table-status"
-            value={table.status}
-            onChange={(s) => {
-              if (!working && s !== table.status) onChangeStatus(table.id, s);
-            }}
-            options={STATUS_ORDER.map((s) => ({ value: s, label: tableStatusLabel(s) }))}
-          />
+          {/* A device that may not change the status sees it, in the line
+              above, and no control. */}
+          {maySetStatus ? (
+            <ChoiceRow<TableStatus>
+              label="Status ändern"
+              testID="table-status"
+              value={table.status}
+              onChange={(s) => {
+                if (working || s === table.status) return;
+                const seated = partition.current;
+                // The server completes the party sitting at a table that is
+                // set to "Frei", so say whose visit that ends.
+                if (s === 'free' && seated) {
+                  Alert.alert(
+                    'Tisch freigeben?',
+                    `Der Besuch von ${guestName(seated.guest)} (${
+                      seated.partySize === 1 ? '1 Person' : `${seated.partySize} Personen`
+                    }, seit ${formatTime(seated.time)} Uhr) wird damit abgeschlossen.`,
+                    [
+                      { text: 'Abbrechen', style: 'cancel' },
+                      { text: 'Freigeben', onPress: () => onChangeStatus(table.id, s) },
+                    ],
+                  );
+                  return;
+                }
+                onChangeStatus(table.id, s);
+              }}
+              options={STATUS_ORDER.map((s) => ({ value: s, label: tableStatusLabel(s) }))}
+            />
+          ) : null}
 
           <Block>
             <SectionTitle>Details</SectionTitle>
@@ -165,17 +204,21 @@ export function TableInfoSheet({
             />
           </Block>
 
-          <Button
-            variant="secondary"
-            fullWidth
-            testID="table-scan-guest"
-            onPress={() => {
-              onClose();
-              router.push('/guest-checkin');
-            }}
-          >
-            QR-Code eines Gastes scannen
-          </Button>
+          {mayScan ? (
+            <Button
+              variant="secondary"
+              fullWidth
+              testID="table-scan-guest"
+              onPress={() => {
+                // A bottom sheet is a window of its own and would cover the
+                // scanner; the pane of a tablet can stay as it is.
+                if (!inPane) onClose();
+                router.push('/guest-checkin');
+              }}
+            >
+              QR-Code eines Gastes scannen
+            </Button>
+          ) : null}
         </View>
       )}
     </Sheet>

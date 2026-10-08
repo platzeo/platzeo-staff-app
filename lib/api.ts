@@ -1,4 +1,4 @@
-import { API_BASE } from './config';
+import { apiBase } from './config';
 import { clearSession, getSessionToken } from './session-store';
 import { noteServerTime } from './clock';
 import { ApiError, errorFromFailure, errorFromResponse, MESSAGES } from './errors';
@@ -20,6 +20,18 @@ let sessionLostHandler: SessionLostHandler | null = null;
 
 export function setSessionLostHandler(handler: SessionLostHandler | null) {
   sessionLostHandler = handler;
+}
+
+/**
+ * Called when the server refuses an action for lack of a permission (403
+ * FORBIDDEN). The device's rights may have been changed in the dashboard
+ * since the app last asked, so the AuthProvider fetches them again and the
+ * screens hide what is no longer allowed.
+ */
+let forbiddenHandler: (() => void) | null = null;
+
+export function setForbiddenHandler(handler: (() => void) | null) {
+  forbiddenHandler = handler;
 }
 
 // How long one attempt may take. Reads are retried, so they get a shorter
@@ -44,6 +56,8 @@ export interface RequestOptions extends RequestInit {
   anonymous?: boolean;
   /** Do not report the outcome to the offline banner. */
   silent?: boolean;
+  /** A 401 answer does not end the local session (used while logging out). */
+  keepSessionOnAuthError?: boolean;
 }
 
 /** One attempt with a time limit. Throws ApiError `timeout` or `offline`. */
@@ -77,7 +91,7 @@ async function attempt(url: string, init: RequestInit, timeoutMs: number): Promi
  *   server's clock (lib/clock.ts).
  */
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { timeoutMs, retries, anonymous, silent, ...init } = options;
+  const { timeoutMs, retries, anonymous, silent, keepSessionOnAuthError, ...init } = options;
   const method = (init.method || 'GET').toUpperCase();
   const isRead = method === 'GET';
   const limit = timeoutMs ?? (isRead ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS);
@@ -101,7 +115,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
     let res: Response;
     try {
-      res = await attempt(`${API_BASE}${path}`, { ...init, method, headers }, limit);
+      res = await attempt(`${apiBase()}${path}`, { ...init, method, headers }, limit);
     } catch (err) {
       lastError = err as ApiError;
       continue;
@@ -122,7 +136,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     const body = await res.json().catch(() => ({}));
     const error = errorFromResponse(res.status, body);
 
-    if (!anonymous && (res.status === 401 || error.locked)) {
+    if (!anonymous && !keepSessionOnAuthError && (res.status === 401 || error.locked)) {
       // Session token is dead server-side: revoked, expired, or device locked.
       // Forget it locally and let the auth provider bounce the user to /login.
       if (!silent) netStatus.reportSuccess();
@@ -130,6 +144,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       sessionLostHandler?.({ status: res.status, locked: error.locked, message: error.message });
       throw error;
     }
+
+    if (res.status === 403 && error.code === 'FORBIDDEN') forbiddenHandler?.();
 
     // A gateway that cannot reach the app server is worth another try.
     const transient = res.status === 502 || res.status === 503 || res.status === 504;
@@ -315,6 +331,8 @@ export interface Area {
 export interface Restaurant {
   id: string;
   name: string;
+  /** Brand colour of the booking page, `#rrggbb`. */
+  primaryColor?: string | null;
   floorPlanElements: FloorPlanElement[] | null;
 }
 
@@ -349,6 +367,15 @@ export interface Tag {
   sortOrder: number;
 }
 
+export interface Shift {
+  /** 0 = Monday … 6 = Sunday. */
+  dayOfWeek: number;
+  /** "HH:MM"; the end may pass midnight ("26:00"). */
+  startTime: string;
+  endTime: string;
+  isActive: boolean;
+}
+
 export interface AvailabilityResponse {
   tables: AvailabilityTable[];
   combinations: AvailabilityCombination[];
@@ -372,14 +399,40 @@ export interface Guest {
   updatedAt?: string;
 }
 
+/** One guest with their visits and loyalty card (GET /api/admin/guests/:id). */
+export interface GuestDetail extends Guest {
+  reservations: (Reservation & { table: { id: string; name: string } | null })[];
+  loyaltyCard: {
+    id: string;
+    cardNumber: string;
+    status: string;
+    stampCount: number;
+    pointsBalance: number;
+    redeemedCount: number;
+    program: {
+      id: string;
+      mode: 'stamp' | 'points';
+      stampsRequired: number;
+      rewardTitle: string;
+    };
+  } | null;
+}
+
 export interface CreateReservationInput {
   date: string;
   time: string;
   partySize: number;
-  guestEmail: string;
+  /**
+   * A caller needs a name and an e-mail address or a phone number. A
+   * walk-in (`source: 'walkin'`) is anonymous: no address, the server books
+   * it on the restaurant's shared walk-in guest.
+   */
+  guestEmail?: string;
   guestFirstName: string;
-  guestLastName: string;
+  guestLastName?: string;
   guestPhone?: string;
+  /** false: no confirmation mail to the guest. */
+  notifyGuest?: boolean;
   tableId?: string | null;
   combinedTableIds?: string[];
   requiredTagIds?: string[];
@@ -391,8 +444,13 @@ export interface CreateReservationInput {
   source?: 'online' | 'phone' | 'walkin' | 'google' | 'api';
 }
 
+/** Whether and why the server mailed the guest after a change. */
+export type GuestNotified = 'confirmed' | 'declined' | 'cancelled' | 'changed' | null;
+
 export interface UpdateReservationInput {
   status?: ReservationStatus;
+  /** false: do not mail the guest about this change. */
+  notifyGuest?: boolean;
   tableId?: string | null;
   notes?: string;
   time?: string;
@@ -596,12 +654,10 @@ export const api = {
       body: JSON.stringify(input),
     }),
   updateReservation: (id: string, input: UpdateReservationInput) =>
-    request<Reservation>(`/api/admin/reservations/${id}`, {
+    request<Reservation & { guestNotified?: GuestNotified }>(`/api/admin/reservations/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(input),
     }),
-  deleteReservation: (id: string) =>
-    request<void>(`/api/admin/reservations/${id}`, { method: 'DELETE' }),
   reservationSummary: (year: number, month: number) =>
     request<Record<string, number>>(
       `/api/admin/reservations/summary?year=${year}&month=${month}`,
@@ -623,25 +679,29 @@ export const api = {
       `/api/admin/tables/availability?date=${date}&time=${time}&partySize=${partySize}`,
     ),
   tags: () => request<Tag[]>('/api/admin/tags'),
-  updateTable: async (
-    id: string,
-    input: { status?: TableStatus; name?: string },
-  ) => {
-    // The route only exports PUT. Ops roles (host/manager/owner) may send a
-    // status-only body `{ status }`; a full table body is reserved for admin
-    // roles. Only forward the fields actually given so a status change stays
-    // status-only.
-    const body: { status?: TableStatus; name?: string } = {};
-    if (input.status !== undefined) body.status = input.status;
-    if (input.name !== undefined) body.name = input.name;
+  /** Opening hours, one row per shift. Needs `settings.read`. */
+  shifts: () => request<Shift[]>('/api/admin/shifts'),
+  /**
+   * Change a table's status. The body carries the status and nothing else:
+   * that is what `tables.set_status` allows. Any other field (a name, a
+   * position) needs `tables.manage` or `floorplan.edit`, which the app does
+   * not use: tables are set up in the dashboard.
+   */
+  setTableStatus: async (id: string, status: TableStatus) => {
     const raw = await request<any>(`/api/admin/tables/${id}`, {
       method: 'PUT',
-      body: JSON.stringify(body),
+      body: JSON.stringify({ status }),
     });
     return normalizeTable(raw);
   },
   guests: () => request<Guest[]>('/api/admin/guests'),
-  guest: (id: string) => request<Guest>(`/api/admin/guests/${id}`),
+  guest: (id: string) => request<GuestDetail>(`/api/admin/guests/${id}`),
+  /** Needs `guests.update`. */
+  updateGuest: (id: string, input: { notes?: string | null }) =>
+    request<Guest>(`/api/admin/guests/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    }),
   loyaltyScan: (qrToken: string) =>
     request<LoyaltyScanResult>('/api/admin/loyalty/scan', {
       method: 'POST',
@@ -660,6 +720,24 @@ export const api = {
         body: JSON.stringify({ delta, type, note }),
       },
     ),
+  /**
+   * Redeem the programme's main reward on a card. The server checks the
+   * balance, books the redemption and decides whether the balance goes
+   * down (a setting of the programme). Needs `loyalty.redeem`.
+   */
+  loyaltyRedeem: (cardId: string) =>
+    request<{
+      stampCount: number;
+      pointsBalance: number;
+      redeemedCount: number;
+      appliedDelta: number;
+      reward: { id: string | null; title: string };
+    }>(`/api/admin/loyalty/cards/${cardId}/redeem`, {
+      method: 'POST',
+      body: JSON.stringify({ rewardId: null, idempotencyKey: `${cardId}-${Date.now()}` }),
+    }),
+  /** The restaurant's loyalty programme. Needs `loyalty.read`. */
+  loyaltyProgram: () => request<LoyaltyProgram>('/api/admin/loyalty/program'),
   resources: () => request<Resource[]>('/api/admin/resources'),
   resourceCategories: () =>
     request<ResourceCategory[]>('/api/admin/resource-categories'),
@@ -685,6 +763,18 @@ export const api = {
       method: 'DELETE',
     }),
 };
+
+export interface LoyaltyProgram {
+  id: string;
+  mode: 'stamp' | 'points';
+  stampsRequired: number;
+  /** Points the main reward costs (points mode). */
+  rewardPointsCost: number;
+  pointsPerVisit: number;
+  rewardTitle: string;
+  /** False: a redemption is only recorded, the balance stays. */
+  rewardResetsProgress: boolean;
+}
 
 export interface LoyaltyScanResult {
   card: {
@@ -750,6 +840,17 @@ export function sourceLabel(s: string | null | undefined) {
     default:
       return s ?? '';
   }
+}
+
+/**
+ * A guest's e-mail address, or null when it is one the server made up:
+ * guests entered with a phone number only and walk-ins are stored under
+ * `platzeo.invalid`, older walk-ins under `walkin.platzeo.de`. Those are
+ * never shown and never searched.
+ */
+export function realEmail(email: string | null | undefined): string | null {
+  if (!email) return null;
+  return /@(platzeo\.invalid|walkin\.platzeo\.de)$/i.test(email.trim()) ? null : email;
 }
 
 export function guestName(

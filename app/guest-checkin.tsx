@@ -1,10 +1,16 @@
 import { useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import { StatusBar } from 'expo-status-bar';
 import { Check, Gift } from 'lucide-react-native';
 import { api, ApiError, guestName, LoyaltyScanResult, Reservation, tableLabel } from '../lib/api';
-import { messageFor } from '../lib/errors';
+import { useAuth } from '../lib/auth-context';
+import { messageFor, MESSAGES } from '../lib/errors';
+import { appEvents } from '../lib/events';
+import { haptics } from '../lib/haptics';
+import { PERMISSION, refusedMessage } from '../lib/permissions';
 import { toast } from '../lib/toast';
+import { useQuery } from '../lib/use-query';
 import { formatDateRelative, formatTime } from '../lib/dates';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -55,6 +61,8 @@ function describe(r: Reservation) {
 export default function GuestCheckinScreen() {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
+  const { can } = useAuth();
+  const maySeat = can(PERMISSION.reservationsStatus);
   const [permission, requestPermission] = useCameraPermissions();
   const [processing, setProcessing] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -71,6 +79,11 @@ export default function GuestCheckinScreen() {
   async function tryLoyalty(data: string) {
     const token = extractLoyaltyToken(data);
     if (!token) return false;
+    // A device without the right is told so instead of "unknown code".
+    if (!can(PERMISSION.loyaltyScan)) {
+      setOutcome({ kind: 'problem', text: refusedMessage(PERMISSION.loyaltyScan) ?? MESSAGES.forbidden });
+      return true;
+    }
     try {
       const res = await api.loyaltyScan(token);
       setOutcome({ kind: 'loyalty', data: res });
@@ -122,6 +135,12 @@ export default function GuestCheckinScreen() {
       setOutcome({ kind: 'problem', text: `Die Reservierung von ${guestName(r.guest)} ist als No-Show markiert.` });
     } else if (r.status === 'completed') {
       setOutcome({ kind: 'problem', text: `Der Besuch von ${guestName(r.guest)} ist bereits abgeschlossen.` });
+    } else if (!maySeat) {
+      // The code is fine, but this device may only look.
+      setOutcome({
+        kind: 'done',
+        text: `${describe(r)}, ${formatDateRelative(r.date)}, ${formatTime(r.time)} Uhr. Dieses Gerät darf Gäste nicht an den Tisch setzen.`,
+      });
     } else {
       setOutcome({ kind: 'seat', reservation: r });
     }
@@ -131,8 +150,11 @@ export default function GuestCheckinScreen() {
     setSeating(true);
     try {
       await api.updateReservation(r.id, { status: 'seated' });
+      haptics.success();
+      appEvents.emit('reservations-changed');
       setOutcome({ kind: 'done', text: `${describe(r)} ist am Tisch.` });
     } catch (e) {
+      haptics.warning();
       toast.error(messageFor(e, 'Der Gast konnte nicht gesetzt werden.'));
     } finally {
       setSeating(false);
@@ -274,6 +296,8 @@ export default function GuestCheckinScreen() {
 
   return (
     <View style={styles.container}>
+      {/* The camera picture is dark in both themes: light status bar icons. */}
+      <StatusBar style="light" />
       <CameraView
         style={StyleSheet.absoluteFillObject}
         barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
@@ -310,11 +334,20 @@ function LoyaltyCard({
 }) {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
+  const { can } = useAuth();
+  const mayStamp = can(PERMISSION.loyaltyStamp);
+  const mayRedeem = can(PERMISSION.loyaltyRedeem);
   const [working, setWorking] = useState<'stamp' | 'redeem' | null>(null);
   const { card, program, guest } = data;
   const isStamp = program.mode === 'stamp';
-  const canRedeem =
-    isStamp && card.stampCount >= program.stampsRequired && program.stampsRequired > 0;
+  // What the main reward costs in points is not part of the scan answer.
+  const full = useQuery(() => api.loyaltyProgram(), [program.id], {
+    enabled: !isStamp && mayRedeem && can('loyalty.read'),
+  });
+  const cost = isStamp ? program.stampsRequired : (full.data?.rewardPointsCost ?? null);
+  const balance = isStamp ? card.stampCount : card.pointsBalance;
+  // Without a known cost the server decides when the button is pressed.
+  const canRedeem = mayRedeem && (cost == null ? !isStamp : cost > 0 && balance >= cost);
   const usable = card.status === 'active';
   const perVisit = program.pointsPerVisit || 1;
 
@@ -324,8 +357,10 @@ function LoyaltyCard({
       const delta = isStamp ? 1 : perVisit;
       const updated = await api.loyaltyAdjust(card.id, delta, 'earn');
       onUpdated(updated);
+      haptics.success();
       toast.success(isStamp ? 'Stempel eingetragen.' : `${delta} Punkte gutgeschrieben.`);
     } catch (e) {
+      haptics.warning();
       toast.error(messageFor(e, 'Die Karte konnte nicht gestempelt werden.'));
     } finally {
       setWorking(null);
@@ -335,15 +370,30 @@ function LoyaltyCard({
   async function redeem() {
     setWorking('redeem');
     try {
-      const delta = isStamp ? -program.stampsRequired : -1;
-      const updated = await api.loyaltyAdjust(card.id, delta, 'redeem');
+      // The server checks the balance and books the redemption.
+      const updated = await api.loyaltyRedeem(card.id);
       onUpdated(updated);
-      toast.success('Prämie eingelöst.');
+      haptics.success();
+      toast.success(`Prämie eingelöst: ${updated.reward?.title || program.rewardTitle || 'Prämie'}.`);
     } catch (e) {
+      haptics.warning();
       toast.error(messageFor(e, 'Die Prämie konnte nicht eingelöst werden.'));
     } finally {
       setWorking(null);
     }
+  }
+
+  function askRedeem() {
+    Alert.alert(
+      'Prämie einlösen?',
+      `${program.rewardTitle || 'Prämie'} für ${guestName(guest)}${
+        cost != null ? `, ${cost} ${isStamp ? 'Stempel' : 'Punkte'}` : ''
+      }`,
+      [
+        { text: 'Abbrechen', style: 'cancel' },
+        { text: 'Einlösen', onPress: redeem },
+      ],
+    );
   }
 
   return (
@@ -362,8 +412,15 @@ function LoyaltyCard({
         </Text>
         <Text style={styles.cardMeta}>
           {isStamp ? 'Stempel' : 'Punkte'}
-          {program.rewardTitle ? `  ·  ${program.rewardTitle}` : ''}
+          {program.rewardTitle
+            ? `  ·  ${program.rewardTitle}${!isStamp && cost ? ` ab ${cost} Punkten` : ''}`
+            : ''}
         </Text>
+        {card.redeemedCount > 0 ? (
+          <Text style={styles.cardMeta} testID="loyalty-redeemed">
+            {card.redeemedCount === 1 ? 'Bisher 1 Prämie eingelöst' : `Bisher ${card.redeemedCount} Prämien eingelöst`}
+          </Text>
+        ) : null}
       </View>
 
       {!usable ? (
@@ -376,19 +433,27 @@ function LoyaltyCard({
         </Text>
       ) : null}
 
+      {!mayStamp && !mayRedeem ? (
+        <Text style={styles.cardMeta} testID="loyalty-readonly">
+          Dieses Gerät kann Treuekarten ansehen, aber nichts gutschreiben oder einlösen.
+        </Text>
+      ) : null}
+
       <View style={styles.btnRow}>
-        <Button
-          onPress={stamp}
-          loading={working === 'stamp'}
-          disabled={working !== null || !usable}
-          style={{ flex: 1 }}
-          testID="loyalty-earn"
-        >
-          {isStamp ? '1 Stempel eintragen' : `${perVisit} Punkte gutschreiben`}
-        </Button>
+        {mayStamp ? (
+          <Button
+            onPress={stamp}
+            loading={working === 'stamp'}
+            disabled={working !== null || !usable}
+            style={{ flex: 1 }}
+            testID="loyalty-earn"
+          >
+            {isStamp ? '1 Stempel eintragen' : `${perVisit} Punkte gutschreiben`}
+          </Button>
+        ) : null}
         {canRedeem ? (
           <Button
-            onPress={redeem}
+            onPress={askRedeem}
             loading={working === 'redeem'}
             disabled={working !== null || !usable}
             variant="secondary"

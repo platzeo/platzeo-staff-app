@@ -18,7 +18,8 @@ import {
   Manrope_600SemiBold,
   Manrope_700Bold,
 } from '@expo-google-fonts/manrope';
-import { AuthProvider } from '../lib/auth-context';
+import { api } from '../lib/api';
+import { AuthProvider, useAuth } from '../lib/auth-context';
 import { ThemeProvider, useTheme } from '../lib/theme-context';
 import { ToastHost } from '../components/ui/toast-host';
 
@@ -63,6 +64,7 @@ function ThemedRoot() {
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.surface }}>
       <SafeAreaProvider>
         <AuthProvider>
+          <BrandSync />
           <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
           {/* A stack, so Android Back returns from the scanner screens to
               the screen that opened them. */}
@@ -78,4 +80,38 @@ function ThemedRoot() {
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
+}
+
+/**
+ * Fetches the restaurant's colour once somebody is logged in and hands it
+ * to the theme, which bends it into a readable accent (lib/brand.ts).
+ * Logging out goes back to Platzeo's green.
+ */
+function BrandSync() {
+  const { user, restaurant, loading } = useAuth();
+  const { setBrandColor } = useTheme();
+  const userId = user?.id ?? null;
+  const restaurantId = restaurant?.id ?? null;
+
+  useEffect(() => {
+    if (loading) return;
+    if (!userId) {
+      setBrandColor(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .restaurant()
+      .then((r) => {
+        if (!cancelled) setBrandColor(r.primaryColor ?? null);
+      })
+      .catch(() => {
+        // Keeps the colour of the last start; the app works in any colour.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, restaurantId, loading, setBrandColor]);
+
+  return null;
 }

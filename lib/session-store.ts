@@ -11,6 +11,7 @@ export const USER_KEY = 'staff_user';
 export const RESTAURANT_KEY = 'staff_restaurant';
 export const DEVICE_FINGERPRINT_KEY = 'staff_device_fingerprint';
 export const DEVICE_INFO_KEY = 'staff_device_info';
+export const PERMISSIONS_KEY = 'staff_permissions';
 
 /**
  * Get the stored session token for API calls.
@@ -30,4 +31,5 @@ export async function clearSession(): Promise<void> {
   await SecureStore.deleteItemAsync(USER_KEY);
   await SecureStore.deleteItemAsync(RESTAURANT_KEY);
   await SecureStore.deleteItemAsync(DEVICE_INFO_KEY);
+  await SecureStore.deleteItemAsync(PERMISSIONS_KEY);
 }

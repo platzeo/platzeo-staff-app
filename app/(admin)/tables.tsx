@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Armchair, LayoutGrid, SearchX } from 'lucide-react-native';
@@ -8,7 +8,9 @@ import { Button } from '../../components/ui/button';
 import { FilterTabs } from '../../components/ui/filter-tabs';
 import { IconButton } from '../../components/ui/icon-button';
 import { Screen, ScreenScroll } from '../../components/ui/screen';
-import { EmptyState, ErrorState, SkeletonCards } from '../../components/ui/states';
+import { EmptyState, ErrorState, NoAccessState, SkeletonCards } from '../../components/ui/states';
+import { TwoPane } from '../../components/ui/two-pane';
+import { ReservationDetailSheet } from '../../components/reservations/reservation-detail-sheet';
 import {
   api,
   countTableStatuses,
@@ -20,9 +22,12 @@ import {
   tableLabel,
   tableStatusLabel,
 } from '../../lib/api';
-import { messageFor } from '../../lib/errors';
-import { gridColumns } from '../../lib/layout';
-import { toast } from '../../lib/toast';
+import { useAuth } from '../../lib/auth-context';
+import { useAppEvent } from '../../lib/events';
+import { haptics } from '../../lib/haptics';
+import { gridColumns, useLayout } from '../../lib/layout';
+import { PERMISSION } from '../../lib/permissions';
+import { useTableStatus } from '../../lib/table-actions';
 import { useQuery } from '../../lib/use-query';
 import { borderRadius, fonts, fontSize, spacing, tableStatusColor, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
@@ -44,8 +49,11 @@ export default function TablesScreen() {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
   const [filter, setFilter] = useState<Filter>('all');
+  const { twoPane } = useLayout();
+  const { can } = useAuth();
+  const mayRead = can(PERMISSION.tablesRead);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [working, setWorking] = useState(false);
+  const [reservationId, setReservationId] = useState<string | null>(null);
   // Width of the list, measured: card widths are computed from it so they
   // are right again after a rotation.
   const [listWidth, setListWidth] = useState(0);
@@ -62,8 +70,11 @@ export default function TablesScreen() {
       return { tables, reservations, areas, tags };
     },
     [],
-    { refreshMs: 30_000 },
+    { refreshMs: 30_000, enabled: mayRead },
   );
+  const { reload, setData } = query;
+  useAppEvent('reservations-changed', reload);
+  useAppEvent('tables-changed', reload);
   const tables = useMemo(() => query.data?.tables ?? [], [query.data]);
 
   const selected = useMemo(
@@ -84,25 +95,29 @@ export default function TablesScreen() {
 
   const counts = useMemo(() => countTableStatuses(tables), [tables]);
 
-  async function changeStatus(id: string, status: TableStatus) {
-    setWorking(true);
-    try {
-      const updated = await api.updateTable(id, { status });
-      query.setData((prev) =>
-        prev
-          ? { ...prev, tables: prev.tables.map((t) => (t.id === id ? { ...t, ...updated } : t)) }
-          : { tables: [updated], reservations: [], areas: [], tags: [] },
-      );
-      toast.success(`${tableLabel(updated.name)}: ${tableStatusLabel(updated.status)}.`);
-    } catch (e) {
-      toast.error(messageFor(e, 'Der Tischstatus konnte nicht geändert werden.'));
-    } finally {
-      setWorking(false);
-    }
-  }
+  const { changeStatus, working } = useTableStatus(
+    useCallback(
+      (updated: Table) =>
+        setData((prev) =>
+          prev
+            ? { ...prev, tables: prev.tables.map((t) => (t.id === updated.id ? { ...t, ...updated } : t)) }
+            : { tables: [updated], reservations: [], areas: [], tags: [] },
+        ),
+      [setData],
+    ),
+  );
 
   const { itemWidth } = gridColumns(listWidth, 150, GAP, 6);
   const ready = query.status === 'ready';
+
+  if (!mayRead) {
+    return (
+      <Screen>
+        <ScreenHeader title="Tische" />
+        <NoAccessState what="die Tische" />
+      </Screen>
+    );
+  }
 
   return (
     <Screen>
@@ -123,6 +138,39 @@ export default function TablesScreen() {
         }
       />
 
+      <TwoPane
+        split="main"
+        placeholder={{
+          icon: Armchair,
+          title: 'Kein Tisch gewählt',
+          hint: 'Tippen Sie auf einen Tisch. Wer dort sitzt, wer als Nächstes kommt und der Status erscheinen hier.',
+        }}
+        detail={
+          <>
+            <TableInfoSheet
+              table={selected}
+              tables={tables}
+              reservations={query.data?.reservations ?? []}
+              areas={query.data?.areas ?? []}
+              tags={query.data?.tags ?? []}
+              onClose={() => {
+                setReservationId(null);
+                setSelectedId(null);
+              }}
+              onChangeStatus={changeStatus}
+              working={working}
+              onOpenReservation={setReservationId}
+            />
+            <ReservationDetailSheet
+              visible={!!reservationId}
+              reservationId={reservationId}
+              onClose={() => setReservationId(null)}
+              onChanged={reload}
+              stacked
+            />
+          </>
+        }
+      >
       <FilterTabs<Filter>
         testID="table-filter"
         value={filter}
@@ -153,7 +201,12 @@ export default function TablesScreen() {
           <EmptyState
             icon={Armchair}
             title="Noch keine Tische angelegt"
-            hint="Tische und Bereiche richten Sie im Platzeo-Dashboard im Browser ein."
+            hint="Tische und Bereiche richten Sie im Platzeo-Dashboard im Browser ein. Danach erscheinen sie hier."
+            action={
+              <Button variant="secondary" onPress={query.refresh} testID="empty-refresh">
+                Erneut laden
+              </Button>
+            }
           />
         ) : null}
 
@@ -181,13 +234,19 @@ export default function TablesScreen() {
                   return (
                     <Pressable
                       key={t.id}
-                      onPress={() => setSelectedId(t.id)}
+                      onPress={() => {
+                        haptics.selection();
+                        setReservationId(null);
+                        setSelectedId(t.id);
+                      }}
                       accessibilityRole="button"
+                      accessibilityState={{ selected: twoPane && t.id === selectedId }}
                       accessibilityLabel={`${tableLabel(t.name)}, ${t.minCapacity} bis ${t.maxCapacity} Personen, ${tableStatusLabel(t.status)}`}
                       testID={`table-card-${t.name}`}
                       style={({ pressed }) => [
                         styles.card,
                         { width: itemWidth },
+                        twoPane && t.id === selectedId && { backgroundColor: colors.surfaceContainerHigh },
                         pressed && { opacity: 0.85 },
                       ]}
                     >
@@ -211,16 +270,7 @@ export default function TablesScreen() {
           ))}
       </ScreenScroll>
 
-      <TableInfoSheet
-        table={selected}
-        tables={tables}
-        reservations={query.data?.reservations ?? []}
-        areas={query.data?.areas ?? []}
-        tags={query.data?.tags ?? []}
-        onClose={() => setSelectedId(null)}
-        onChangeStatus={changeStatus}
-        working={working}
-      />
+      </TwoPane>
     </Screen>
   );
 }

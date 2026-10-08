@@ -1,12 +1,24 @@
-import { ReactNode } from 'react';
+import { ReactNode, RefObject, useCallback, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import ReanimatedSwipeable, {
+  type SwipeableMethods,
+} from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { UtensilsCrossed } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { EmptyState, SkeletonRows } from '../ui/states';
 import { borderRadius, fonts, fontSize, reservationStatusColor, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
-import { guestName, statusLabel, tableLabel, type UpcomingReservation } from '../../lib/api';
+import {
+  guestName,
+  statusLabel,
+  tableLabel,
+  type ReservationStatus,
+  type UpcomingReservation,
+} from '../../lib/api';
 import { formatDateRelative, formatTime, minutesUntil, todayISO } from '../../lib/dates';
+import { haptics } from '../../lib/haptics';
+import { usePreferences } from '../../lib/preferences';
+import { ACTION_LABEL, canBeCancelled, forwardStatus } from '../../lib/reservation-actions';
 
 interface UpcomingListProps {
   items: UpcomingReservation[];
@@ -18,6 +30,17 @@ interface UpcomingListProps {
   /** Empty state without its own surface (inside a sheet). */
   plain?: boolean;
   onPressItem?: (id: string) => void;
+  /** The row shown in the detail pane next to the list. */
+  selectedId?: string | null;
+  /**
+   * Swipe actions: a row swiped to the right offers the next step (confirm,
+   * seat, complete), swiped to the left "Absagen". `allowed` says which
+   * changes this device may make; a change it may not make is not offered.
+   */
+  swipe?: {
+    allowed: (status: ReservationStatus) => boolean;
+    onAction: (reservation: UpcomingReservation, status: ReservationStatus) => void;
+  };
 }
 
 const OPEN_STATUSES = new Set(['pending', 'confirmed']);
@@ -41,9 +64,20 @@ export function UpcomingList({
   emptyAction,
   plain,
   onPressItem,
+  selectedId,
+  swipe,
 }: UpcomingListProps) {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
+  const { density } = usePreferences();
+  const compact = density === 'compact';
+  // Only one row is open at a time.
+  const openRow = useRef<SwipeableMethods | null>(null);
+
+  const closeOpenRow = useCallback(() => {
+    openRow.current?.close();
+    openRow.current = null;
+  }, []);
 
   if (loading) return <SkeletonRows count={4} />;
 
@@ -62,7 +96,7 @@ export function UpcomingList({
   const today = todayISO();
 
   return (
-    <View style={styles.list}>
+    <View style={[styles.list, compact && styles.listCompact]}>
       {items.map((r) => {
         const late = isLate(r);
         const accent = late ? colors.error : reservationStatusColor(colors, r.status);
@@ -70,21 +104,50 @@ export function UpcomingList({
         const where = r.table ? tableLabel(r.table.name) : 'Kein Tisch';
         const status = late ? 'Verspätet' : statusLabel(r.status);
         const otherDay = r.date !== today;
-        return (
+        const selected = selectedId === r.id;
+
+        const forward = swipe ? forwardStatus(r.status) : null;
+        const forwardOk = !!forward && !!swipe?.allowed(forward);
+        const cancelOk = !!swipe && canBeCancelled(r.status) && swipe.allowed('cancelled');
+
+        const run = (next: ReservationStatus) => {
+          closeOpenRow();
+          swipe?.onAction(r, next);
+        };
+
+        const row = (
           <Pressable
-            key={r.id}
-            onPress={onPressItem ? () => onPressItem(r.id) : undefined}
+            onPress={
+              onPressItem
+                ? () => {
+                    closeOpenRow();
+                    onPressItem(r.id);
+                  }
+                : undefined
+            }
             accessibilityRole="button"
+            accessibilityState={{ selected }}
             accessibilityLabel={`${otherDay ? `${formatDateRelative(r.date)}, ` : ''}${formatTime(
               r.time,
             )} Uhr, ${name}, ${r.partySize} Personen, ${where}, ${status}`}
+            // The same actions for people who cannot swipe (TalkBack).
+            accessibilityActions={[
+              ...(forwardOk && forward ? [{ name: 'activate-forward', label: ACTION_LABEL[forward] }] : []),
+              ...(cancelOk ? [{ name: 'activate-cancel', label: 'Absagen' }] : []),
+            ]}
+            onAccessibilityAction={(e) => {
+              if (e.nativeEvent.actionName === 'activate-forward' && forward) run(forward);
+              if (e.nativeEvent.actionName === 'activate-cancel') run('cancelled');
+            }}
             testID={`reservation-${r.id}`}
             style={({ pressed }) => [
               styles.item,
+              compact && styles.itemCompact,
+              selected && styles.itemSelected,
               pressed && { backgroundColor: colors.surfaceContainerLow },
             ]}
           >
-            <View style={[styles.ribbon, { backgroundColor: accent }]} />
+            <View style={[styles.ribbon, compact && styles.ribbonCompact, { backgroundColor: accent }]} />
             <View style={styles.time}>
               {otherDay ? <Text style={styles.dateText}>{formatDateRelative(r.date)}</Text> : null}
               <Text style={styles.timeText}>{formatTime(r.time)}</Text>
@@ -103,8 +166,123 @@ export function UpcomingList({
             </Text>
           </Pressable>
         );
+
+        if (!forwardOk && !cancelOk) return <View key={r.id}>{row}</View>;
+
+        return (
+          <SwipeRow
+            key={r.id}
+            openRow={openRow}
+            left={
+              forwardOk && forward
+                ? {
+                    label: ACTION_LABEL[forward] ?? '',
+                    spoken: `${ACTION_LABEL[forward]}: ${name}`,
+                    testID: `swipe-${forward}-${r.id}`,
+                    onPress: () => run(forward),
+                  }
+                : undefined
+            }
+            right={
+              cancelOk
+                ? {
+                    label: 'Absagen',
+                    spoken: `Absagen: ${name}`,
+                    testID: `swipe-cancelled-${r.id}`,
+                    onPress: () => run('cancelled'),
+                  }
+                : undefined
+            }
+          >
+            {row}
+          </SwipeRow>
+        );
       })}
     </View>
+  );
+}
+
+interface SwipeAction {
+  label: string;
+  spoken: string;
+  testID: string;
+  onPress: () => void;
+}
+
+/**
+ * A row that can be dragged sideways to uncover one button per side. The
+ * button has to be tapped: dragging alone never changes a reservation.
+ */
+function SwipeRow({
+  children,
+  left,
+  right,
+  openRow,
+}: {
+  children: ReactNode;
+  /** Uncovered by swiping to the right: the next step. */
+  left?: SwipeAction;
+  /** Uncovered by swiping to the left: cancel. */
+  right?: SwipeAction;
+  /** The row that is open right now, shared by the list. */
+  openRow: RefObject<SwipeableMethods | null>;
+}) {
+  const styles = useStyles(makeStyles);
+  const self = useRef<SwipeableMethods | null>(null);
+  return (
+    <ReanimatedSwipeable
+      ref={self}
+      friction={1.6}
+      overshootLeft={false}
+      overshootRight={false}
+      leftThreshold={48}
+      rightThreshold={48}
+      containerStyle={styles.swipeContainer}
+      onSwipeableWillOpen={() => {
+        if (openRow.current && openRow.current !== self.current) openRow.current.close();
+        openRow.current = self.current;
+        haptics.nudge();
+      }}
+      onSwipeableClose={() => {
+        if (openRow.current === self.current) openRow.current = null;
+      }}
+      renderLeftActions={
+        left
+          ? () => (
+              <Pressable
+                onPress={left.onPress}
+                accessibilityRole="button"
+                accessibilityLabel={left.spoken}
+                testID={left.testID}
+                style={({ pressed }) => [styles.action, styles.actionForward, pressed && { opacity: 0.85 }]}
+              >
+                <Text style={styles.actionForwardText} numberOfLines={2}>
+                  {left.label}
+                </Text>
+              </Pressable>
+            )
+          : undefined
+      }
+      renderRightActions={
+        right
+          ? () => (
+              <Pressable
+                onPress={right.onPress}
+                accessibilityRole="button"
+                accessibilityLabel={right.spoken}
+                testID={right.testID}
+                style={({ pressed }) => [styles.action, styles.actionCancel, pressed && { opacity: 0.85 }]}
+              >
+                <Text style={styles.actionCancelText} numberOfLines={2}>
+                  {right.label}
+                </Text>
+              </Pressable>
+            )
+          : undefined
+      }
+    >
+      {children}
+    </ReanimatedSwipeable>
   );
 }
 
@@ -112,6 +290,13 @@ const makeStyles = (colors: Palette) =>
   StyleSheet.create({
     list: {
       gap: spacing.sm + 4,
+    },
+    listCompact: {
+      gap: spacing.xs + 2,
+    },
+    swipeContainer: {
+      borderRadius: borderRadius.md,
+      overflow: 'hidden',
     },
     item: {
       flexDirection: 'row',
@@ -124,10 +309,20 @@ const makeStyles = (colors: Palette) =>
       borderRadius: borderRadius.md,
       overflow: 'hidden',
     },
+    itemCompact: {
+      paddingVertical: spacing.xs + 2,
+      minHeight: 48,
+    },
+    itemSelected: {
+      backgroundColor: colors.surfaceContainerHigh,
+    },
     ribbon: {
       width: 4,
       alignSelf: 'stretch',
       marginVertical: -(spacing.sm + 4),
+    },
+    ribbonCompact: {
+      marginVertical: -(spacing.xs + 2),
     },
     time: {
       minWidth: 52,
@@ -166,5 +361,30 @@ const makeStyles = (colors: Palette) =>
       flexShrink: 0,
       maxWidth: '34%',
       textAlign: 'right',
+    },
+    // What a swipe uncovers: one button per side.
+    action: {
+      width: 112,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: spacing.sm,
+    },
+    actionForward: {
+      backgroundColor: colors.primary,
+    },
+    actionForwardText: {
+      fontFamily: fonts.sansSemibold,
+      fontSize: fontSize.sm,
+      color: colors.onPrimary,
+      textAlign: 'center',
+    },
+    actionCancel: {
+      backgroundColor: colors.errorContainer,
+    },
+    actionCancelText: {
+      fontFamily: fonts.sansSemibold,
+      fontSize: fontSize.sm,
+      color: colors.onErrorContainer,
+      textAlign: 'center',
     },
   });

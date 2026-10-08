@@ -10,6 +10,7 @@ import { useAuth } from '../lib/auth-context';
 import { messageFor, MESSAGES } from '../lib/errors';
 import { useKeyboardOverlap } from '../lib/keyboard';
 import { useLayout } from '../lib/layout';
+import { homeHref } from '../lib/navigation';
 import { borderRadius, fonts, fontSize, spacing, type Palette } from '../lib/theme';
 import { useStyles, useTheme } from '../lib/theme-context';
 
@@ -21,7 +22,7 @@ export default function LoginScreen() {
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const { landscape, compactHeight } = useLayout();
-  const { loginWithQr, lockedMessage, dismissLocked } = useAuth();
+  const { loginWithQr, lockedMessage, dismissLocked, endedMessage, dismissEnded } = useAuth();
   // Deep link: platzeo-staff://login?token=<hex64> lands here with `token`.
   const { token: linkToken } = useLocalSearchParams<{ token?: string | string[] }>();
   const [showManual, setShowManual] = useState(false);
@@ -45,8 +46,8 @@ export default function LoginScreen() {
     setError('');
     setLoading(true);
     loginWithQr(token)
-      .then(() => {
-        if (!cancelled) router.replace('/(admin)/dashboard');
+      .then((permissions) => {
+        if (!cancelled) router.replace(homeHref(permissions));
       })
       .catch((e: unknown) => {
         if (cancelled) return;
@@ -78,8 +79,8 @@ export default function LoginScreen() {
     setError('');
     setLoading(true);
     try {
-      await loginWithQr(token);
-      router.replace('/(admin)/dashboard');
+      const permissions = await loginWithQr(token);
+      router.replace(homeHref(permissions));
     } catch (e) {
       setError(messageFor(e, MESSAGES.loginCodeSpent));
     } finally {
@@ -109,6 +110,18 @@ export default function LoginScreen() {
           <Text style={styles.lockedHint}>
             Bitte wenden Sie sich an Ihre Restaurantleitung. Tippen Sie hier, um den Hinweis auszublenden.
           </Text>
+        </Pressable>
+      ) : null}
+
+      {endedMessage && !lockedMessage ? (
+        <Pressable
+          onPress={dismissEnded}
+          style={styles.endedBanner}
+          accessibilityRole="alert"
+          accessibilityHint="Tippen zum Ausblenden"
+          testID="session-ended-banner"
+        >
+          <Text style={styles.endedText}>{endedMessage}</Text>
         </Pressable>
       ) : null}
 
@@ -253,6 +266,17 @@ const makeStyles = (colors: Palette) =>
       flexShrink: 1,
       flexBasis: 0,
       gap: spacing.md,
+    },
+    endedBanner: {
+      backgroundColor: colors.warningContainer,
+      borderRadius: borderRadius.md,
+      padding: spacing.md,
+    },
+    endedText: {
+      fontFamily: fonts.sansMedium,
+      fontSize: fontSize.sm,
+      lineHeight: 20,
+      color: colors.onWarningContainer,
     },
     lockedBanner: {
       backgroundColor: colors.errorContainer,

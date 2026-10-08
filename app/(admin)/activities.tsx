@@ -8,20 +8,28 @@ import { Button } from '../../components/ui/button';
 import { FilterTabs } from '../../components/ui/filter-tabs';
 import { Screen, ScreenScroll } from '../../components/ui/screen';
 import { Sheet } from '../../components/ui/sheet';
-import { EmptyState, ErrorState, SkeletonRows } from '../../components/ui/states';
+import { EmptyState, ErrorState, NoAccessState, SkeletonRows } from '../../components/ui/states';
+import { TwoPane } from '../../components/ui/two-pane';
 import {
   api,
   formatPriceCents,
   guestName,
   priceLabelFor,
+  realEmail,
   Resource,
   ResourceBooking,
   ResourceBookingStatus,
   ResourceCategory,
   statusLabel,
 } from '../../lib/api';
+import { useAuth } from '../../lib/auth-context';
 import { instantToISODate, todayISO } from '../../lib/dates';
 import { messageFor } from '../../lib/errors';
+import { useAppEvent } from '../../lib/events';
+import { haptics } from '../../lib/haptics';
+import { useLayout } from '../../lib/layout';
+import { PERMISSION } from '../../lib/permissions';
+import { usePreferences } from '../../lib/preferences';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/use-query';
 import { borderRadius, fonts, fontSize, reservationStatusColor, spacing, type Palette } from '../../lib/theme';
@@ -40,7 +48,13 @@ interface ActivitiesData {
 }
 
 export default function ActivitiesScreen() {
-  const [tab, setTab] = useState<Tab>('bookings');
+  const { twoPane } = useLayout();
+  const { can } = useAuth();
+  const seesBookings = can(PERMISSION.resourceBookingsRead);
+  const seesResources = can(PERMISSION.resourcesRead);
+  const [tabChoice, setTab] = useState<Tab>('bookings');
+  // A device with only one of the two rights gets that list and no switch.
+  const tab: Tab = !seesBookings ? 'resources' : !seesResources ? 'bookings' : tabChoice;
   const [dateFilter, setDateFilter] = useState<DateFilter>('today');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -48,16 +62,20 @@ export default function ActivitiesScreen() {
   const query = useQuery<ActivitiesData>(
     async () => {
       const [bookings, resources, categories] = await Promise.all([
-        api.resourceBookings({ limit: 200 }),
-        api.resources(),
+        seesBookings ? api.resourceBookings({ limit: 200 }) : Promise.resolve([] as ResourceBooking[]),
+        seesResources ? api.resources() : Promise.resolve([] as Resource[]),
         // Categories only add a word to each activity.
-        api.resourceCategories().catch(() => [] as ResourceCategory[]),
+        seesResources
+          ? api.resourceCategories().catch(() => [] as ResourceCategory[])
+          : Promise.resolve([] as ResourceCategory[]),
       ]);
       return { bookings, resources, categories };
     },
-    [],
-    { refreshMs: 60_000 },
+    [seesBookings, seesResources],
+    { refreshMs: 60_000, enabled: seesBookings || seesResources },
   );
+  const { reload } = query;
+  useAppEvent('bookings-changed', reload);
   const bookings = useMemo(() => query.data?.bookings ?? [], [query.data]);
   const resources = useMemo(() => query.data?.resources ?? [], [query.data]);
   const selected = useMemo(() => bookings.find((b) => b.id === selectedId) ?? null, [bookings, selectedId]);
@@ -113,6 +131,21 @@ export default function ActivitiesScreen() {
 
   const ready = query.status === 'ready';
 
+  // Where the next bookings are when today has none.
+  const laterCount = useMemo(
+    () => bookings.filter((b) => instantToISODate(b.startsAt) > today).length,
+    [bookings, today],
+  );
+
+  if (!seesBookings && !seesResources) {
+    return (
+      <Screen>
+        <ScreenHeader title="Aktivitäten" showBack backFallback="/(admin)/more" showAvatar={false} />
+        <NoAccessState what="die Aktivitäten" />
+      </Screen>
+    );
+  }
+
   return (
     <Screen>
       <ScreenHeader
@@ -123,15 +156,35 @@ export default function ActivitiesScreen() {
         showAvatar={false}
       />
 
-      <FilterTabs<Tab>
-        testID="activities-tab"
-        value={tab}
-        onChange={setTab}
-        options={[
-          { value: 'bookings', label: 'Buchungen' },
-          { value: 'resources', label: 'Angebot', count: ready ? resources.length : undefined },
-        ]}
-      />
+      <TwoPane
+        placeholder={{
+          icon: CalendarClock,
+          title: 'Keine Buchung gewählt',
+          hint: 'Tippen Sie links auf eine Buchung. Gast, Zeit und die möglichen Schritte erscheinen hier.',
+        }}
+        detail={
+          <BookingSheet
+            booking={selected}
+            onClose={() => setSelectedId(null)}
+            onUpdated={replaceBooking}
+            onDeleted={(id) => {
+              setSelectedId(null);
+              removeBooking(id);
+            }}
+          />
+        }
+      >
+      {seesBookings && seesResources ? (
+        <FilterTabs<Tab>
+          testID="activities-tab"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'bookings', label: 'Buchungen' },
+            { value: 'resources', label: 'Angebot', count: ready ? resources.length : undefined },
+          ]}
+        />
+      ) : null}
 
       {tab === 'bookings' ? (
         <>
@@ -167,7 +220,14 @@ export default function ActivitiesScreen() {
 
         {ready && tab === 'bookings' ? (
           visibleBookings.length ? (
-            <BookingList bookings={visibleBookings} onSelect={setSelectedId} />
+            <BookingList
+              bookings={visibleBookings}
+              selectedId={twoPane ? selectedId : null}
+              onSelect={(id) => {
+                haptics.selection();
+                setSelectedId(id);
+              }}
+            />
           ) : (
             <EmptyState
               icon={statusFilter === 'all' ? CalendarClock : SearchX}
@@ -180,12 +240,27 @@ export default function ActivitiesScreen() {
                       ? 'Keine kommenden Buchungen'
                       : 'Keine vergangenen Buchungen'
               }
+              hint={
+                statusFilter === 'all' && dateFilter === 'today' && laterCount > 0
+                  ? laterCount === 1
+                    ? 'Für die nächsten Tage gibt es eine Buchung.'
+                    : `Für die nächsten Tage gibt es ${laterCount} Buchungen.`
+                  : undefined
+              }
               action={
                 statusFilter !== 'all' ? (
                   <Button variant="secondary" onPress={() => setStatusFilter('all')} testID="clear-filters">
                     Alle Status zeigen
                   </Button>
-                ) : undefined
+                ) : dateFilter === 'today' ? (
+                  <Button variant="secondary" onPress={() => setDateFilter('upcoming')} testID="empty-show-upcoming">
+                    Kommende Buchungen zeigen
+                  </Button>
+                ) : (
+                  <Button variant="secondary" onPress={() => setDateFilter('today')} testID="empty-show-today">
+                    Heute zeigen
+                  </Button>
+                )
               }
             />
           )
@@ -198,21 +273,18 @@ export default function ActivitiesScreen() {
             <EmptyState
               icon={Gamepad2}
               title="Noch keine Aktivitäten angelegt"
-              hint="Aktivitäten richten Sie im Platzeo-Dashboard im Browser ein."
+              hint="Aktivitäten richten Sie im Platzeo-Dashboard im Browser ein. Danach erscheinen sie hier."
+              action={
+                <Button variant="secondary" onPress={query.refresh} testID="empty-refresh">
+                  Erneut laden
+                </Button>
+              }
             />
           )
         ) : null}
       </ScreenScroll>
 
-      <BookingSheet
-        booking={selected}
-        onClose={() => setSelectedId(null)}
-        onUpdated={replaceBooking}
-        onDeleted={(id) => {
-          setSelectedId(null);
-          removeBooking(id);
-        }}
-      />
+      </TwoPane>
     </Screen>
   );
 }
@@ -221,15 +293,18 @@ export default function ActivitiesScreen() {
 
 function BookingList({
   bookings,
+  selectedId,
   onSelect,
 }: {
   bookings: ResourceBooking[];
+  selectedId: string | null;
   onSelect: (id: string) => void;
 }) {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
+  const compact = usePreferences().density === 'compact';
   return (
-    <View style={styles.list}>
+    <View style={[styles.list, compact && styles.listCompact]}>
       {bookings.map((b) => {
         const accent = reservationStatusColor(colors, b.status);
         const title = b.resource?.name ?? 'Aktivität';
@@ -240,12 +315,17 @@ function BookingList({
             key={b.id}
             onPress={() => onSelect(b.id)}
             accessibilityRole="button"
+            accessibilityState={{ selected: b.id === selectedId }}
             accessibilityLabel={`${title}, ${when}, ${who}, ${b.partySize} Personen, ${statusLabel(b.status)}`}
             testID={`booking-${b.id}`}
-            style={({ pressed }) => [styles.item, pressed && { backgroundColor: colors.surfaceContainerLow }]}
+            style={({ pressed }) => [
+              styles.item,
+              b.id === selectedId && { backgroundColor: colors.surfaceContainerHigh },
+              pressed && { backgroundColor: colors.surfaceContainerLow },
+            ]}
           >
             <View style={[styles.ribbon, { backgroundColor: accent }]} />
-            <View style={styles.itemBody}>
+            <View style={[styles.itemBody, compact && styles.itemBodyCompact]}>
               <View style={styles.itemTop}>
                 <Text style={styles.itemTitle} numberOfLines={1}>
                   {title}
@@ -290,6 +370,9 @@ function BookingSheet({
 }) {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
+  const { can } = useAuth();
+  const mayUpdate = can(PERMISSION.resourceBookingsUpdate);
+  const mayDelete = can(PERMISSION.resourceBookingsDelete);
   const [working, setWorking] = useState<string | null>(null);
 
   async function setStatus(status: ResourceBookingStatus) {
@@ -299,8 +382,10 @@ function BookingSheet({
       const updated = await api.updateResourceBooking(booking.id, { status });
       // The answer has no resource and guest objects; keep the ones we have.
       onUpdated({ ...booking, ...updated, resource: booking.resource, guest: booking.guest });
+      haptics.success();
       toast.success(DONE_MESSAGE[status]);
     } catch (e) {
+      haptics.warning();
       toast.error(messageFor(e, 'Die Buchung konnte nicht geändert werden.'));
     } finally {
       setWorking(null);
@@ -320,9 +405,11 @@ function BookingSheet({
     setWorking('delete');
     try {
       await api.deleteResourceBooking(booking.id);
+      haptics.success();
       toast.success('Buchung gelöscht.');
       onDeleted(booking.id);
     } catch (e) {
+      haptics.warning();
       toast.error(messageFor(e, 'Die Buchung konnte nicht gelöscht werden.'));
     } finally {
       setWorking(null);
@@ -341,9 +428,13 @@ function BookingSheet({
       title={booking?.resource?.name ?? 'Aktivität'}
       subtitle={booking ? formatBookingRange(booking.startsAt, booking.endsAt) : undefined}
       footer={
-        booking ? (
+        booking && !mayUpdate && !mayDelete ? (
+          <Text style={styles.readOnly} testID="booking-readonly">
+            Dieses Gerät kann Buchungen ansehen, aber nicht ändern.
+          </Text>
+        ) : booking ? (
           <View style={{ gap: spacing.sm }}>
-            {status === 'pending' ? (
+            {!mayUpdate ? null : status === 'pending' ? (
               <Button
                 fullWidth
                 onPress={() => setStatus('confirmed')}
@@ -354,7 +445,7 @@ function BookingSheet({
                 Bestätigen
               </Button>
             ) : null}
-            {status === 'confirmed' ? (
+            {mayUpdate && status === 'confirmed' ? (
               <Button
                 fullWidth
                 onPress={() => setStatus('completed')}
@@ -365,7 +456,7 @@ function BookingSheet({
                 Abschließen
               </Button>
             ) : null}
-            {open ? (
+            {!mayUpdate ? null : open ? (
               <View style={styles.actionRow}>
                 <Button
                   variant="secondary"
@@ -400,16 +491,19 @@ function BookingSheet({
                 Wieder auf „Bestätigt“ setzen
               </Button>
             )}
-            <Button
-              variant="ghost"
-              fullWidth
-              onPress={() => confirmThen('Buchung endgültig löschen?', 'Löschen', remove)}
-              loading={working === 'delete'}
-              disabled={busy}
-              testID="booking-delete"
-            >
-              Buchung löschen
-            </Button>
+            {/* Deleting for good is a manager's right; a host cancels instead. */}
+            {mayDelete ? (
+              <Button
+                variant="ghost"
+                fullWidth
+                onPress={() => confirmThen('Buchung endgültig löschen?', 'Löschen', remove)}
+                loading={working === 'delete'}
+                disabled={busy}
+                testID="booking-delete"
+              >
+                Buchung löschen
+              </Button>
+            ) : null}
           </View>
         ) : undefined
       }
@@ -424,7 +518,9 @@ function BookingSheet({
             value={String(booking.partySize)}
           />
           <DetailRow icon={Clock} label="Zeit" value={formatBookingRange(booking.startsAt, booking.endsAt)} />
-          {booking.guest?.email ? <DetailRow icon={Mail} label="E-Mail" value={booking.guest.email} /> : null}
+          {realEmail(booking.guest?.email) ? (
+            <DetailRow icon={Mail} label="E-Mail" value={realEmail(booking.guest?.email) ?? ''} />
+          ) : null}
           {booking.guest?.phone ? <DetailRow icon={Phone} label="Telefon" value={booking.guest.phone} /> : null}
           {booking.priceCents > 0 ? (
             <DetailRow icon={Wallet} label="Preis" value={formatPriceCents(booking.priceCents)} />
@@ -498,6 +594,20 @@ const makeStyles = (colors: Palette) =>
   StyleSheet.create({
     list: {
       gap: spacing.sm + 4,
+    },
+    listCompact: {
+      gap: spacing.xs + 2,
+    },
+    itemBodyCompact: {
+      paddingVertical: spacing.sm,
+    },
+    readOnly: {
+      fontFamily: fonts.sans,
+      fontSize: fontSize.sm,
+      lineHeight: 20,
+      color: colors.onSurfaceVariant,
+      textAlign: 'center',
+      paddingVertical: spacing.sm,
     },
     item: {
       flexDirection: 'row',

@@ -1,22 +1,39 @@
-import { useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useMemo, useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LayoutDashboard } from 'lucide-react-native';
 import { useAuth } from '../../lib/auth-context';
-import { api, DashboardSummary, guestName, UpcomingReservation } from '../../lib/api';
-import { fonts, fontSize, spacing, type Palette } from '../../lib/theme';
+import {
+  api,
+  Area,
+  DashboardSummary,
+  guestName,
+  Reservation,
+  Table,
+  Tag,
+  UpcomingReservation,
+} from '../../lib/api';
+import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
 import { formatDateFull, minutesUntil, todayISO } from '../../lib/dates';
+import { useAppEvent } from '../../lib/events';
 import { useLayout } from '../../lib/layout';
+import { PERMISSION } from '../../lib/permissions';
+import { useReservationActions } from '../../lib/reservation-actions';
+import { useTableStatus } from '../../lib/table-actions';
+import { tableAlerts, type TableAlert, type TableAlertKind } from '../../lib/table-alerts';
 import { useQuery } from '../../lib/use-query';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
 import { StatusRibbon } from '../../components/dashboard/status-ribbon';
 import { StatsGrid } from '../../components/dashboard/stats-grid';
-import { QuickActions } from '../../components/dashboard/quick-actions';
+import { hasQuickActions, QuickActions } from '../../components/dashboard/quick-actions';
 import { UpcomingList } from '../../components/dashboard/upcoming-list';
+import { TableInfoSheet } from '../../components/floor-plan/table-info-sheet';
 import { FilterTabs } from '../../components/ui/filter-tabs';
-import { ErrorState } from '../../components/ui/states';
+import { ErrorState, NoAccessState } from '../../components/ui/states';
 import { Button } from '../../components/ui/button';
+import { TwoPane } from '../../components/ui/two-pane';
 import { ReservationDetailSheet } from '../../components/reservations/reservation-detail-sheet';
 import { WalkinModal } from '../../components/reservations/walkin-modal';
 import { NewReservationModal } from '../../components/reservations/new-reservation-modal';
@@ -30,70 +47,108 @@ type ListMode = 'upcoming' | 'seated';
 
 interface DashboardData {
   summary: DashboardSummary;
+  /** Today's reservations, filtered by the server. */
+  today: Reservation[];
+  /** The next reservations, today's and later days'. */
   upcoming: UpcomingReservation[];
+  tables: Table[];
+  areas: Area[];
+  tags: Tag[];
 }
+
+/** What is open in the detail pane (tablet) or as a sheet (phone). */
+type Detail =
+  | { kind: 'reservation'; id: string }
+  | { kind: 'table'; id: string }
+  | { kind: 'walkin' }
+  | { kind: 'new' }
+  | null;
 
 export default function DashboardScreen() {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
-  const { user, restaurant } = useAuth();
-  const { wide, gutter, sideTabs } = useLayout();
+  const { user, restaurant, can } = useAuth();
+  const { wide, gutter, sideTabs, twoPane } = useLayout();
   const insets = useSafeAreaInsets();
+
+  const mayRead = can(PERMISSION.reservationsRead);
+  const allDays = can(PERMISSION.reservationsReadAll);
+  const seesTables = can(PERMISSION.tablesRead);
+  const mayCreate = can(PERMISSION.reservationsCreate);
+  const mayScan = can(PERMISSION.loyaltyScan) || can(PERMISSION.reservationsStatus);
 
   const query = useQuery<DashboardData>(
     async () => {
-      const [summary, upcoming] = await Promise.all([api.dashboard(), api.upcoming(25, true)]);
-      return { summary, upcoming };
+      const today = todayISO();
+      const [summary, todays, upcoming, tables, areas, tags] = await Promise.all([
+        api.dashboard(),
+        api.reservationsByDate(today),
+        // A device that only sees today's plan gets nothing else here.
+        allDays ? api.upcoming(25, true) : Promise.resolve([] as UpcomingReservation[]),
+        // Tables, areas and tags feed "Tische im Blick" and the table
+        // sheet; Start works without them.
+        seesTables ? api.tables().catch(() => [] as Table[]) : Promise.resolve([] as Table[]),
+        seesTables ? api.areas().catch(() => [] as Area[]) : Promise.resolve([] as Area[]),
+        seesTables ? api.tags().catch(() => [] as Tag[]) : Promise.resolve([] as Tag[]),
+      ]);
+      return { summary, today: todays, upcoming: allDays ? upcoming : todays, tables, areas, tags };
     },
-    [],
-    { refreshMs: REFRESH_MS },
+    [allDays, seesTables],
+    { refreshMs: REFRESH_MS, enabled: mayRead },
   );
-  const { data, status } = query;
+  const { data, status, reload } = query;
   const loading = status === 'loading';
   const failed = status === 'error';
+  useAppEvent('reservations-changed', reload);
+  useAppEvent('tables-changed', reload);
 
-  const [detailId, setDetailId] = useState<string | null>(null);
-  const [walkinOpen, setWalkinOpen] = useState(false);
-  const [newResOpen, setNewResOpen] = useState(false);
+  const [detail, setDetail] = useState<Detail>(null);
   const [listMode, setListMode] = useState<ListMode>('upcoming');
+  const closeDetail = useCallback(() => setDetail(null), []);
+  const actions = useReservationActions();
 
   const today = todayISO();
   const upcoming = useMemo(() => data?.upcoming ?? [], [data]);
-  const todayUpcoming = useMemo(() => upcoming.filter((r) => r.date === today), [upcoming, today]);
+  const todays = useMemo(() => data?.today ?? [], [data]);
+  const tables = useMemo(() => data?.tables ?? [], [data]);
 
-  // Real metrics computed from today's reservations.
-  // We treat "active today" the same as the web dashboard: everything except
-  // cancelled/no_show. seatedCovers = sum of partySize for currently-seated
-  // reservations; expectedCovers = sum of partySize across active rows.
+  // Today's numbers come from today's list, which the server filtered.
+  // "Active" means everything except cancelled and no-show, like on the web
+  // dashboard.
   const { seatedCovers, expectedCovers, activeReservations } = useMemo(() => {
     let seatedCovers = 0;
     let expectedCovers = 0;
     let activeReservations = 0;
-    for (const r of todayUpcoming) {
+    for (const r of todays) {
       if (r.status === 'cancelled' || r.status === 'no_show') continue;
       activeReservations++;
       expectedCovers += r.partySize ?? 0;
       if (r.status === 'seated') seatedCovers += r.partySize ?? 0;
     }
     return { seatedCovers, expectedCovers, activeReservations };
-  }, [todayUpcoming]);
+  }, [todays]);
 
-  const pendingCount = useMemo(
-    () => todayUpcoming.filter((r) => r.status === 'pending').length,
-    [todayUpcoming],
+  // The same number as on the Reservierungen tab: requests from today on.
+  const pendingCount = useMemo(() => upcoming.filter((r) => r.status === 'pending').length, [upcoming]);
+
+  const seatedList = useMemo(
+    () => todays.filter((r) => r.status === 'seated').sort((a, b) => a.time.localeCompare(b.time)),
+    [todays],
   );
-
-  const seatedList = useMemo(() => upcoming.filter((r) => r.status === 'seated'), [upcoming]);
   const upcomingList = useMemo(
     () =>
-      upcoming.filter((r) => {
-        if (r.status === 'seated' || r.status === 'completed') return false;
-        // The server's list can still contain earlier days shortly after
-        // midnight. Keep only what a running shift may still be waiting for.
-        if (r.date < today) return minutesUntil(r.date, r.time) >= -PREVIOUS_DAY_GRACE_MIN;
-        return true;
-      }),
-    [upcoming, today],
+      upcoming
+        .filter((r) => {
+          if (r.status === 'seated' || r.status === 'completed') return false;
+          // A today-only device gets the whole day; drop what is over.
+          if (!allDays && (r.status === 'cancelled' || r.status === 'no_show')) return false;
+          // The server's list can still contain earlier days shortly after
+          // midnight. Keep only what a running shift may still be waiting for.
+          if (r.date < today) return minutesUntil(r.date, r.time) >= -PREVIOUS_DAY_GRACE_MIN;
+          return true;
+        })
+        .sort((a, b) => (a.date === b.date ? a.time.localeCompare(b.time) : a.date.localeCompare(b.date))),
+    [upcoming, today, allDays],
   );
   const displayList = listMode === 'seated' ? seatedList : upcomingList;
 
@@ -114,6 +169,24 @@ export default function DashboardScreen() {
     };
   }, [upcoming]);
 
+  const alerts = useMemo(() => tableAlerts(todays, tables), [todays, tables]);
+
+  const { setData } = query;
+  const { changeStatus, working: tableWorking } = useTableStatus(
+    useCallback(
+      (updated: Table) =>
+        setData((prev) =>
+          prev
+            ? { ...prev, tables: prev.tables.map((t) => (t.id === updated.id ? { ...t, ...updated } : t)) }
+            : (prev as never),
+        ),
+      [setData],
+    ),
+  );
+
+  const selectedTable = detail?.kind === 'table' ? (tables.find((t) => t.id === detail.id) ?? null) : null;
+  const selectedReservationId = detail?.kind === 'reservation' ? detail.id : null;
+
   const heroState = loading ? 'loading' : failed ? 'unavailable' : 'ready';
 
   const hero = (
@@ -125,17 +198,29 @@ export default function DashboardScreen() {
     />
   );
 
-  const quick = (
+  const quickProps = {
+    onWalkin: mayCreate ? () => setDetail({ kind: 'walkin' }) : undefined,
+    onNewReservation: mayCreate ? () => setDetail({ kind: 'new' }) : undefined,
+    onFindGuest: can(PERMISSION.guestsRead) ? () => router.push('/(admin)/guests') : undefined,
+    onScanQr: mayScan ? () => router.push('/guest-checkin') : undefined,
+  };
+  const showQuick = hasQuickActions(quickProps);
+
+  const quick = showQuick ? (
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>Schnellzugriff</Text>
-      <QuickActions
-        compact={wide}
-        onWalkin={() => setWalkinOpen(true)}
-        onNewReservation={() => setNewResOpen(true)}
-        onScanQr={() => router.push('/guest-checkin')}
-      />
+      <QuickActions compact={wide} {...quickProps} />
     </View>
-  );
+  ) : null;
+
+  if (!mayRead) {
+    return (
+      <View style={styles.root}>
+        <ScreenHeader title={`Hallo, ${user?.firstName || 'Team'}`} subtitle={restaurant?.name} />
+        <NoAccessState what="den Tagesplan" />
+      </View>
+    );
+  }
 
   return (
     <View style={styles.root}>
@@ -144,117 +229,211 @@ export default function DashboardScreen() {
         subtitle={`${restaurant?.name ? `${restaurant.name} · ` : ''}${formatDateFull(today)}`}
       />
 
-      <ScrollView
-        contentContainerStyle={[
-          styles.content,
-          {
-            paddingHorizontal: gutter,
-            paddingRight: gutter + insets.right,
-            paddingLeft: gutter + (sideTabs ? 0 : insets.left),
-          },
-        ]}
-        refreshControl={
-          <RefreshControl
-            refreshing={query.refreshing}
-            onRefresh={query.refresh}
-            tintColor={colors.accent}
-            colors={[colors.accent]}
-            progressBackgroundColor={colors.surfaceContainerLowest}
-          />
-        }
-        showsVerticalScrollIndicator={false}
-        testID="dashboard-scroll"
-      >
-        {wide ? (
-          <View style={styles.topRow}>
-            <View style={styles.topLeft}>{hero}</View>
-            <View style={styles.topRight}>{quick}</View>
-          </View>
-        ) : (
+      <TwoPane
+        split="main"
+        placeholder={{
+          icon: LayoutDashboard,
+          title: 'Nichts ausgewählt',
+          hint: mayCreate
+            ? 'Tippen Sie auf eine Reservierung oder einen Hinweis, oder nehmen Sie einen Walk-in auf. Die Details erscheinen hier.'
+            : 'Tippen Sie auf eine Reservierung oder einen Hinweis. Die Details erscheinen hier.',
+        }}
+        detail={
           <>
-            {hero}
-            {quick}
+            <TableInfoSheet
+              table={selectedTable}
+              tables={tables}
+              reservations={todays}
+              areas={data?.areas ?? []}
+              tags={data?.tags ?? []}
+              onClose={closeDetail}
+              onChangeStatus={changeStatus}
+              working={tableWorking}
+              onOpenReservation={(id) => setDetail({ kind: 'reservation', id })}
+            />
+            <ReservationDetailSheet
+              visible={!!selectedReservationId}
+              reservationId={selectedReservationId}
+              onClose={closeDetail}
+              onChanged={reload}
+            />
+            <WalkinModal visible={detail?.kind === 'walkin'} onClose={closeDetail} onCreated={reload} />
+            <NewReservationModal visible={detail?.kind === 'new'} onClose={closeDetail} onCreated={reload} />
           </>
-        )}
-
-        <StatsGrid
-          reservations={activeReservations}
-          covers={expectedCovers}
-          freeTables={data?.summary?.tables?.free}
-          totalTables={data?.summary?.tables?.total}
-          pending={pendingCount}
-          loading={loading}
-          unavailable={failed}
-        />
-
-        <View style={styles.section}>
-          <View style={styles.sectionHeaderRow}>
-            <Text style={[styles.sectionTitle, { flex: 1 }]}>
-              {listMode === 'seated' ? 'Aktuell im Haus' : 'Nächste Reservierungen'}
-            </Text>
-            <FilterTabs<ListMode>
-              inline
-              testID="list-mode"
-              value={listMode}
-              onChange={setListMode}
-              options={[
-                { value: 'upcoming', label: 'Nächste' },
-                { value: 'seated', label: 'Im Haus' },
-              ]}
+        }
+      >
+        <ScrollView
+          contentContainerStyle={[
+            styles.content,
+            {
+              paddingRight: gutter + (twoPane ? 0 : insets.right),
+              paddingLeft: gutter + (sideTabs ? 0 : insets.left),
+              paddingBottom: spacing.xxl + (sideTabs ? insets.bottom : 0),
+            },
+          ]}
+          refreshControl={
+            <RefreshControl
+              refreshing={query.refreshing}
+              onRefresh={query.refresh}
+              tintColor={colors.accent}
+              colors={[colors.accent]}
+              progressBackgroundColor={colors.surfaceContainerLowest}
             />
-          </View>
-          {failed ? (
-            <ErrorState
-              message={query.error ?? ''}
-              offline={query.offline}
-              onRetry={query.refresh}
-            />
+          }
+          showsVerticalScrollIndicator={false}
+          testID="dashboard-scroll"
+        >
+          {wide && quick ? (
+            <View style={styles.topRow}>
+              <View style={styles.topLeft}>{hero}</View>
+              <View style={styles.topRight}>{quick}</View>
+            </View>
           ) : (
-            <UpcomingList
-              items={displayList}
-              loading={loading}
-              emptyText={
-                listMode === 'seated' ? 'Aktuell sitzt niemand' : 'Keine anstehenden Reservierungen'
-              }
-              emptyHint={
-                listMode === 'seated'
-                  ? 'Gäste erscheinen hier, sobald sie an ihren Tisch gesetzt wurden.'
-                  : 'Neue Reservierungen und Walk-ins können Sie direkt hier aufnehmen.'
-              }
-              emptyAction={
-                listMode === 'seated' ? (
-                  <Button variant="secondary" onPress={() => setWalkinOpen(true)} testID="empty-walkin">
-                    Walk-in aufnehmen
-                  </Button>
-                ) : (
-                  <Button variant="secondary" onPress={() => setNewResOpen(true)} testID="empty-new-reservation">
-                    Reservierung anlegen
-                  </Button>
-                )
-              }
-              onPressItem={(id) => setDetailId(id)}
-            />
+            <>
+              {hero}
+              {quick}
+            </>
           )}
-        </View>
-      </ScrollView>
 
-      <ReservationDetailSheet
-        visible={!!detailId}
-        reservationId={detailId}
-        onClose={() => setDetailId(null)}
-        onChanged={query.reload}
-      />
-      <WalkinModal
-        visible={walkinOpen}
-        onClose={() => setWalkinOpen(false)}
-        onCreated={query.reload}
-      />
-      <NewReservationModal
-        visible={newResOpen}
-        onClose={() => setNewResOpen(false)}
-        onCreated={query.reload}
-      />
+          <StatsGrid
+            reservations={activeReservations}
+            covers={expectedCovers}
+            freeTables={seesTables ? data?.summary?.tables?.free : undefined}
+            totalTables={seesTables ? data?.summary?.tables?.total : undefined}
+            showTables={seesTables}
+            pending={pendingCount}
+            loading={loading}
+            unavailable={failed}
+          />
+
+          {status === 'ready' && (seesTables || alerts.length > 0) ? (
+            <View style={styles.section} testID="table-alerts">
+              <Text style={styles.sectionTitle}>Tische im Blick</Text>
+              {alerts.length ? (
+                <View style={styles.alertList}>
+                  {alerts.map((a) => (
+                    <AlertRow
+                      key={a.key}
+                      alert={a}
+                      selected={
+                        twoPane &&
+                        ((detail?.kind === 'reservation' && detail.id === a.reservationId) ||
+                          (detail?.kind === 'table' && detail.id === a.tableId && !a.reservationId))
+                      }
+                      onPress={() => {
+                        if (a.reservationId) setDetail({ kind: 'reservation', id: a.reservationId });
+                        else if (a.tableId) setDetail({ kind: 'table', id: a.tableId });
+                      }}
+                    />
+                  ))}
+                </View>
+              ) : (
+                <Text style={styles.quiet} testID="table-alerts-none">
+                  Nichts Auffälliges: kein Tisch über der Zeit, kein Gast überfällig, kein Tisch gesperrt.
+                </Text>
+              )}
+            </View>
+          ) : null}
+
+          <View style={styles.section}>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={[styles.sectionTitle, { flex: 1 }]}>
+                {listMode === 'seated' ? 'Aktuell im Haus' : 'Nächste Reservierungen'}
+              </Text>
+              <FilterTabs<ListMode>
+                inline
+                testID="list-mode"
+                value={listMode}
+                onChange={setListMode}
+                options={[
+                  { value: 'upcoming', label: 'Nächste' },
+                  { value: 'seated', label: 'Im Haus' },
+                ]}
+              />
+            </View>
+            {failed ? (
+              <ErrorState message={query.error ?? ''} offline={query.offline} onRetry={query.refresh} />
+            ) : (
+              <UpcomingList
+                items={displayList}
+                loading={loading}
+                selectedId={twoPane ? selectedReservationId : null}
+                swipe={{ allowed: actions.allowed, onAction: (r, next) => void actions.change(r, next) }}
+                emptyText={listMode === 'seated' ? 'Aktuell sitzt niemand' : 'Keine anstehenden Reservierungen'}
+                emptyHint={
+                  listMode === 'seated'
+                    ? 'Gäste erscheinen hier, sobald sie an ihren Tisch gesetzt wurden.'
+                    : mayCreate
+                      ? 'Neue Reservierungen und Walk-ins können Sie direkt hier aufnehmen.'
+                      : undefined
+                }
+                emptyAction={
+                  !mayCreate ? (
+                    listMode === 'seated' ? (
+                      <Button variant="secondary" onPress={() => setListMode('upcoming')} testID="empty-show-upcoming">
+                        Nächste Reservierungen zeigen
+                      </Button>
+                    ) : undefined
+                  ) : listMode === 'seated' ? (
+                    <Button variant="secondary" onPress={() => setDetail({ kind: 'walkin' })} testID="empty-walkin">
+                      Walk-in aufnehmen
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="secondary"
+                      onPress={() => setDetail({ kind: 'new' })}
+                      testID="empty-new-reservation"
+                    >
+                      Reservierung anlegen
+                    </Button>
+                  )
+                }
+                onPressItem={(id) => setDetail({ kind: 'reservation', id })}
+              />
+            )}
+          </View>
+        </ScrollView>
+      </TwoPane>
     </View>
+  );
+}
+
+const ALERT_WORD: Record<TableAlertKind, string> = {
+  needed: 'Tisch wird gebraucht',
+  overtime: 'Über der Zeit',
+  late: 'Überfällig',
+  blocked: 'Gesperrt',
+};
+
+function AlertRow({ alert, selected, onPress }: { alert: TableAlert; selected: boolean; onPress: () => void }) {
+  const { colors } = useTheme();
+  const styles = useStyles(makeStyles);
+  const accent =
+    alert.kind === 'blocked'
+      ? colors.statusCancelled
+      : alert.kind === 'needed'
+        ? colors.statusPending
+        : colors.error;
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      accessibilityLabel={`${ALERT_WORD[alert.kind]}: ${alert.title}. ${alert.detail}`}
+      testID={`alert-${alert.key}`}
+      style={({ pressed }) => [
+        styles.alert,
+        selected && { backgroundColor: colors.surfaceContainerHigh },
+        pressed && { backgroundColor: colors.surfaceContainerLow },
+      ]}
+    >
+      <View style={[styles.alertRibbon, { backgroundColor: accent }]} />
+      <View style={styles.alertBody}>
+        <Text style={[styles.alertKind, { color: accent }]}>{ALERT_WORD[alert.kind]}</Text>
+        <Text style={styles.alertTitle}>{alert.title}</Text>
+        <Text style={styles.alertDetail}>{alert.detail}</Text>
+      </View>
+    </Pressable>
   );
 }
 
@@ -294,5 +473,44 @@ const makeStyles = (colors: Palette) =>
       alignItems: 'center',
       justifyContent: 'space-between',
       gap: spacing.md,
+    },
+    quiet: {
+      fontFamily: fonts.sans,
+      fontSize: fontSize.sm,
+      lineHeight: 20,
+      color: colors.onSurfaceVariant,
+    },
+    alertList: {
+      gap: spacing.sm,
+    },
+    alert: {
+      flexDirection: 'row',
+      backgroundColor: colors.surfaceContainerLowest,
+      borderRadius: borderRadius.md,
+      overflow: 'hidden',
+    },
+    alertRibbon: {
+      width: 4,
+    },
+    alertBody: {
+      flex: 1,
+      paddingVertical: spacing.sm + 4,
+      paddingHorizontal: spacing.md,
+      gap: 2,
+    },
+    alertKind: {
+      fontFamily: fonts.sansSemibold,
+      fontSize: fontSize.xs,
+    },
+    alertTitle: {
+      fontFamily: fonts.sansSemibold,
+      fontSize: fontSize.sm,
+      color: colors.onSurface,
+    },
+    alertDetail: {
+      fontFamily: fonts.sans,
+      fontSize: fontSize.xs,
+      lineHeight: 18,
+      color: colors.onSurfaceVariant,
     },
   });

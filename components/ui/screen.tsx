@@ -8,10 +8,11 @@ import { useTheme } from '../../lib/theme-context';
 /** Left and right padding of screen content: gutter plus display cutouts. */
 export function useContentInsets() {
   const insets = useSafeAreaInsets();
-  const { gutter, sideTabs } = useLayout();
+  const { gutter, sideTabs, paneSide } = useLayout();
+  // Only the pane that touches a screen edge has to keep clear of a cutout.
   return {
-    paddingLeft: gutter + (sideTabs ? 0 : insets.left),
-    paddingRight: gutter + insets.right,
+    paddingLeft: gutter + (sideTabs || paneSide === 'right' ? 0 : insets.left),
+    paddingRight: gutter + (paneSide === 'left' ? 0 : insets.right),
   };
 }
 
@@ -33,10 +34,15 @@ interface ScreenScrollProps {
 export function ScreenScroll({ children, refreshing, onRefresh, contentStyle, testID }: ScreenScrollProps) {
   const { colors } = useTheme();
   const sides = useContentInsets();
+  const insets = useSafeAreaInsets();
+  const { sideTabs } = useLayout();
+  // With the rail there is no tab bar below the list, so the list itself
+  // keeps its last rows clear of the system's bar at the bottom.
+  const bottom = sideTabs ? { paddingBottom: spacing.xxl + insets.bottom } : null;
   return (
     <ScrollView
       style={styles.scroll}
-      contentContainerStyle={[styles.content, sides, contentStyle]}
+      contentContainerStyle={[styles.content, sides, bottom, contentStyle]}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
       testID={testID}

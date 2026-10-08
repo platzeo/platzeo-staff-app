@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { RefreshCw } from 'lucide-react-native';
+import { LayoutGrid, RefreshCw } from 'lucide-react-native';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
 import { FloorPlanView } from '../../components/floor-plan/floor-plan-view';
 import { TableInfoSheet } from '../../components/floor-plan/table-info-sheet';
@@ -9,7 +9,9 @@ import { ActivityInfoSheet } from '../../components/floor-plan/activity-info-she
 import { FilterTabs } from '../../components/ui/filter-tabs';
 import { IconButton } from '../../components/ui/icon-button';
 import { Screen, useContentInsets } from '../../components/ui/screen';
-import { ErrorState, Skeleton } from '../../components/ui/states';
+import { ErrorState, NoAccessState, Skeleton } from '../../components/ui/states';
+import { TwoPane } from '../../components/ui/two-pane';
+import { ReservationDetailSheet } from '../../components/reservations/reservation-detail-sheet';
 import {
   api,
   Area,
@@ -24,9 +26,11 @@ import {
   tableLabel,
   tableStatusLabel,
 } from '../../lib/api';
-import { messageFor } from '../../lib/errors';
-import { toast } from '../../lib/toast';
+import { useAuth } from '../../lib/auth-context';
+import { useAppEvent } from '../../lib/events';
 import { useLayout } from '../../lib/layout';
+import { PERMISSION } from '../../lib/permissions';
+import { useTableStatus } from '../../lib/table-actions';
 import { useQuery } from '../../lib/use-query';
 import { borderRadius, fonts, fontSize, spacing, tableStatusColor, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
@@ -49,11 +53,15 @@ export default function TablesPlanScreen() {
   const styles = useStyles(makeStyles);
   const sides = useContentInsets();
   const insets = useSafeAreaInsets();
-  const { compactHeight } = useLayout();
+  const { compactHeight, twoPane } = useLayout();
+  const { can } = useAuth();
+  const mayRead = can(PERMISSION.tablesRead);
+  const seesActivities = can(PERMISSION.resourcesRead);
+  const seesBookings = can(PERMISSION.resourceBookingsRead);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null);
+  const [reservationId, setReservationId] = useState<string | null>(null);
   const [activeAreaId, setActiveAreaId] = useState<string>('all');
-  const [working, setWorking] = useState(false);
 
   const query = useQuery<PlanData>(
     async () => {
@@ -63,8 +71,11 @@ export default function TablesPlanScreen() {
         api.reservationsByDate(todayISO()),
         // The plan is useful without these four; they add detail.
         api.areas().catch(() => [] as Area[]),
-        api.resources().catch(() => [] as Resource[]),
-        api.resourceBookings({ limit: 200 }).catch(() => [] as ResourceBooking[]),
+        // Not asked for at all when the device may not see them.
+        seesActivities ? api.resources().catch(() => [] as Resource[]) : Promise.resolve([] as Resource[]),
+        seesBookings
+          ? api.resourceBookings({ limit: 200 }).catch(() => [] as ResourceBooking[])
+          : Promise.resolve([] as ResourceBooking[]),
         api.tags().catch(() => [] as Tag[]),
       ]);
       return {
@@ -77,10 +88,14 @@ export default function TablesPlanScreen() {
         tags,
       };
     },
-    [],
-    { refreshMs: 10_000 },
+    [seesActivities, seesBookings],
+    { refreshMs: 10_000, enabled: mayRead },
   );
   const data = query.data;
+  const { reload, setData } = query;
+  useAppEvent('reservations-changed', reload);
+  useAppEvent('tables-changed', reload);
+  useAppEvent('bookings-changed', reload);
   const tables = useMemo(() => data?.tables ?? [], [data]);
   const activities = useMemo(() => data?.activities ?? [], [data]);
 
@@ -97,20 +112,17 @@ export default function TablesPlanScreen() {
     [activities],
   );
 
-  async function onChangeStatus(id: string, status: TableStatus) {
-    setWorking(true);
-    try {
-      const updated = await api.updateTable(id, { status });
-      query.setData((prev) =>
-        prev ? { ...prev, tables: prev.tables.map((t) => (t.id === id ? { ...t, ...updated } : t)) } : (prev as never),
-      );
-      toast.success(`${tableLabel(updated.name)}: ${tableStatusLabel(updated.status)}.`);
-    } catch (e) {
-      toast.error(messageFor(e, 'Der Tischstatus konnte nicht geändert werden.'));
-    } finally {
-      setWorking(false);
-    }
-  }
+  const { changeStatus: onChangeStatus, working } = useTableStatus(
+    useCallback(
+      (updated: Table) =>
+        setData((prev) =>
+          prev
+            ? { ...prev, tables: prev.tables.map((t) => (t.id === updated.id ? { ...t, ...updated } : t)) }
+            : (prev as never),
+        ),
+      [setData],
+    ),
+  );
 
   const counts = useMemo(() => countTableStatuses(tables), [tables]);
   const ready = query.status === 'ready';
@@ -119,6 +131,15 @@ export default function TablesPlanScreen() {
     () => [{ value: 'all', label: 'Alle Bereiche' }, ...(data?.areas ?? []).map((a) => ({ value: a.id, label: a.name }))],
     [data],
   );
+
+  if (!mayRead) {
+    return (
+      <Screen>
+        <ScreenHeader title="Raumplan" showBack backFallback="/(admin)/dashboard" showAvatar={false} />
+        <NoAccessState what="den Raumplan" />
+      </Screen>
+    );
+  }
 
   return (
     <Screen>
@@ -143,6 +164,44 @@ export default function TablesPlanScreen() {
         }
       />
 
+      <TwoPane
+        split="main"
+        placeholder={{
+          icon: LayoutGrid,
+          title: 'Nichts ausgewählt',
+          hint: 'Tippen Sie im Plan auf einen Tisch oder eine Aktivität. Die Details erscheinen hier.',
+        }}
+        detail={
+          <>
+            <TableInfoSheet
+              table={selected}
+              tables={tables}
+              reservations={data?.reservations ?? []}
+              areas={data?.areas ?? []}
+              tags={data?.tags ?? []}
+              onClose={() => {
+                setReservationId(null);
+                setSelectedId(null);
+              }}
+              onChangeStatus={onChangeStatus}
+              working={working}
+              onOpenReservation={setReservationId}
+            />
+            <ActivityInfoSheet
+              activity={selectedActivity}
+              bookings={data?.bookings ?? []}
+              onClose={() => setSelectedActivityId(null)}
+            />
+            <ReservationDetailSheet
+              visible={!!reservationId}
+              reservationId={reservationId}
+              onClose={() => setReservationId(null)}
+              onChanged={reload}
+              stacked
+            />
+          </>
+        }
+      >
       {areaOptions.length > 2 ? (
         <FilterTabs testID="plan-area" value={activeAreaId} onChange={setActiveAreaId} options={areaOptions} />
       ) : null}
@@ -186,32 +245,19 @@ export default function TablesPlanScreen() {
             selectedActivityId={selectedActivityId}
             onSelectTable={(t) => {
               setSelectedActivityId(null);
+              setReservationId(null);
               setSelectedId(t.id);
             }}
             onSelectActivity={(r) => {
               setSelectedId(null);
+              setReservationId(null);
               setSelectedActivityId(r.id);
             }}
           />
         )}
       </View>
 
-      <TableInfoSheet
-        table={selected}
-        tables={tables}
-        reservations={data?.reservations ?? []}
-        areas={data?.areas ?? []}
-        tags={data?.tags ?? []}
-        onClose={() => setSelectedId(null)}
-        onChangeStatus={onChangeStatus}
-        working={working}
-      />
-
-      <ActivityInfoSheet
-        activity={selectedActivity}
-        bookings={data?.bookings ?? []}
-        onClose={() => setSelectedActivityId(null)}
-      />
+      </TwoPane>
     </Screen>
   );
 }
