@@ -156,3 +156,14 @@ screenshots: `../.full-pass/findings/staff-setup.md`,
 - [ ] **R1-15 P2 staff app phone** Activity bookings: status through a system dialog, delete on long press. **Awaiting independent check:** fixed in ad92120 (detail sheet with named buttons, delete asks first)
 - [ ] **R1-16 P2 infra** The phone emulator runs out of memory under the flows.
 - [ ] **R1-17 P2 staff app** The dev build's memory grows while the flows run.
+
+#### Round 2 (R2-)
+
+- [ ] **R2-01 P2 staff app phone** "Waiting for the bill" cannot be shown: the server has no such state. (needs decision)
+- [ ] **R2-02 P2 api** The session answer has no restaurant colour, so the app asks a second route.
+- [ ] **R2-03 P2 staff app tablet** The system bar at the bottom covers the last rows in landscape on a tablet. (needs decision)
+- [ ] **R2-04 P2 staff app** The dev build keeps one core busy and the phone emulator showed "isn't responding" once.
+- [ ] **R2-05 P2 staff app phone** The in-app privacy text does not know the new functions. (needs decision)
+- [ ] **R2-06 P2 staff app phone** New reservation in the app: no known-guest hint, no past date.
+- [ ] **R2-07 P1 staff app phone** A button uncovered by a swipe to the right did nothing. **Awaiting independent check:** fixed in c89f867 (both buttons on the right, uncovered by a swipe to the left); re-checked by hand on the tablet: `seated` in the database after the tap
+- [ ] **R2-08 P1 api** The API changed shape between two snapshot builds without the app noticing until it ran. **Awaiting independent check:** fixed in a268777 (both shapes are read). Open: a shape check, or shared types between `web/` and `staff/` (see Decisions)
