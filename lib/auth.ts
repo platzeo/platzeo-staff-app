@@ -190,6 +190,7 @@ export async function exchangeQrToken(token: string): Promise<Session> {
   const device = await getDeviceMetadata();
 
   let data: any;
+  let repeated = false;
   for (let n = 0; ; n++) {
     try {
       data = await request<any>('/api/admin/staff-app/exchange', {
@@ -205,6 +206,12 @@ export async function exchangeQrToken(token: string): Promise<Session> {
       if (!(err instanceof ApiError)) throw new ApiError('unknown', MESSAGES.unknown);
       if (err.kind === 'offline' && n < EXCHANGE_CONNECT_RETRIES) {
         await new Promise((resolve) => setTimeout(resolve, 1200));
+        continue;
+      }
+      // The server lets the same device send the same code again for five
+      // minutes, so an answer that got lost is worth one more try.
+      if (err.kind === 'timeout' && !repeated) {
+        repeated = true;
         continue;
       }
       if (err.kind === 'timeout') throw new ApiError('timeout', MESSAGES.loginTimeout);

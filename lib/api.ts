@@ -78,6 +78,28 @@ async function attempt(url: string, init: RequestInit, timeoutMs: number): Promi
 }
 
 /**
+ * A 401 on an ordinary route does not say why the session is gone. The
+ * session route does: it answers 403 with `locked: true` for a device that
+ * was locked in the dashboard. Asked once, so the login screen can say
+ * "gesperrt" instead of "Sitzung beendet".
+ */
+async function deviceIsLocked(token: string | null): Promise<boolean> {
+  if (!token) return false;
+  try {
+    const res = await attempt(
+      `${apiBase()}/api/admin/staff-app/session`,
+      { headers: { Authorization: `Bearer ${token}` } },
+      6000,
+    );
+    if (res.status !== 403) return false;
+    const body = await res.json().catch(() => ({}));
+    return body?.locked === true || body?.revoked === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Every request of the app goes through here:
  *
  * - each attempt has a time limit, so nothing waits forever;
@@ -140,9 +162,14 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       // Session token is dead server-side: revoked, expired, or device locked.
       // Forget it locally and let the auth provider bounce the user to /login.
       if (!silent) netStatus.reportSuccess();
+      const locked = error.locked || (await deviceIsLocked(token));
       await clearSession().catch(() => {});
-      sessionLostHandler?.({ status: res.status, locked: error.locked, message: error.message });
-      throw error;
+      sessionLostHandler?.({
+        status: res.status,
+        locked,
+        message: locked ? MESSAGES.locked : error.message,
+      });
+      throw locked && !error.locked ? new ApiError('locked', MESSAGES.locked, { status: 403, locked: true }) : error;
     }
 
     if (res.status === 403 && error.code === 'FORBIDDEN') forbiddenHandler?.();
@@ -452,12 +479,14 @@ export interface UpdateReservationInput {
   /** false: do not mail the guest about this change. */
   notifyGuest?: boolean;
   tableId?: string | null;
-  notes?: string;
+  /** With `tableId`: every table of a combination, `tableId` included. */
+  combinedTableIds?: string[];
+  notes?: string | null;
   time?: string;
   date?: string;
   partySize?: number;
   durationMinutes?: number;
-  occasion?: string;
+  occasion?: string | null;
 }
 
 function normalizeTable(raw: any): Table {
@@ -604,6 +633,23 @@ export interface ResourceBooking {
   guest: ResourceBookingGuest | null;
 }
 
+export interface CreateResourceBookingInput {
+  resourceId: string;
+  /** "YYYY-MM-DDTHH:MM" in restaurant time, or an instant with a zone. */
+  startsAt: string;
+  durationMinutes: number;
+  partySize: number;
+  firstName: string;
+  lastName: string;
+  email?: string;
+  phone?: string;
+  notes?: string;
+  /** false: no confirmation mail although the guest has an address. */
+  notifyGuest?: boolean;
+  /** true: enter the booking although no unit is free in that time. */
+  force?: boolean;
+}
+
 export function resourceBookingStatusLabel(s: ResourceBookingStatus | string) {
   return statusLabel(s);
 }
@@ -674,9 +720,15 @@ export const api = {
     } as Restaurant;
   },
   areas: () => request<Area[]>('/api/admin/areas'),
-  tableAvailability: (date: string, time: string, partySize: number) =>
+  /**
+   * Which tables are free for a slot. `exclude` is the reservation that is
+   * being edited: its own table does not count as taken.
+   */
+  tableAvailability: (date: string, time: string, partySize: number, exclude?: string) =>
     request<AvailabilityResponse>(
-      `/api/admin/tables/availability?date=${date}&time=${time}&partySize=${partySize}`,
+      `/api/admin/tables/availability?date=${date}&time=${time}&partySize=${partySize}${
+        exclude ? `&exclude=${exclude}` : ''
+      }`,
     ),
   tags: () => request<Tag[]>('/api/admin/tags'),
   /** Opening hours, one row per shift. Needs `settings.read`. */
@@ -707,6 +759,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ qrToken }),
     }),
+  /** The same card again by its printed number, to refresh it after a write. */
+  loyaltyCardByNumber: (cardNumber: string) =>
+    request<LoyaltyScanResult>('/api/admin/loyalty/scan', {
+      method: 'POST',
+      body: JSON.stringify({ code: cardNumber }),
+    }),
   loyaltyAdjust: (
     cardId: string,
     delta: number,
@@ -725,7 +783,7 @@ export const api = {
    * balance, books the redemption and decides whether the balance goes
    * down (a setting of the programme). Needs `loyalty.redeem`.
    */
-  loyaltyRedeem: (cardId: string) =>
+  loyaltyRedeem: (cardId: string, rewardId: string | null = null) =>
     request<{
       stampCount: number;
       pointsBalance: number;
@@ -734,22 +792,36 @@ export const api = {
       reward: { id: string | null; title: string };
     }>(`/api/admin/loyalty/cards/${cardId}/redeem`, {
       method: 'POST',
-      body: JSON.stringify({ rewardId: null, idempotencyKey: `${cardId}-${Date.now()}` }),
+      body: JSON.stringify({ rewardId, idempotencyKey: `${cardId}-${rewardId ?? 'main'}-${Date.now()}` }),
     }),
   /** The restaurant's loyalty programme. Needs `loyalty.read`. */
   loyaltyProgram: () => request<LoyaltyProgram>('/api/admin/loyalty/program'),
   resources: () => request<Resource[]>('/api/admin/resources'),
   resourceCategories: () =>
     request<ResourceCategory[]>('/api/admin/resource-categories'),
-  resourceBookings: (opts: { from?: string; limit?: number } = {}) => {
+  resourceBookings: async (opts: { from?: string; limit?: number } = {}) => {
     const params = new URLSearchParams();
     if (opts.from) params.set('from', opts.from);
     if (opts.limit) params.set('limit', String(opts.limit));
     const qs = params.toString();
-    return request<ResourceBooking[]>(
+    // The server answers `{ bookings, total, limit, offset, openRequests }`;
+    // an older one answered with the list itself.
+    const raw = await request<ResourceBooking[] | { bookings?: ResourceBooking[] }>(
       `/api/admin/resource-bookings${qs ? `?${qs}` : ''}`,
     );
+    return Array.isArray(raw) ? raw : (raw.bookings ?? []);
   },
+  /**
+   * Staff enter an activity booking; it is confirmed at once. 409
+   * `RESOURCE_FULL` when no unit is free (`force: true` enters it anyway),
+   * 409 `RESOURCE_INACTIVE` for an activity that is switched off. Needs
+   * `resources.bookings.update`.
+   */
+  createResourceBooking: (input: CreateResourceBookingInput) =>
+    request<ResourceBooking & { warnings?: { code: string; message: string }[]; guestNotified?: boolean }>(
+      '/api/admin/resource-bookings',
+      { method: 'POST', body: JSON.stringify(input) },
+    ),
   updateResourceBooking: (
     id: string,
     input: { status?: ResourceBookingStatus; notes?: string; partySize?: number },
@@ -799,6 +871,25 @@ export interface LoyaltyScanResult {
     lastName: string | null;
     email: string | null;
   };
+  /**
+   * What the card can redeem right now, with the reason when it cannot.
+   * Missing from the answer of an older server.
+   */
+  rewards?: LoyaltyReward[];
+}
+
+export interface LoyaltyReward {
+  /** null: the main reward of the programme. */
+  id: string | null;
+  title: string;
+  description: string | null;
+  cost: number;
+  /** How much the balance goes down on redemption. */
+  deducts: number;
+  couponCode: string | null;
+  available: boolean;
+  /** Why it cannot be redeemed, in German. */
+  reason: string | null;
 }
 
 /**
