@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import { CalendarDays, Plus, Printer, SearchX } from 'lucide-react-native';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
 import { UpcomingList } from '../../components/dashboard/upcoming-list';
@@ -16,7 +16,7 @@ import { TwoPane } from '../../components/ui/two-pane';
 import { api, realEmail, statusLabel, UpcomingReservation } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
 import { addDays, formatDateFull, todayISO } from '../../lib/dates';
-import { useAppEvent } from '../../lib/events';
+import { peekPendingReservation, setPendingReservation, useAppEvent } from '../../lib/events';
 import { useLayout } from '../../lib/layout';
 import { PERMISSION } from '../../lib/permissions';
 import { printReservationList } from '../../lib/print';
@@ -65,14 +65,22 @@ export default function ReservationsScreen() {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [newOpen, setNewOpen] = useState(false);
 
-  // platzeo-staff://reservation/<id> lands here with `open`.
-  const { open } = useLocalSearchParams<{ open?: string }>();
-  useEffect(() => {
-    if (!open) return;
+  // platzeo-staff://reservation/<id>: the wanted reservation waits in
+  // lib/events.ts and is opened when this screen comes into view.
+  // The id is only looked at here and dropped a little later: after a login
+  // the router can mount this screen twice in a row, and the second
+  // instance must still find it.
+  const openPending = useCallback(() => {
+    const id = peekPendingReservation();
+    if (!id) return;
     setNewOpen(false);
-    setDetailId(open);
-    router.setParams({ open: undefined });
-  }, [open]);
+    setDetailId(id);
+    setTimeout(() => {
+      if (peekPendingReservation() === id) setPendingReservation(null);
+    }, 15_000);
+  }, []);
+  useFocusEffect(openPending);
+  useAppEvent('open-reservation', openPending);
 
   const query = useQuery<UpcomingReservation[]>(
     () => {
@@ -197,7 +205,11 @@ export default function ReservationsScreen() {
             <ReservationDetailSheet
               visible={!!detailId}
               reservationId={detailId}
-              onClose={() => setDetailId(null)}
+              onClose={() => {
+                // Closed by hand: a link that asked for it is done with.
+                if (peekPendingReservation() === detailId) setPendingReservation(null);
+                setDetailId(null);
+              }}
               onChanged={reload}
             />
             <NewReservationModal visible={newOpen} onClose={() => setNewOpen(false)} onCreated={reload} />

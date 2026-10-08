@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { Redirect, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '../../lib/auth-context';
-import { setPendingReservation } from '../../lib/events';
+import { appEvents, setPendingReservation } from '../../lib/events';
 import { useTheme } from '../../lib/theme-context';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -22,8 +22,14 @@ export default function ReservationLink() {
   const raw = Array.isArray(params.id) ? params.id[0] : params.id;
   const id = raw && UUID_RE.test(raw) ? raw.toLowerCase() : null;
 
+  // Remember which reservation is wanted. Reservierungen opens it when it
+  // comes into view: at once when somebody is logged in, after the login
+  // otherwise. The event covers the case that Reservierungen is already
+  // in front.
   useEffect(() => {
-    if (!loading && !user && id) setPendingReservation(id);
+    if (loading || !id) return;
+    setPendingReservation(id);
+    if (user) appEvents.emit('open-reservation');
   }, [loading, user, id]);
 
   if (loading) {
@@ -36,5 +42,5 @@ export default function ReservationLink() {
 
   if (!user) return <Redirect href="/login" />;
   if (!id) return <Redirect href="/(admin)/dashboard" />;
-  return <Redirect href={{ pathname: '/(admin)/reservations', params: { open: id } }} />;
+  return <Redirect href="/(admin)/reservations" />;
 }

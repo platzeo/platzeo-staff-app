@@ -12,6 +12,8 @@
  * - `bookings-changed`: an activity booking changed. Aktivitäten and
  *   Raumplan reload.
  * - `guests-changed`: a guest was edited. Gäste reloads.
+ * - `open-reservation`: a deep link asked for a reservation; Reservierungen
+ *   opens the one that waits in `peekPendingReservation()`.
  *
  * Today the app emits them after its own writes. A server event stream
  * (round 3) only has to call `appEvents.emit(...)` for the matching event
@@ -19,13 +21,19 @@
  */
 import { useEffect, useRef } from 'react';
 
-export type AppEvent = 'reservations-changed' | 'tables-changed' | 'bookings-changed' | 'guests-changed';
+export type AppEvent =
+  | 'reservations-changed'
+  | 'tables-changed'
+  | 'bookings-changed'
+  | 'guests-changed'
+  | 'open-reservation';
 
 const listeners: Record<AppEvent, Set<(payload?: string) => void>> = {
   'reservations-changed': new Set(),
   'tables-changed': new Set(),
   'bookings-changed': new Set(),
   'guests-changed': new Set(),
+  'open-reservation': new Set(),
 };
 
 export const appEvents = {
@@ -48,8 +56,9 @@ export function useAppEvent(event: AppEvent, listener: (payload?: string) => unk
 }
 
 /**
- * A reservation that a deep link asked for while nobody was logged in. The
- * login screen opens it after the login.
+ * A reservation that a deep link asked for. Reservierungen takes it when
+ * the screen comes into view, which also works after a login in between.
+ * A route parameter did not survive the way through the login reliably.
  */
 let pendingReservationId: string | null = null;
 
@@ -57,8 +66,7 @@ export function setPendingReservation(id: string | null) {
   pendingReservationId = id;
 }
 
-export function takePendingReservation(): string | null {
-  const id = pendingReservationId;
-  pendingReservationId = null;
-  return id;
+/** The reservation that waits to be opened, without taking it. */
+export function peekPendingReservation(): string | null {
+  return pendingReservationId;
 }

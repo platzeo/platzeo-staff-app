@@ -1,5 +1,5 @@
 import type { Href } from 'expo-router';
-import { takePendingReservation } from './events';
+import { peekPendingReservation } from './events';
 import { has, PERMISSION } from './permissions';
 import { currentPreferences, type StartScreen } from './preferences';
 
@@ -16,8 +16,8 @@ const NEEDS: Record<StartScreen, string> = {
  * long as this device may still open it.
  */
 export function homeHref(permissions: readonly string[] | null): Href {
-  const pending = takePendingReservation();
-  if (pending) return { pathname: '/(admin)/reservations', params: { open: pending } };
+  // Reservierungen opens the reservation when it comes into view.
+  if (peekPendingReservation()) return '/(admin)/reservations' as Href;
   const wanted = currentPreferences().startScreen;
   const screen: StartScreen = has(permissions, NEEDS[wanted]) ? wanted : 'dashboard';
   return `/(admin)/${screen}` as Href;
