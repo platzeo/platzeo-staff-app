@@ -1,5 +1,6 @@
 import { ReactNode, RefObject, useCallback, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable as GesturePressable } from 'react-native-gesture-handler';
 import ReanimatedSwipeable, {
   type SwipeableMethods,
 } from 'react-native-gesture-handler/ReanimatedSwipeable';
@@ -33,9 +34,9 @@ interface UpcomingListProps {
   /** The row shown in the detail pane next to the list. */
   selectedId?: string | null;
   /**
-   * Swipe actions: a row swiped to the right offers the next step (confirm,
-   * seat, complete), swiped to the left "Absagen". `allowed` says which
-   * changes this device may make; a change it may not make is not offered.
+   * Swipe actions: a row swiped to the left offers the next step (confirm,
+   * seat, complete) and "Absagen". `allowed` says which changes this
+   * device may make; a change it may not make is not offered.
    */
   swipe?: {
     allowed: (status: ReservationStatus) => boolean;
@@ -210,8 +211,13 @@ interface SwipeAction {
 }
 
 /**
- * A row that can be dragged sideways to uncover one button per side. The
- * button has to be tapped: dragging alone never changes a reservation.
+ * A row that can be dragged to the left to uncover its buttons: the next
+ * step and "Absagen". A button has to be tapped: dragging alone never
+ * changes a reservation.
+ *
+ * The buttons are the gesture handler's own Pressable. The swipeable takes
+ * the touches on its action area, and React Native's Pressable never got a
+ * press there: the button was uncovered and did nothing.
  */
 function SwipeRow({
   children,
@@ -220,9 +226,9 @@ function SwipeRow({
   openRow,
 }: {
   children: ReactNode;
-  /** Uncovered by swiping to the right: the next step. */
+  /** The next step (confirm, seat, complete). */
   left?: SwipeAction;
-  /** Uncovered by swiping to the left: cancel. */
+  /** Cancel. */
   right?: SwipeAction;
   /** The row that is open right now, shared by the list. */
   openRow: RefObject<SwipeableMethods | null>;
@@ -233,9 +239,7 @@ function SwipeRow({
     <ReanimatedSwipeable
       ref={self}
       friction={1.6}
-      overshootLeft={false}
       overshootRight={false}
-      leftThreshold={48}
       rightThreshold={48}
       containerStyle={styles.swipeContainer}
       onSwipeableWillOpen={() => {
@@ -246,40 +250,39 @@ function SwipeRow({
       onSwipeableClose={() => {
         if (openRow.current === self.current) openRow.current = null;
       }}
-      renderLeftActions={
-        left
-          ? () => (
-              <Pressable
-                onPress={left.onPress}
-                accessibilityRole="button"
-                accessibilityLabel={left.spoken}
-                testID={left.testID}
-                style={({ pressed }) => [styles.action, styles.actionForward, pressed && { opacity: 0.85 }]}
-              >
-                <Text style={styles.actionForwardText} numberOfLines={2}>
-                  {left.label}
-                </Text>
-              </Pressable>
-            )
-          : undefined
-      }
-      renderRightActions={
-        right
-          ? () => (
-              <Pressable
-                onPress={right.onPress}
-                accessibilityRole="button"
-                accessibilityLabel={right.spoken}
-                testID={right.testID}
-                style={({ pressed }) => [styles.action, styles.actionCancel, pressed && { opacity: 0.85 }]}
-              >
-                <Text style={styles.actionCancelText} numberOfLines={2}>
-                  {right.label}
-                </Text>
-              </Pressable>
-            )
-          : undefined
-      }
+      // Both buttons are on the right. The swipeable lays its left and right
+      // panels over each other, each as large as the row, and the upper one
+      // took the taps meant for a button in the lower one.
+      renderRightActions={() => (
+        <View style={styles.actions}>
+          {left ? (
+            <GesturePressable
+              onPress={left.onPress}
+              accessibilityRole="button"
+              accessibilityLabel={left.spoken}
+              testID={left.testID}
+              style={({ pressed }) => [styles.action, styles.actionForward, pressed && { opacity: 0.85 }]}
+            >
+              <Text style={styles.actionForwardText} numberOfLines={2}>
+                {left.label}
+              </Text>
+            </GesturePressable>
+          ) : null}
+          {right ? (
+            <GesturePressable
+              onPress={right.onPress}
+              accessibilityRole="button"
+              accessibilityLabel={right.spoken}
+              testID={right.testID}
+              style={({ pressed }) => [styles.action, styles.actionCancel, pressed && { opacity: 0.85 }]}
+            >
+              <Text style={styles.actionCancelText} numberOfLines={2}>
+                {right.label}
+              </Text>
+            </GesturePressable>
+          ) : null}
+        </View>
+      )}
     >
       {children}
     </ReanimatedSwipeable>
@@ -362,9 +365,12 @@ const makeStyles = (colors: Palette) =>
       maxWidth: '34%',
       textAlign: 'right',
     },
-    // What a swipe uncovers: one button per side.
+    // What a swipe uncovers.
+    actions: {
+      flexDirection: 'row',
+    },
     action: {
-      width: 112,
+      width: 104,
       alignItems: 'center',
       justifyContent: 'center',
       paddingHorizontal: spacing.sm,
