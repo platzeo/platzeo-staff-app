@@ -29,7 +29,7 @@ import { ArrowLeft, X } from 'lucide-react-native';
 import { ToastHost } from './toast-host';
 import { useInPane } from './two-pane';
 import { useKeyboardOverlap } from '../../lib/keyboard';
-import { useLayout } from '../../lib/layout';
+import { COMPACT_HEIGHT, useLayout } from '../../lib/layout';
 import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
 
@@ -304,6 +304,9 @@ function ModalSheet({
   // the keyboard covers.
   const available = (rootHeight || windowHeight) - keyboardOverlap - insets.top - spacing.sm;
   const keyboardOpen = keyboardOverlap > 0;
+  // A phone on its side has about 400 dp of height. Three buttons fixed at
+  // the bottom left one line of content, so there they scroll with it.
+  const footerScrolls = scrollable && windowHeight < COMPACT_HEIGHT && !!footer;
 
   return (
     <Modal
@@ -354,12 +357,13 @@ function ModalSheet({
                   automaticallyAdjustKeyboardInsets
                 >
                   {children}
+                  {footerScrolls ? <View style={styles.footerInline}>{footer}</View> : null}
                 </Animated.ScrollView>
               </GestureDetector>
             ) : (
               <View style={styles.bodyPadding}>{children}</View>
             )}
-            {footer ? <View style={styles.footer}>{footer}</View> : null}
+            {footer && !footerScrolls ? <View style={styles.footer}>{footer}</View> : null}
           </Animated.View>
         </GestureDetector>
         <ToastHost />
@@ -433,6 +437,10 @@ const makeStyles = (colors: Palette) =>
       paddingTop: spacing.md,
       backgroundColor: colors.surface,
       gap: spacing.sm,
+    },
+    footerInline: {
+      gap: spacing.sm,
+      paddingTop: spacing.sm,
     },
     // The same sheet, filling the right-hand pane of a two-pane screen.
     paneRoot: {
