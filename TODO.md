@@ -98,3 +98,41 @@ Tracking what's still missing. Organized by priority.
 - `UpcomingList` in `dashboard.tsx` filters today client-side — move to server.
 - `StubScreen` is no longer referenced by any screen — safe to delete.
 - Old unused `sidebar.tsx` still exists — remove once we're sure we won't revive it.
+
+---
+
+## Full pass (started 2026-10-08)
+
+First time the app ran on emulators in this round: package id is now
+`de.platzeo.staff`, dev builds talk to a local server, flows are scripted in
+`e2e/` (see `e2e/README.md`). Findings below come from using the app on
+`Pixel_7_API_34` and `Pixel_Tablet_API_34`, portrait and landscape. Details and
+screenshots: `../.full-pass/findings/staff-setup.md`,
+`../.full-pass/evidence/staff-setup/`. Web findings are W-nnn in
+`../web/TODO.md`.
+
+- [ ] **S-001 P1** `android/` is not in git (needs decision)
+- [x] **S-002 P1** Dev builds could only talk to one LAN address
+- [ ] **S-003 P1** Old and new app both claim the login link (needs decision)
+- [ ] **S-004 P2** Web dev server is not reachable from an emulator
+- [x] **S-005 P2** First build after the id change fails on a stale autolinking cache
+- [ ] **S-006 P2** App version differs between `app.json` and the native project
+- [ ] **S-007 P2** Release manifest asks for permissions the app does not use
+- [ ] **S-008 P1** "Nächste Reservierungen" shows yesterday's bookings after midnight (server side, in web/)
+- [ ] **S-009 P1** Calendar on a phone puts days under the wrong weekday
+- [ ] **S-010 P2** Calendar cells do not line up with the weekday header on the tablet
+- [ ] **S-011 P1** Status filter chips on Tische are stretched, clipped or collapsed
+- [ ] **S-012 P1** Card grids keep the width of the previous orientation after rotating
+- [ ] **S-013 P1** Floor plan labels cover the tables, and the plan does not fit
+- [ ] **S-014 P2** Phone in landscape leaves little room for content (needs decision)
+- [ ] **S-015 P2** Large system font truncates labels
+- [ ] **S-016 P1** Android Back skips the screen you came from
+- [ ] **S-017 P1** Keyboard covers the lower fields of "Neue Reservierung"
+- [ ] **S-018 P1** A slow server turns login into "Aborted" and uses up the code
+- [ ] **S-019 P1** While requests hang, the dashboard says there is nothing today
+- [ ] **S-020 P2** "Today" follows the device clock, whatever its time zone (needs decision)
+- [ ] **S-021 P2** Role is shown in English
+- [ ] **S-022 P2** Date and time of a new reservation are typed as text
+- [ ] **S-023 P2** Labels and badges go against the owner's design rules
+- [ ] **S-024 P2** Icon buttons have no accessible name or test id
+- [ ] **S-025 P2** Dev build shows a keep-awake error after leaving with Back

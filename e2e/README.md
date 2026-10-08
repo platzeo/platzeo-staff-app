@@ -81,7 +81,7 @@ Repeat it after every emulator restart.
 One catch it handles for you: the web dev server binds to `localhost`, which
 is `[::1]` only on this machine, while `adb reverse` connects to
 `127.0.0.1`. When nothing answers on `127.0.0.1:3000`, `prepare` starts
-`e2e/host-proxy.mjs` in the background (`127.0.0.1:3100` to `[::1]:3000`)
+`e2e/host-proxy.mjs` in the background (`127.0.0.1:13000` to `[::1]:3000`)
 and maps the device's port 3000 to it. The proxy keeps running until you
 end its `node` process.
 

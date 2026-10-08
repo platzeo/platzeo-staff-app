@@ -41,7 +41,7 @@ export function shell(serial, command, opts) {
 
 const API_PORT = 3000;
 const METRO_PORT = 8081;
-const PROXY_PORT = Number(process.env.STAFF_E2E_PROXY_PORT || 3100);
+const PROXY_PORT = Number(process.env.STAFF_E2E_PROXY_PORT || 13000);
 
 /** True when something accepts TCP connections on 127.0.0.1:<port>. */
 function listensOnIpv4(port) {
@@ -63,7 +63,7 @@ function listensOnIpv4(port) {
  *
  * adb reverse connects to 127.0.0.1 on the host. The web dev server listens
  * on [::1] only, so when 127.0.0.1:3000 is closed this starts
- * host-proxy.mjs (127.0.0.1:3100 -> [::1]:3000) and reverses to that.
+ * host-proxy.mjs (127.0.0.1:13000 -> [::1]:3000) and reverses to that.
  * Returns the host port the device's 3000 is mapped to.
  */
 export async function reversePorts(serial) {
