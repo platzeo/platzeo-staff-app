@@ -9,7 +9,8 @@ import {
   ViewStyle,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { borderRadius, colors, fonts, fontSize } from '../../lib/theme';
+import { borderRadius, fonts, fontSize, type Palette } from '../../lib/theme';
+import { useTheme } from '../../lib/theme-context';
 
 type Variant = 'primary' | 'secondary' | 'tertiary' | 'ghost' | 'destructive';
 type Size = 'sm' | 'md' | 'lg';
@@ -25,12 +26,17 @@ interface ButtonProps {
   rightIcon?: ReactNode;
   fullWidth?: boolean;
   style?: ViewStyle;
+  testID?: string;
+  /** Spoken name. Defaults to the button text. */
+  accessibilityLabel?: string;
 }
 
+// Minimum heights: a larger system font makes the button taller instead of
+// cutting the label off.
 const SIZE = {
-  sm: { height: 32, px: 12, fs: fontSize.sm, gap: 6 },
-  md: { height: 40, px: 20, fs: fontSize.sm, gap: 8 },
-  lg: { height: 48, px: 28, fs: fontSize.md, gap: 10 },
+  sm: { height: 36, px: 12, fs: fontSize.sm, gap: 6 },
+  md: { height: 44, px: 20, fs: fontSize.sm, gap: 8 },
+  lg: { height: 50, px: 28, fs: fontSize.md, gap: 10 },
 } as const;
 
 export function Button({
@@ -44,14 +50,19 @@ export function Button({
   rightIcon,
   fullWidth,
   style,
+  testID,
+  accessibilityLabel,
 }: ButtonProps) {
+  const { colors } = useTheme();
   const s = SIZE[size];
-  const txtColor = textColor(variant);
+  const txtColor = textColor(colors, variant);
 
   const textStyle: TextStyle = {
     fontFamily: fonts.sansMedium,
     fontSize: s.fs,
     color: txtColor,
+    textAlign: 'center',
+    flexShrink: 1,
   };
 
   const content = (
@@ -61,7 +72,13 @@ export function Button({
       ) : (
         <>
           {leftIcon}
-          {typeof children === 'string' ? <Text style={textStyle}>{children}</Text> : children}
+          {typeof children === 'string' ? (
+            <Text style={textStyle} maxFontSizeMultiplier={1.4}>
+              {children}
+            </Text>
+          ) : (
+            children
+          )}
           {rightIcon}
         </>
       )}
@@ -69,8 +86,9 @@ export function Button({
   );
 
   const base: ViewStyle = {
-    height: s.height,
+    minHeight: s.height,
     paddingHorizontal: s.px,
+    paddingVertical: 6,
     borderRadius: borderRadius.sm,
     alignItems: 'center',
     justifyContent: 'center',
@@ -82,9 +100,13 @@ export function Button({
     <Pressable
       onPress={onPress}
       disabled={disabled || loading}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? (typeof children === 'string' ? children : undefined)}
+      accessibilityState={{ disabled: !!(disabled || loading), busy: !!loading }}
+      testID={testID}
       style={({ pressed }) => [
         base,
-        backgroundFor(variant),
+        { backgroundColor: backgroundFor(colors, variant) },
         { opacity: disabled ? 0.5 : pressed ? 0.85 : 1 },
         style,
       ]}
@@ -102,25 +124,25 @@ export function Button({
   );
 }
 
-function backgroundFor(variant: Variant): ViewStyle {
+function backgroundFor(colors: Palette, variant: Variant): string {
   switch (variant) {
     case 'secondary':
-      return { backgroundColor: colors.surfaceContainerHigh };
+      return colors.surfaceContainerHigh;
     case 'destructive':
-      return { backgroundColor: colors.errorContainer };
+      return colors.errorContainer;
     case 'primary':
-      return { backgroundColor: colors.primary };
+      return colors.primary;
     default:
-      return { backgroundColor: 'transparent' };
+      return 'transparent';
   }
 }
 
-function textColor(variant: Variant): string {
+function textColor(colors: Palette, variant: Variant): string {
   switch (variant) {
     case 'secondary':
       return colors.onSurface;
     case 'tertiary':
-      return colors.primary;
+      return colors.accent;
     case 'ghost':
       return colors.onSurfaceVariant;
     case 'destructive':

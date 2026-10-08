@@ -1,10 +1,11 @@
-import { ReactNode, useEffect } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import {
-  Dimensions,
+  LayoutChangeEvent,
   Modal,
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -22,11 +23,15 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { X } from 'lucide-react-native';
-import { borderRadius, colors, fonts, fontSize, spacing } from '../../lib/theme';
+import { ToastHost } from './toast-host';
+import { useKeyboardOverlap } from '../../lib/keyboard';
+import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
+import { useStyles, useTheme } from '../../lib/theme-context';
 
-const { height: SCREEN_H } = Dimensions.get('window');
 const DISMISS_DISTANCE = 120;
 const DISMISS_VELOCITY = 800;
+// On tablets and phones in landscape the sheet is a centred column.
+const MAX_WIDTH = 640;
 
 interface SheetProps {
   visible: boolean;
@@ -36,6 +41,7 @@ interface SheetProps {
   children?: ReactNode;
   footer?: ReactNode;
   scrollable?: boolean;
+  testID?: string;
 }
 
 export function Sheet({
@@ -46,14 +52,30 @@ export function Sheet({
   children,
   footer,
   scrollable = true,
+  testID = 'sheet',
 }: SheetProps) {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+  const styles = useStyles(makeStyles);
+  const { height: windowHeight } = useWindowDimensions();
+  const [rootHeight, setRootHeight] = useState(0);
+  const keyboardOverlap = useKeyboardOverlap(rootHeight);
   const translateY = useSharedValue(0);
   const scrollOffset = useSharedValue(0);
+  const screenH = useSharedValue(windowHeight);
+
+  useEffect(() => {
+    screenH.value = windowHeight;
+  }, [windowHeight, screenH]);
 
   useEffect(() => {
     if (visible) translateY.value = 0;
   }, [visible, translateY]);
+
+  const onRootLayout = (e: LayoutChangeEvent) => {
+    const h = e.nativeEvent.layout.height;
+    if (Math.abs(h - rootHeight) > 1) setRootHeight(h);
+  };
 
   const scrollHandler = useAnimatedScrollHandler({
     onScroll: (e) => {
@@ -84,7 +106,7 @@ export function Sheet({
         (e.velocityY > DISMISS_VELOCITY && translateY.value > 20);
       if (shouldDismiss) {
         translateY.value = withTiming(
-          SCREEN_H,
+          screenH.value,
           { duration: 200 },
           (finished) => {
             if (finished) runOnJS(onClose)();
@@ -101,7 +123,7 @@ export function Sheet({
   }));
 
   const backdropStyle = useAnimatedStyle(() => {
-    const progress = Math.min(1, translateY.value / (SCREEN_H * 0.6));
+    const progress = Math.min(1, translateY.value / (screenH.value * 0.6));
     return { opacity: 1 - progress };
   });
 
@@ -109,11 +131,18 @@ export function Sheet({
     title || subtitle ? (
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
-          {title ? <Text style={styles.title}>{title}</Text> : null}
+          {title ? (
+            <Text style={styles.title} accessibilityRole="header" testID={`${testID}-title`}>
+              {title}
+            </Text>
+          ) : null}
           {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
         </View>
         <Pressable
           onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Schließen"
+          testID={`${testID}-close`}
           style={({ pressed }) => [
             styles.closeBtn,
             pressed && { opacity: 0.7 },
@@ -125,6 +154,11 @@ export function Sheet({
       </View>
     ) : null;
 
+  // Room the sheet may take: the window minus the status bar and whatever
+  // the keyboard covers.
+  const available = (rootHeight || windowHeight) - keyboardOverlap - insets.top - spacing.sm;
+  const keyboardOpen = keyboardOverlap > 0;
+
   return (
     <Modal
       visible={visible}
@@ -132,16 +166,30 @@ export function Sheet({
       animationType="slide"
       onRequestClose={onClose}
       statusBarTranslucent
+      navigationBarTranslucent
     >
-      <GestureHandlerRootView style={styles.root}>
+      <GestureHandlerRootView style={styles.root} onLayout={onRootLayout}>
         <Animated.View style={[styles.backdrop, backdropStyle]}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={onClose}
+            accessibilityLabel="Schließen"
+            importantForAccessibility="no"
+          />
         </Animated.View>
         <GestureDetector gesture={panGesture}>
           <Animated.View
+            testID={testID}
             style={[
               styles.sheet,
-              { paddingBottom: Math.max(insets.bottom, spacing.md) },
+              {
+                maxHeight: Math.max(200, available),
+                minHeight: Math.min(available, windowHeight * 0.35),
+                marginBottom: keyboardOverlap,
+                paddingBottom: keyboardOpen ? spacing.sm : Math.max(insets.bottom, spacing.md),
+                paddingLeft: insets.left,
+                paddingRight: insets.right,
+              },
               sheetStyle,
             ]}
           >
@@ -156,6 +204,8 @@ export function Sheet({
                   scrollEventThrottle={16}
                   contentContainerStyle={styles.bodyPadding}
                   showsVerticalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  automaticallyAdjustKeyboardInsets
                 >
                   {children}
                 </Animated.ScrollView>
@@ -166,74 +216,76 @@ export function Sheet({
             {footer ? <View style={styles.footer}>{footer}</View> : null}
           </Animated.View>
         </GestureDetector>
+        <ToastHost />
       </GestureHandlerRootView>
     </Modal>
   );
 }
 
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
-  backdrop: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-  },
-  sheet: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: borderRadius.xl,
-    borderTopRightRadius: borderRadius.xl,
-    maxHeight: '92%',
-    minHeight: '35%',
-  },
-  handleArea: {
-    alignItems: 'center',
-    paddingTop: spacing.sm,
-    paddingBottom: spacing.sm,
-  },
-  grabber: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: colors.outlineVariant,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.sm,
-    gap: spacing.md,
-  },
-  title: {
-    fontFamily: fonts.displayBold,
-    fontSize: fontSize.xl,
-    color: colors.onSurface,
-    letterSpacing: -0.3,
-  },
-  subtitle: {
-    fontFamily: fonts.sans,
-    fontSize: fontSize.xs,
-    color: colors.onSurfaceVariant,
-    marginTop: 2,
-  },
-  closeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.surfaceContainerLow,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  bodyPadding: {
-    padding: spacing.lg,
-    gap: spacing.md,
-  },
-  footer: {
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.outlineVariant,
-    gap: spacing.sm,
-  },
-});
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    root: {
+      flex: 1,
+      justifyContent: 'flex-end',
+    },
+    backdrop: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: colors.scrim,
+    },
+    sheet: {
+      width: '100%',
+      maxWidth: MAX_WIDTH,
+      alignSelf: 'center',
+      backgroundColor: colors.surface,
+      borderTopLeftRadius: borderRadius.xl,
+      borderTopRightRadius: borderRadius.xl,
+    },
+    handleArea: {
+      alignItems: 'center',
+      paddingTop: spacing.sm,
+      paddingBottom: spacing.sm,
+    },
+    grabber: {
+      width: 36,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: colors.outlineVariant,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      paddingHorizontal: spacing.lg,
+      paddingBottom: spacing.sm,
+      gap: spacing.md,
+    },
+    title: {
+      fontFamily: fonts.displayBold,
+      fontSize: fontSize.xl,
+      color: colors.onSurface,
+      letterSpacing: -0.3,
+    },
+    subtitle: {
+      fontFamily: fonts.sans,
+      fontSize: fontSize.xs,
+      color: colors.onSurfaceVariant,
+      marginTop: 2,
+    },
+    closeBtn: {
+      width: 36,
+      height: 36,
+      borderRadius: borderRadius.full,
+      backgroundColor: colors.surfaceContainerLow,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    bodyPadding: {
+      padding: spacing.lg,
+      gap: spacing.md,
+    },
+    footer: {
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.md,
+      backgroundColor: colors.surface,
+      gap: spacing.sm,
+    },
+  });
