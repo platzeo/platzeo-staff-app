@@ -2,72 +2,96 @@
 //
 //   node e2e/flows.mjs <serial> <flow> [<flow> ...] [options]
 //
-// Flows: prepare, launch, login, tabs, more, logout, all
+// Setup:        prepare, launch, login, logout
+// Screenshots:  tabs, more, plan, sheets, screens (= all four), matrix
+// Checks:       back, rotation, states, theme, writes
+// Everything:   all (prepare, launch, login if needed, screens)
+//
 // Options:
 //   --out <dir>            where screenshots go (default e2e/screenshots/<serial>)
 //   --orientations <list>  portrait,landscape (default both)
+//   --themes <list>        light,dark (default: leave the device as it is)
+//   --font-scale <n>       system font scale for this run, e.g. 1.3 (reset to 1 afterwards)
 //   --slug <slug>          restaurant to log in to (default alte-muehle)
 //   --email <email>        staff user to log in as (default: the owner)
 //   --token <hex64>        use this login token instead of minting one
+//   --loyalty-token <t>    loyalty card QR token for the `writes` flow
+//
+// Screenshots are named <phone|tablet>-<orientation>-<light|dark>[-fs130]-<screen>.png.
 
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   APP_ID,
   SCHEME,
+  adb,
   clearAppData,
   deviceKind,
   dumpUi,
   findAll,
+  findById,
   forceStop,
   launch,
   openDeepLink,
+  pressBack,
   reversePorts,
   rotate,
   screenshot,
   setAnimationScale,
+  shell,
   sleep,
   swipe,
   tap,
-  tapText,
+  tapId,
+  typeText,
   visibleText,
+  waitForId,
   waitForText,
 } from './adb.mjs';
 import { mintToken } from './mint-token.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 
-// Bottom tab bar: screenshot name -> label in the tab bar.
+// Bottom tab bar: screenshot name -> testID of the tab.
 const TABS = [
-  ['start', 'Start'],
-  ['kalender', 'Kalender'],
-  ['reservierungen', 'Reservierungen'],
-  ['tische', 'Tische'],
+  ['start', 'tab-start'],
+  ['kalender', 'tab-kalender'],
+  ['reservierungen', 'tab-reservierungen'],
+  ['tische', 'tab-tische'],
 ];
 
-// Screens behind the avatar menu: screenshot name -> row label in the menu.
+// Screens behind the avatar menu: screenshot name -> [testID of the menu row, title of the screen].
 const MENU_SCREENS = [
-  ['gaeste', 'Gäste'],
-  ['aktivitaeten', 'Aktivitäten'],
-  ['einstellungen', 'Einstellungen'],
-  ['datenschutz', 'Datenschutz'],
+  ['gaeste', 'menu-guests', 'Gäste'],
+  ['aktivitaeten', 'menu-activities', 'Aktivitäten'],
+  ['einstellungen', 'menu-settings', 'Einstellungen'],
+  ['datenschutz', 'menu-privacy', 'Datenschutz'],
+];
+
+const FLOWS = [
+  'prepare', 'launch', 'login', 'logout',
+  'tabs', 'more', 'plan', 'sheets', 'screens', 'matrix',
+  'back', 'rotation', 'states', 'theme', 'writes', 'all',
 ];
 
 const LOGIN_MARKER = 'Mit QR-Code anmelden';
 const DASHBOARD_MARKER = /^Hallo, /;
-const LOADING_MARKER = /^(Wird geladen|Lädt|Laden)/;
+const FAULT_PORT = Number(process.env.STAFF_E2E_FAULT_PORT || 13302);
 
 function parseArgs(argv) {
-  const opts = { flows: [], orientations: ['portrait', 'landscape'] };
+  const opts = { flows: [], orientations: ['portrait', 'landscape'], themes: null, fontScale: null };
   const rest = [...argv];
   opts.serial = rest.shift();
   while (rest.length) {
     const arg = rest.shift();
     if (arg === '--out') opts.out = rest.shift();
     else if (arg === '--orientations') opts.orientations = rest.shift().split(',');
+    else if (arg === '--themes') opts.themes = rest.shift().split(',');
+    else if (arg === '--font-scale') opts.fontScale = Number(rest.shift());
     else if (arg === '--slug') opts.slug = rest.shift();
     else if (arg === '--email') opts.email = rest.shift();
     else if (arg === '--token') opts.token = rest.shift();
+    else if (arg === '--loyalty-token') opts.loyaltyToken = rest.shift();
     else opts.flows.push(arg);
   }
   return opts;
@@ -92,10 +116,18 @@ async function warmUp(
 
 function usage() {
   console.error(
-    'usage: node e2e/flows.mjs <serial> <prepare|launch|login|tabs|more|logout|all> [...]\n' +
-      '       [--out dir] [--orientations portrait,landscape] [--slug s] [--email e] [--token t]',
+    `usage: node e2e/flows.mjs <serial> <${FLOWS.join('|')}> [...]\n` +
+      '       [--out dir] [--orientations portrait,landscape] [--themes light,dark] [--font-scale 1.3]\n' +
+      '       [--slug s] [--email e] [--token t] [--loyalty-token t]',
   );
   process.exit(2);
+}
+
+/** Ask the fault proxy (e2e/fault-proxy.mjs) to switch faults. */
+async function setFault(query) {
+  const res = await fetch(`http://127.0.0.1:${FAULT_PORT}/__fault?${query}`);
+  if (!res.ok) throw new Error(`fault proxy answered ${res.status}`);
+  return res.json();
 }
 
 class Run {
@@ -104,36 +136,76 @@ class Run {
     this.opts = opts;
     this.kind = deviceKind(this.serial);
     this.out = resolve(opts.out || join(HERE, 'screenshots', this.serial));
+    this.orientation = 'portrait';
+    this.results = [];
   }
 
   log(msg) {
     console.log(`[${this.serial} ${this.kind}] ${msg}`);
   }
 
+  /** Record a check. Failing checks are listed at the end and set the exit code. */
+  check(name, ok, detail = '') {
+    this.results.push({ name, ok, detail });
+    this.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`);
+    return ok;
+  }
+
+  /** "light" or "dark": the device's night mode. */
+  scheme() {
+    return /Night mode: yes/.test(shell(this.serial, 'cmd uimode night')) ? 'dark' : 'light';
+  }
+
+  async setTheme(theme) {
+    shell(this.serial, `cmd uimode night ${theme === 'dark' ? 'yes' : 'no'}`);
+    await sleep(1500);
+  }
+
+  async setOrientation(orientation) {
+    await rotate(this.serial, orientation);
+    this.orientation = orientation;
+  }
+
+  async nodes(retries = 6) {
+    return dumpUi(this.serial, { retries });
+  }
+
+  async has(id) {
+    return findById(await this.nodes(), id).length > 0;
+  }
+
   /**
    * Wait until no loading placeholder is left on screen. The first request
    * to each API route is slow on a dev server because the route compiles on
-   * demand. Returns false when the placeholder is still there at the end.
+   * demand. Returns false when a placeholder is still there at the end.
    */
   async settle(timeout = 45000) {
     const deadline = Date.now() + timeout;
-    await sleep(1200);
+    await sleep(1000);
     while (Date.now() < deadline) {
       try {
         const nodes = await dumpUi(this.serial, { retries: 2 });
-        const spinner = nodes.some((n) => n.cls === 'android.widget.ProgressBar');
-        if (!spinner && !findAll(nodes, LOADING_MARKER).length) return true;
+        const busy =
+          nodes.some((n) => n.cls === 'android.widget.ProgressBar') ||
+          findById(nodes, 'loading').length > 0 ||
+          findAll(nodes, /^Wird geladen/).length > 0;
+        if (!busy) return true;
       } catch {
         // a spinner keeps the UI from going idle; try again
       }
-      await sleep(1000);
+      await sleep(900);
     }
     return false;
   }
 
-  async shot(name, orientation) {
-    if (!(await this.settle())) this.log(`still loading after 45s: ${name}`);
-    const file = join(this.out, `${this.kind}-${orientation}-${name}.png`);
+  shotName(name) {
+    const fs = this.opts.fontScale && this.opts.fontScale !== 1 ? `-fs${Math.round(this.opts.fontScale * 100)}` : '';
+    return `${this.kind}-${this.orientation}-${this.scheme()}${fs}-${name}.png`;
+  }
+
+  async shot(name, { settle = true } = {}) {
+    if (settle && !(await this.settle())) this.log(`still loading after 45s: ${name}`);
+    const file = join(this.out, this.shotName(name));
     screenshot(this.serial, file);
     this.log(`screenshot ${file}`);
     return file;
@@ -141,34 +213,39 @@ class Run {
 
   /** "login", "dashboard" or "other", from what is on screen. */
   async where() {
-    const nodes = await dumpUi(this.serial);
+    const nodes = await this.nodes();
     if (findAll(nodes, LOGIN_MARKER).length) return 'login';
     if (findAll(nodes, DASHBOARD_MARKER).length) return 'dashboard';
     return 'other';
+  }
+
+  async title() {
+    const node = findById(await this.nodes(), 'screen-title')[0];
+    return node ? node.text : null;
   }
 
   async waitForApp(timeout = 120000) {
     const deadline = Date.now() + timeout;
     while (Date.now() < deadline) {
       try {
-        const state = await this.where();
-        if (state !== 'other') return state;
+        const nodes = await dumpUi(this.serial, { retries: 2 });
+        if (findAll(nodes, LOGIN_MARKER).length) return 'login';
+        if (findById(nodes, 'screen-title').length) return 'dashboard';
       } catch {
         // UI not idle yet (splash, spinner)
       }
       await sleep(1000);
     }
     const texts = visibleText(await dumpUi(this.serial).catch(() => []));
-    throw new Error(`app did not reach login or dashboard. On screen: ${JSON.stringify(texts.slice(0, 20))}`);
+    throw new Error(`app did not reach login or a screen. On screen: ${JSON.stringify(texts.slice(0, 20))}`);
   }
+
+  // ── Setup ────────────────────────────────────────────────────────
 
   async prepare() {
     const apiHostPort = await reversePorts(this.serial);
     setAnimationScale(this.serial, 1);
-    this.log(
-      `device localhost:3000 -> host ${apiHostPort}, ` +
-        'localhost:8081 -> Metro, animation scales 1',
-    );
+    this.log(`device localhost:3000 -> host ${apiHostPort}, localhost:8081 -> Metro, animation scales 1`);
   }
 
   async launch() {
@@ -180,9 +257,7 @@ class Run {
   }
 
   async login() {
-    // The app gives the exchange request 10 seconds. A dev server that has to
-    // compile the route first can take longer, and the token is single use,
-    // so each attempt gets a fresh one.
+    // The login code is single use, so each attempt gets a fresh one.
     const attempts = this.opts.token ? 1 : 3;
     for (let attempt = 1; attempt <= attempts; attempt++) {
       await warmUp();
@@ -194,7 +269,7 @@ class Run {
       }
       openDeepLink(this.serial, `${SCHEME}://login?token=${token}`);
       try {
-        await waitForText(this.serial, DASHBOARD_MARKER, { timeout: 40000 });
+        await waitForText(this.serial, DASHBOARD_MARKER, { timeout: 70000 });
         this.log('logged in, dashboard is showing');
         return;
       } catch (err) {
@@ -213,105 +288,632 @@ class Run {
   async ensureDashboard() {
     let state;
     try {
-      state = await this.where();
+      const nodes = await this.nodes(3);
+      state = findAll(nodes, LOGIN_MARKER).length
+        ? 'login'
+        : findById(nodes, 'tab-start').length
+          ? 'dashboard'
+          : 'other';
     } catch {
       state = 'other';
     }
     if (state === 'other') state = await this.launch();
     if (state === 'login') await this.login();
-    await this.openTab('Start');
+    await this.openTab('tab-start');
   }
 
-  async openTab(label) {
-    // The tab bar is the lowest thing on screen with this label.
-    await tapText(this.serial, label, {
-      pick: (nodes) => nodes.reduce((a, b) => (b.cy > a.cy ? b : a)),
-    });
-    await sleep(1500);
+  async openTab(testID) {
+    // Sheets and secondary screens hide nothing: the tab bar is always there
+    // except on the camera screens.
+    await tapId(this.serial, testID);
+    await sleep(1200);
   }
+
+  async closeSheet(prefix) {
+    await tapId(this.serial, `${prefix}-close`);
+    await sleep(900);
+  }
+
+  /** Scroll down until the node with this testID is fully above the tab bar, then tap it. */
+  async tapIdScrolling(testID, scrollId) {
+    for (let i = 0; i < 8; i++) {
+      const nodes = await this.nodes();
+      const screen = nodes[0].bounds;
+      const scroller = scrollId ? findById(nodes, scrollId)[0] : null;
+      const area = scroller ? scroller.bounds : screen;
+      const hit = findById(nodes, testID).find(
+        (n) => n.bounds.y2 <= area.y2 && n.bounds.y1 >= area.y1 && n.bounds.y2 > n.bounds.y1,
+      );
+      if (hit) {
+        tap(this.serial, hit.cx, hit.cy);
+        return hit;
+      }
+      const x = (area.x1 + area.x2) / 2;
+      const h = area.y2 - area.y1;
+      swipe(this.serial, x, area.y1 + h * 0.75, x, area.y1 + h * 0.3, 400);
+      await sleep(900);
+    }
+    throw new Error(`could not find testID "${testID}" after scrolling`);
+  }
+
+  // ── Screenshots ──────────────────────────────────────────────────
 
   async tabs() {
     await this.ensureDashboard();
-    for (const orientation of this.opts.orientations) {
-      await rotate(this.serial, orientation);
-      for (const [name, label] of TABS) {
-        await this.openTab(label);
-        await this.shot(name, orientation);
-      }
-      await this.openTab('Start');
+    for (const [name, testID] of TABS) {
+      await this.openTab(testID);
+      await this.shot(name);
     }
-  }
-
-  async openMenu() {
-    await this.openTab('Start');
-    // The avatar in the dashboard header shows the user's first initial and
-    // is the top-right text on screen.
-    const nodes = await dumpUi(this.serial);
-    const header = findAll(nodes, DASHBOARD_MARKER)[0];
-    if (!header) throw new Error('dashboard header not found');
-    const avatar = nodes
-      .filter((n) => n.text.length === 1 && Math.abs(n.cy - header.cy) < 120 && n.cx > header.cx)
-      .sort((a, b) => b.cx - a.cx)[0];
-    if (!avatar) throw new Error('avatar button not found');
-    tap(this.serial, avatar.cx, avatar.cy);
-    await waitForText(this.serial, 'Menü');
+    await this.openTab('tab-start');
   }
 
   async more() {
     await this.ensureDashboard();
-    for (const orientation of this.opts.orientations) {
-      await rotate(this.serial, orientation);
-      await this.openMenu();
-      await this.shot('menue', orientation);
-      for (const [name, label] of MENU_SCREENS) {
-        // Android Back on these screens jumps to the Start tab, not back to
-        // the menu, so open the menu again for every entry.
-        await this.openMenu();
-        await this.tapScrolling(label);
-        await sleep(1500);
-        await this.shot(name, orientation);
+    await tapId(this.serial, 'open-menu');
+    await waitForId(this.serial, 'menu-guests');
+    await this.shot('menue');
+    for (const [name, rowId] of MENU_SCREENS) {
+      await this.tapIdScrolling(rowId, 'menu-scroll');
+      await sleep(1200);
+      await this.shot(name);
+      await tapId(this.serial, 'back');
+      await waitForId(this.serial, 'menu-guests');
+    }
+    await tapId(this.serial, 'back');
+    await sleep(800);
+  }
+
+  async plan() {
+    await this.ensureDashboard();
+    await this.openTab('tab-tische');
+    await tapId(this.serial, 'open-floor-plan');
+    await waitForId(this.serial, 'floor-plan', { timeout: 45000 });
+    await this.shot('raumplan');
+    if (await this.has('plan-zoom-in')) {
+      await tapId(this.serial, 'plan-zoom-in');
+      await sleep(700);
+      await this.shot('raumplan-vergroessert');
+      await tapId(this.serial, 'plan-fit');
+      await sleep(700);
+      const table = findById(await this.nodes(), /^plan-table-/)[0];
+      if (table) {
+        tap(this.serial, table.cx, table.cy);
+        await waitForId(this.serial, 'table-sheet-close');
+        await this.shot('raumplan-tisch');
+        await this.closeSheet('table-sheet');
       }
-      await this.openTab('Start');
+    }
+    await tapId(this.serial, 'back');
+    await sleep(800);
+  }
+
+  async sheets() {
+    await this.ensureDashboard();
+
+    await tapId(this.serial, 'quick-walkin');
+    await waitForId(this.serial, 'walkin-submit');
+    await this.shot('walkin');
+    await this.closeSheet('walkin-sheet');
+
+    await tapId(this.serial, 'quick-reservation');
+    await waitForId(this.serial, 'new-reservation-submit');
+    await this.shot('neue-reservierung');
+    await tapId(this.serial, 'new-reservation-date');
+    await sleep(700);
+    await this.shot('neue-reservierung-datum');
+    await tapId(this.serial, 'new-reservation-date');
+    await tapId(this.serial, 'new-reservation-time');
+    await sleep(700);
+    await this.shot('neue-reservierung-uhrzeit');
+    await tapId(this.serial, 'new-reservation-time');
+    // The keyboard must not cover the field that is being typed into.
+    await this.tapIdScrolling('field-notes');
+    await sleep(1500);
+    typeText(this.serial, 'Fensterplatz');
+    await sleep(800);
+    const notes = findById(await this.nodes(), 'field-notes')[0];
+    const ime = shell(this.serial, 'dumpsys window InputMethod').match(/mFrame=\[\d+,(\d+)\]/);
+    await this.shot('neue-reservierung-tastatur', { settle: false });
+    if (notes && ime) {
+      this.check('typed field stays above the keyboard', notes.bounds.y2 <= Number(ime[1]) + 4, `field bottom ${notes.bounds.y2}, keyboard top ${ime[1]}`);
+    }
+    pressBack(this.serial);
+    await sleep(700);
+    if (await this.has('new-reservation-sheet-close')) await this.closeSheet('new-reservation-sheet');
+
+    const row = findById(await this.nodes(), /^reservation-/).find((n) => n.clickable);
+    if (row) {
+      tap(this.serial, row.cx, row.cy);
+      await waitForId(this.serial, 'reservation-sheet-close');
+      await this.shot('reservierung-detail');
+      await this.closeSheet('reservation-sheet');
+    } else {
+      this.log('no reservation row on Start: detail sheet not captured');
+    }
+
+    await this.openTab('tab-tische');
+    const card = (await waitForId(this.serial, /^table-card-/, { timeout: 45000 }));
+    tap(this.serial, card.cx, card.cy);
+    await waitForId(this.serial, 'table-sheet-close');
+    await this.shot('tisch-detail');
+    await this.closeSheet('table-sheet');
+
+    await this.openTab('tab-kalender');
+    const day = await waitForId(this.serial, /^day-\d{4}-\d{2}-\d{2}$/);
+    const today = findAll(await this.nodes(), /, heute/, { exact: false })[0] || day;
+    tap(this.serial, today.cx, today.cy);
+    await waitForId(this.serial, 'day-sheet-close');
+    await this.shot('kalender-tag');
+    await this.closeSheet('day-sheet');
+
+    await this.openTab('tab-start');
+  }
+
+  async screens() {
+    await this.tabs();
+    await this.more();
+    await this.plan();
+    await this.sheets();
+  }
+
+  /** Every screen in every requested orientation and theme. */
+  async matrix() {
+    const themes = this.opts.themes || [this.scheme()];
+    const before = this.scheme();
+    await this.ensureDashboard();
+    for (const theme of themes) {
+      await this.setTheme(theme);
+      for (const orientation of this.opts.orientations) {
+        await this.setOrientation(orientation);
+        await this.screens();
+      }
+    }
+    await this.setTheme(before);
+    await this.setOrientation('portrait');
+  }
+
+  // ── Checks ───────────────────────────────────────────────────────
+
+  /** Android Back returns to the screen you came from. */
+  async back() {
+    await this.ensureDashboard();
+    await this.openTab('tab-kalender');
+    await tapId(this.serial, 'open-menu');
+    await waitForId(this.serial, 'menu-guests');
+    for (const [, rowId, title] of MENU_SCREENS) {
+      await this.tapIdScrolling(rowId, 'menu-scroll');
+      await sleep(1200);
+      this.check(`menu row opens ${title}`, (await this.title()) === title);
+      pressBack(this.serial);
+      await sleep(1200);
+      this.check(`Back from ${title} returns to Menü`, (await this.title()) === 'Menü', `title is "${await this.title()}"`);
+    }
+    pressBack(this.serial);
+    await sleep(1200);
+    this.check('Back from Menü returns to the tab it was opened on', (await this.title()) === 'Kalender', `title is "${await this.title()}"`);
+
+    await this.openTab('tab-tische');
+    await tapId(this.serial, 'open-floor-plan');
+    await waitForId(this.serial, 'back');
+    this.check('floor plan opens', (await this.title()) === 'Raumplan');
+    pressBack(this.serial);
+    await sleep(1200);
+    this.check('Back from Raumplan returns to Tische', (await this.title()) === 'Tische', `title is "${await this.title()}"`);
+
+    await this.openTab('tab-start');
+    await tapId(this.serial, 'quick-walkin');
+    await waitForId(this.serial, 'walkin-submit');
+    pressBack(this.serial);
+    await sleep(1200);
+    this.check('Back closes a sheet and stays on the screen', !(await this.has('walkin-submit')) && (await this.has('quick-walkin')));
+
+    await tapId(this.serial, 'quick-scan');
+    await sleep(2500);
+    pressBack(this.serial);
+    await sleep(1500);
+    this.check('Back from the QR scanner returns to Start', await this.has('quick-walkin'));
+  }
+
+  /** Card grids are laid out again after turning the device. */
+  async rotation() {
+    await this.ensureDashboard();
+    for (const [first, second] of [['landscape', 'portrait'], ['portrait', 'landscape']]) {
+      await this.setOrientation(first);
+      await this.openTab('tab-start');
+      await this.settle();
+      await this.setOrientation(second);
+      await sleep(1500);
+      const nodes = await this.nodes();
+      const screen = nodes[0].bounds;
+      const stats = findById(nodes, /^stat-/);
+      const inside = stats.every((n) => n.bounds.x2 <= screen.x2 && n.bounds.x1 >= screen.x1);
+      const widths = new Set(stats.map((n) => n.bounds.x2 - n.bounds.x1));
+      this.check(
+        `stat cards fit after ${first} -> ${second}`,
+        stats.length > 0 && inside && widths.size === 1,
+        `${stats.length} cards visible, widths ${[...widths].join('/')}, screen ${screen.x2}`,
+      );
+      await this.shot(`start-nach-drehung-von-${first}`);
+
+      await this.setOrientation(first);
+      await this.openTab('tab-tische');
+      await waitForId(this.serial, /^table-card-/, { timeout: 45000 });
+      await this.setOrientation(second);
+      await sleep(1500);
+      const tNodes = await this.nodes();
+      const tScreen = tNodes[0].bounds;
+      const cards = findById(tNodes, /^table-card-/);
+      this.check(
+        `table cards fit after ${first} -> ${second}`,
+        cards.length > 0 && cards.every((n) => n.bounds.x2 <= tScreen.x2),
+        `${cards.length} cards visible`,
+      );
+      await this.shot(`tische-nach-drehung-von-${first}`);
+    }
+    await this.setOrientation('portrait');
+    await this.openTab('tab-start');
+  }
+
+  /**
+   * Loading, error and offline states, with the fault proxy between the
+   * app and the server. Needs `node e2e/fault-proxy.mjs` running.
+   */
+  async states() {
+    await this.ensureDashboard();
+    adb(this.serial, ['reverse', 'tcp:3000', `tcp:${FAULT_PORT}`]);
+    try {
+      // 1. Server accepts the connection and never answers.
+      await setFault('mode=hang');
+      forceStop(this.serial);
+      launch(this.serial);
+      await waitForId(this.serial, 'screen-title', { timeout: 90000 });
+      await sleep(2500);
+      let nodes = await this.nodes();
+      let texts = visibleText(nodes);
+      this.check('hanging server: Start shows loading, not "Heute keine Reservierungen"',
+        findById(nodes, 'loading').length > 0 && !texts.includes('Heute keine Reservierungen'));
+      await this.shot('zustand-laedt', { settle: false });
+
+      // 2. After the timeouts and retries: an error state and the banner.
+      await waitForId(this.serial, 'offline-banner', { timeout: 90000 });
+      await waitForId(this.serial, 'offline-state', { timeout: 30000 });
+      texts = visibleText(await this.nodes());
+      this.check('hanging server: offline banner and retry appear', texts.includes('Keine Verbindung zum Server'));
+      this.check('hanging server: no raw error text', !texts.some((t) => /Aborted|Network request failed|HTTP \d+/.test(t)));
+      await this.shot('zustand-offline', { settle: false });
+      await this.openTab('tab-tische');
+      await waitForId(this.serial, 'offline-state', { timeout: 90000 });
+      await this.shot('zustand-offline-tische', { settle: false });
+      await this.openTab('tab-start');
+
+      // 3. Server is back: the retry button recovers without a restart.
+      await setFault('mode=ok');
+      await tapId(this.serial, 'offline-retry');
+      await waitForId(this.serial, /^stat-/, { timeout: 60000 });
+      await this.settle();
+      this.check('recovery: banner is gone and data is shown', !(await this.has('offline-banner')) && !(await this.has('offline-state')));
+      await this.shot('zustand-wieder-online');
+
+      // 4. Server answers 500 while data is on screen: data stays, banner says so.
+      await setFault('mode=error&status=500&match=/api/admin');
+      const scroll = findById(await this.nodes(), 'dashboard-scroll')[0];
+      swipe(this.serial, scroll.cx, scroll.bounds.y1 + 200, scroll.cx, scroll.bounds.y1 + 900, 300);
+      await waitForId(this.serial, 'offline-banner', { timeout: 60000 });
+      nodes = await this.nodes();
+      texts = visibleText(nodes);
+      this.check('server error: banner names the server, data stays on screen',
+        texts.includes('Der Server meldet einen Fehler') && findById(nodes, /^stat-/).length > 0);
+      await this.shot('zustand-serverfehler', { settle: false });
+
+      // 5. Server refuses connections, cold start: error state with retry.
+      await setFault('mode=down');
+      await this.openTab('tab-reservierungen');
+      await waitForId(this.serial, 'offline-state', { timeout: 90000 });
+      await this.shot('zustand-server-aus', { settle: false });
+      await setFault('mode=ok');
+      await tapId(this.serial, 'retry');
+      await this.settle();
+      this.check('retry button on the error state loads the list', !(await this.has('offline-state')));
+      await this.openTab('tab-start');
+
+      // 6. Slow login: the server answers the exchange after 14 s.
+      await setFault('mode=slow&ms=14000&match=/exchange');
+      clearAppData(this.serial);
+      launch(this.serial);
+      await waitForText(this.serial, LOGIN_MARKER, { timeout: 120000 });
+      const minted = mintToken({ slug: this.opts.slug, email: this.opts.email });
+      openDeepLink(this.serial, `${SCHEME}://login?token=${minted.token}`);
+      await waitForId(this.serial, 'login-progress', { timeout: 20000 }).catch(() => null);
+      await this.shot('anmeldung-laeuft', { settle: false });
+      let slowOk = true;
+      try {
+        await waitForText(this.serial, DASHBOARD_MARKER, { timeout: 60000 });
+      } catch {
+        slowOk = false;
+      }
+      this.check('slow login (14 s) succeeds instead of "Aborted"', slowOk);
+
+      // 7. A code that was already used: a sentence that says to scan again.
+      await setFault('mode=ok');
+      clearAppData(this.serial);
+      launch(this.serial);
+      await waitForText(this.serial, LOGIN_MARKER, { timeout: 120000 });
+      openDeepLink(this.serial, `${SCHEME}://login?token=${minted.token}`);
+      const err = await waitForId(this.serial, 'login-error', { timeout: 60000 }).catch(() => null);
+      this.check('used login code: message asks for a new QR code', !!err && /neuen QR-Code/.test(err.text), err ? err.text : 'no message');
+      await this.shot('anmeldung-code-verbraucht', { settle: false });
+      await this.login();
+    } finally {
+      await setFault('mode=ok').catch(() => {});
+      await reversePorts(this.serial);
     }
   }
 
-  /** Tap a label, scrolling the screen up to four times to find it. */
-  async tapScrolling(label) {
-    for (let i = 0; i < 5; i++) {
-      const nodes = await dumpUi(this.serial);
-      const screen = nodes[0].bounds;
-      const tabBarTop = Math.min(
-        ...findAll(nodes, 'Start').map((n) => n.bounds.y1),
-        screen.y2,
-      );
-      // Only count matches that are fully above the tab bar.
-      const hit = findAll(nodes, label).find((n) => n.bounds.y2 <= tabBarTop && n.bounds.y2 > n.bounds.y1);
-      if (hit) {
-        tap(this.serial, hit.cx, hit.cy);
-        return;
-      }
-      const x = (screen.x1 + screen.x2) / 2;
-      swipe(this.serial, x, tabBarTop * 0.75, x, tabBarTop * 0.35, 400);
-      await sleep(900);
+  /** Dark mode follows the system; the choice in Einstellungen overrides it and survives a restart. */
+  async theme() {
+    const before = this.scheme();
+    await this.ensureDashboard();
+    const openSettings = async () => {
+      await this.openTab('tab-start');
+      await tapId(this.serial, 'open-menu');
+      await this.tapIdScrolling('menu-settings', 'menu-scroll');
+      await waitForId(this.serial, 'theme-system');
+    };
+    const note = async () => (findById(await this.nodes(), 'theme-note')[0] || {}).text || '';
+    const selected = async (id) => (findById(await this.nodes(), id)[0] || {}).selected === true;
+
+    await this.setTheme('light');
+    await openSettings();
+    await tapId(this.serial, 'theme-system');
+    await sleep(800);
+    this.check('system light: app is light', /zurzeit hell/.test(await note()), await note());
+    await this.shot('einstellungen-system');
+    await this.setTheme('dark');
+    this.check('system switches to dark: app follows', /zurzeit dunkel/.test(await note()), await note());
+    await this.shot('einstellungen-system');
+
+    await tapId(this.serial, 'theme-light');
+    await sleep(1200);
+    this.check('override Hell while the system is dark', await selected('theme-light'));
+    await this.shot('einstellungen-hell-erzwungen');
+    forceStop(this.serial);
+    launch(this.serial);
+    await this.waitForApp();
+    await openSettings();
+    this.check('override Hell survives a restart', await selected('theme-light'));
+
+    await this.setTheme('light');
+    await tapId(this.serial, 'theme-dark');
+    await sleep(1200);
+    this.check('override Dunkel while the system is light', await selected('theme-dark'));
+    await this.shot('einstellungen-dunkel-erzwungen');
+    await tapId(this.serial, 'back');
+    await tapId(this.serial, 'back');
+    await this.shot('start-dunkel-erzwungen');
+
+    await openSettings();
+    await tapId(this.serial, 'theme-system');
+    await sleep(1200);
+    this.check('back to System: app is light again', /zurzeit hell/.test(await note()), await note());
+    await tapId(this.serial, 'back');
+    await tapId(this.serial, 'back');
+    await this.setTheme(before);
+  }
+
+  /** Every screen that writes, once. Use a restaurant whose data may change. */
+  async writes() {
+    await this.ensureDashboard();
+    const toast = async (kind = 'success', timeout = 30000) => {
+      const node = await waitForId(this.serial, `toast-${kind}`, { timeout }).catch(() => null);
+      return node ? (findAll(await this.nodes(), /./).find((n) => n.bounds.y1 >= node.bounds.y1 && n.bounds.y2 <= node.bounds.y2 && n.text) || node).text : null;
+    };
+    const statusText = async () => {
+      const line = findById(await this.nodes(), 'reservation-status')[0];
+      if (!line) return null;
+      const inside = (await this.nodes()).filter((n) => n.text && n.bounds.y1 >= line.bounds.y1 && n.bounds.y2 <= line.bounds.y2);
+      return inside.map((n) => n.text).join(' ');
+    };
+
+    // 1. Walk-in.
+    await tapId(this.serial, 'quick-walkin');
+    await waitForId(this.serial, 'walkin-submit');
+    await this.settle();
+    await tapId(this.serial, 'party-3');
+    await this.settle();
+    await this.shot('schreiben-walkin');
+    await tapId(this.serial, 'walkin-submit');
+    let t = await toast();
+    this.check('walk-in is created', t === 'Walk-in ist am Tisch.', `toast: ${t}`);
+    await sleep(1500);
+
+    // 2. New reservation for tomorrow, 19:30, 4 guests.
+    const stamp = Date.now().toString(36);
+    await tapId(this.serial, 'quick-reservation');
+    await waitForId(this.serial, 'new-reservation-submit');
+    await tapId(this.serial, 'new-reservation-date');
+    const days = findById(await this.nodes(), /^new-reservation-date-day-/).filter((n) => n.enabled);
+    const tomorrow = days[1] || days[0];
+    tap(this.serial, tomorrow.cx, tomorrow.cy);
+    await sleep(600);
+    await tapId(this.serial, 'new-reservation-time');
+    await tapId(this.serial, 'new-reservation-time-minute-30');
+    await tapId(this.serial, 'new-reservation-time');
+    await tapId(this.serial, 'party-4');
+    for (const [id, value] of [
+      ['field-first-name', 'Testgast'],
+      ['field-last-name', `E2E-${stamp}`],
+      ['field-email', `e2e-${stamp}@example.com`],
+    ]) {
+      await this.tapIdScrolling(id);
+      await sleep(600);
+      typeText(this.serial, value);
+      await sleep(400);
     }
-    throw new Error(`could not find "${label}" after scrolling`);
+    pressBack(this.serial);
+    await sleep(600);
+    await this.shot('schreiben-neue-reservierung', { settle: false });
+    await tapId(this.serial, 'new-reservation-submit');
+    t = await toast();
+    this.check('reservation is created', t === 'Reservierung angelegt.', `toast: ${t}`);
+    await sleep(1500);
+
+    // 3. Find it under Reservierungen > Demnächst and walk it through its states.
+    await this.openTab('tab-reservierungen');
+    await tapId(this.serial, 'scope-upcoming');
+    await tapId(this.serial, 'reservations-search');
+    typeText(this.serial, `E2E-${stamp}`);
+    pressBack(this.serial);
+    await this.settle();
+    const row = findById(await this.nodes(), /^reservation-/).find((n) => n.clickable);
+    this.check('new reservation is in the list', !!row);
+    if (row) {
+      tap(this.serial, row.cx, row.cy);
+      await waitForId(this.serial, 'action-seat');
+      this.check('detail shows status Bestätigt', /Bestätigt/.test(await statusText()), await statusText());
+      await tapId(this.serial, 'action-seat');
+      await waitForId(this.serial, 'action-complete', { timeout: 30000 });
+      this.check('seat: status is Am Tisch', /Am Tisch/.test(await statusText()), await statusText());
+      await this.shot('schreiben-gast-am-tisch', { settle: false });
+      await tapId(this.serial, 'action-complete');
+      await sleep(2500);
+      this.check('complete: status is Abgeschlossen', /Abgeschlossen/.test(await statusText()), await statusText());
+      await this.closeSheet('reservation-sheet');
+    }
+    await tapId(this.serial, 'reservations-search-clear');
+
+    // 4. No-show and cancel on two confirmed reservations of the list.
+    for (const [action, dialogButton, expected] of [
+      ['action-noshow', 'No-Show', /No-Show/],
+      ['action-cancel', 'Absagen', /Abgesagt/],
+    ]) {
+      await tapId(this.serial, 'status-confirmed');
+      await this.settle();
+      const target = findById(await this.nodes(), /^reservation-/).find((n) => n.clickable);
+      if (!target) {
+        this.check(`${dialogButton}: a confirmed reservation to use`, false, 'none in the list');
+        continue;
+      }
+      tap(this.serial, target.cx, target.cy);
+      await waitForId(this.serial, action);
+      await tapId(this.serial, action);
+      const button = await waitForText(this.serial, new RegExp(`^${dialogButton}$`, 'i'), { timeout: 10000 });
+      const buttons = findAll(await this.nodes(), new RegExp(`^${dialogButton}$`, 'i'));
+      const confirm = buttons[buttons.length - 1] || button;
+      tap(this.serial, confirm.cx, confirm.cy);
+      await sleep(3000);
+      this.check(`${dialogButton}: status changes`, expected.test(await statusText()), await statusText());
+      await this.closeSheet('reservation-sheet');
+    }
+    await tapId(this.serial, 'status-all');
+
+    // 5. Table status.
+    await this.openTab('tab-tische');
+    const card = await waitForId(this.serial, /^table-card-/, { timeout: 45000 });
+    tap(this.serial, card.cx, card.cy);
+    await waitForId(this.serial, 'table-status-maintenance');
+    await tapId(this.serial, 'table-status-maintenance');
+    t = await toast();
+    this.check('table status changes to Gesperrt', /Gesperrt/.test(t || ''), `toast: ${t}`);
+    await this.shot('schreiben-tisch-gesperrt', { settle: false });
+    await sleep(6500);
+    await tapId(this.serial, 'table-status-free');
+    t = await toast();
+    this.check('table status changes back to Frei', /Frei/.test(t || ''), `toast: ${t}`);
+    await this.closeSheet('table-sheet');
+
+    // 6. Activity booking.
+    await this.openTab('tab-start');
+    await tapId(this.serial, 'open-menu');
+    await this.tapIdScrolling('menu-activities', 'menu-scroll');
+    await waitForId(this.serial, 'activities-scope-upcoming');
+    let booking = null;
+    for (const scope of ['today', 'upcoming']) {
+      await tapId(this.serial, `activities-scope-${scope}`);
+      await this.settle();
+      booking = findById(await this.nodes(), /^booking-/).find((n) => n.clickable);
+      if (booking) break;
+    }
+    if (booking) {
+      tap(this.serial, booking.cx, booking.cy);
+      await waitForId(this.serial, 'booking-sheet-close');
+      await this.shot('schreiben-aktivitaet');
+      const n = await this.nodes();
+      const action = ['booking-confirm', 'booking-complete', 'booking-reopen'].find((id) => findById(n, id).length);
+      await tapId(this.serial, action);
+      t = await toast();
+      this.check(`activity booking: ${action}`, !!t, `toast: ${t}`);
+      await this.closeSheet('booking-sheet');
+    } else {
+      this.check('activity booking to change', false, 'no booking today or upcoming');
+    }
+    await tapId(this.serial, 'back');
+    await tapId(this.serial, 'back');
+
+    // 7. Guest check-in by typed code (loyalty card).
+    if (this.opts.loyaltyToken) {
+      await this.openTab('tab-start');
+      await tapId(this.serial, 'quick-scan');
+      await sleep(2500);
+      const allow = findAll(await this.nodes(), /^(While using the app|Bei Nutzung der App)$/i)[0];
+      if (allow) {
+        tap(this.serial, allow.cx, allow.cy);
+        await sleep(1500);
+      }
+      await tapId(this.serial, 'checkin-manual');
+      await tapId(this.serial, 'checkin-manual-input');
+      typeText(this.serial, this.opts.loyaltyToken);
+      pressBack(this.serial);
+      await sleep(500);
+      await tapId(this.serial, 'checkin-manual-submit');
+      const card2 = await waitForId(this.serial, 'checkin-loyalty', { timeout: 30000 }).catch(() => null);
+      this.check('typed loyalty code opens the card', !!card2);
+      if (card2) {
+        const balance = async () => (findById(await this.nodes(), 'loyalty-balance')[0] || {}).text;
+        const beforeBalance = await balance();
+        await tapId(this.serial, 'loyalty-earn');
+        t = await toast();
+        const afterBalance = await balance();
+        this.check('loyalty: points or stamp added', beforeBalance !== afterBalance, `${beforeBalance} -> ${afterBalance}, toast: ${t}`);
+        await this.shot('schreiben-treuekarte', { settle: false });
+        await tapId(this.serial, 'checkin-finish');
+      }
+    } else {
+      this.log('no --loyalty-token: guest check-in by code skipped');
+    }
+    await sleep(1000);
   }
 
   async all() {
     await this.prepare();
     const state = await this.launch();
-    await this.shot(state === 'login' ? 'login' : 'start-after-launch', 'portrait');
-    if (state === 'login') await this.login();
-    await this.tabs();
-    await this.more();
+    if (state === 'login') {
+      await this.shot('login');
+      await this.login();
+    }
+    await this.screens();
   }
 }
 
 const opts = parseArgs(process.argv.slice(2));
 if (!opts.serial || !opts.flows.length) usage();
+for (const flow of opts.flows) if (!FLOWS.includes(flow)) usage();
 
 const run = new Run(opts);
-for (const flow of opts.flows) {
-  if (!['prepare', 'launch', 'login', 'tabs', 'more', 'logout', 'all'].includes(flow)) usage();
-  await run[flow]();
+
+if (opts.fontScale) shell(opts.serial, `settings put system font_scale ${opts.fontScale}`);
+let failed = false;
+try {
+  for (const flow of opts.flows) await run[flow]();
+} catch (err) {
+  failed = true;
+  console.error(`[${opts.serial}] ${err.stack || err}`);
+} finally {
+  if (opts.fontScale) shell(opts.serial, 'settings put system font_scale 1.0');
 }
+
+const bad = run.results.filter((r) => !r.ok);
+if (run.results.length) {
+  console.log(`[${opts.serial}] checks: ${run.results.length - bad.length} passed, ${bad.length} failed`);
+  for (const r of bad) console.log(`[${opts.serial}]   FAIL ${r.name}${r.detail ? ` (${r.detail})` : ''}`);
+}
+process.exit(failed || bad.length ? 1 : 0);
