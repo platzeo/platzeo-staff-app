@@ -32,9 +32,10 @@ Headless is fine: `adb exec-out screencap -p` still works. Both AVDs render
 in software, so while a Gradle build runs they can show "System UI isn't
 responding". Tap "Wait".
 
-The AVDs came up in GMT. The app takes "today" from the device clock, so set
-the restaurant's time zone, and keep the font size at the default unless you
-are testing large text (the phone AVD was at 1.3):
+The AVDs came up in GMT. The app takes "today" from the server's clock in
+Europe/Berlin, but set the restaurant's time zone anyway so the status bar
+clock matches, and keep the font size at the default unless you are testing
+large text (the phone AVD was at 1.3):
 
 ```sh
 adb -s emulator-5554 shell "su 0 cmd time_zone_detector suggest_manual_time_zone --zone_id Europe/Berlin"
@@ -135,8 +136,8 @@ Name the package at the end. A device that still has the old
 should open the link.
 
 Re-seeding the database ends every staff session. The app notices on its
-next request and returns to the login screen; `tabs` and `more` log in again
-on their own.
+next request and returns to the login screen; the screenshot flows log in
+again on their own.
 
 ## 6. Flows
 
@@ -144,51 +145,147 @@ on their own.
 node e2e/flows.mjs <serial> <flow> [<flow> ...] [options]
 ```
 
+Setup:
+
 | Flow      | What it does |
 |-----------|--------------|
 | `prepare` | `adb reverse` for 3000 and 8081, system animation scales back to 1 |
-| `launch`  | force-stop, start the app, wait for the login screen or the dashboard |
+| `launch`  | force-stop, start the app, wait for the login screen or a screen of the app |
 | `login`   | deep-link login, wait for the dashboard (three attempts, fresh token each) |
-| `tabs`    | Start, Kalender, Reservierungen, Tische: one screenshot each, portrait and landscape |
-| `more`    | avatar menu, then Gäste, Aktivitäten, Einstellungen, Datenschutz: one screenshot each, both orientations |
-| `logout`  | `pm clear`: wipes the session and the device fingerprint |
-| `all`     | prepare, launch, login if needed, tabs, more |
+| `logout`  | `pm clear`: wipes the session, the theme choice and the device fingerprint |
+
+Screenshots (in the orientation and theme the device is in):
+
+| Flow      | What it captures |
+|-----------|------------------|
+| `tabs`    | Start, Kalender, Reservierungen, Tische |
+| `more`    | Menü, Gäste, Aktivitäten, Einstellungen, Datenschutz |
+| `plan`    | Raumplan fitted, zoomed in, and with a table sheet open |
+| `sheets`  | Walk-in, Neue Reservierung (plain, date picker, time picker, keyboard open), reservation detail, table detail, a calendar day |
+| `screens` | all four of the above |
+| `matrix`  | `screens` for every orientation in `--orientations` and every theme in `--themes` |
+| `all`     | prepare, launch, login if needed, `screens` |
+
+Checks (print PASS or FAIL per check; the exit code is 1 when one fails):
+
+| Flow       | What it checks |
+|------------|----------------|
+| `back`     | Android Back returns from each menu screen to Menü, from Menü to the tab it was opened on, from Raumplan to Tische, closes a sheet, and leaves the QR scanner |
+| `rotation` | stat cards and table cards fit the screen after turning the device both ways |
+| `theme`    | the app follows the system scheme, the choice in Einstellungen overrides it and survives a restart |
+| `states`   | loading, offline and server-error states, recovery by "Erneut versuchen", a slow login and a used login code. Needs the fault proxy (below) |
+| `writes`   | walk-in, new reservation, seat, complete, no-show, cancel, table status, activity booking, loyalty code. Writes data: use a restaurant that may change |
 
 Options: `--out <dir>` (default `e2e/screenshots/<serial>/`, gitignored),
-`--orientations portrait` to do only one, `--slug`, `--email`, `--token`.
+`--orientations portrait,landscape`, `--themes light,dark`,
+`--font-scale 1.3` (set for the run, back to 1 afterwards), `--slug`,
+`--email`, `--token`, `--loyalty-token <qr token>` (for `writes`).
 
-Screenshots are named `<phone|tablet>-<orientation>-<screen>.png`. Before
-each one the flow waits until "Wird geladen…" and spinners are gone, for up
-to 45 seconds, because a dev server compiles each API route on first use.
+Screenshots are named
+`<phone|tablet>-<orientation>-<light|dark>[-fs130]-<screen>.png`. Before
+each one the flow waits until skeletons and spinners are gone, for up to 45
+seconds.
 
-Both devices at once:
+Everything, on both devices (about 25 screens per combination, 20 to 30
+seconds each on these emulators):
 
 ```sh
-node e2e/flows.mjs emulator-5554 all &
-node e2e/flows.mjs emulator-5556 all &
+node e2e/flows.mjs emulator-5554 matrix --themes light,dark --slug hafenkueche &
+node e2e/flows.mjs emulator-5556 matrix --themes light,dark --slug hafenkueche &
 wait
+node e2e/flows.mjs emulator-5554 screens --font-scale 1.3 --slug hafenkueche
+node e2e/flows.mjs emulator-5554 back rotation theme --slug hafenkueche
 ```
+
+### Faults: server down, slow or broken
+
+`e2e/fault-proxy.mjs` sits between the app and the server and can drop,
+hang, slow down or fail requests on command. The server itself is not
+touched.
+
+```sh
+STAFF_E2E_FAULT_PORT=13302 STAFF_E2E_TARGET_PORT=3300 node e2e/fault-proxy.mjs &
+node e2e/flows.mjs emulator-5554 states --slug hafenkueche
+```
+
+`states` points the device at the proxy, runs its checks and points the
+device back at the normal bridge. By hand:
+
+```sh
+adb -s emulator-5554 reverse tcp:3000 tcp:13302
+curl "http://127.0.0.1:13302/__fault?mode=hang"               # accept, never answer
+curl "http://127.0.0.1:13302/__fault?mode=down"               # drop every connection
+curl "http://127.0.0.1:13302/__fault?mode=slow&ms=14000&match=/exchange"
+curl "http://127.0.0.1:13302/__fault?mode=error&status=500"
+curl "http://127.0.0.1:13302/__fault?mode=ok"
+curl "http://127.0.0.1:13302/__fault"                         # current fault and request log
+```
+
+`slow` hands the request to the server at once and holds the answer back,
+like a slow server would. `delay` holds the request itself back.
+
+### Contrast
+
+```sh
+node e2e/contrast.mjs
+```
+
+checks the text and background pairs of both palettes in `lib/theme.ts`
+against WCAG ratios (4.5:1 for text, 3:1 for lines) and exits with 1 when a
+pair is below its target.
 
 ## Writing more flows
 
 `e2e/adb.mjs` has the building blocks: `dumpUi` (parsed view hierarchy),
-`visibleText`, `waitForText`, `tapText`, `tap`, `swipe`, `typeText`,
-`pressBack`, `rotate`, `screenshot`. The app has no test ids, so flows find
-things by their visible German text. `tapText` takes a `pick` option for
-labels that appear more than once: "Start" is both a tab and, on some
-screens, text in the page.
+`findById`, `waitForId`, `tapId`, `visibleText`, `waitForText`, `tapText`,
+`tap`, `swipe`, `typeText`, `pressBack`, `rotate`, `currentOrientation`,
+`keyboardTop`, `screenshot`.
+
+Find things by testID. Every tab, icon button, filter, list row, form field
+and action button has one, and they do not change with the wording:
+
+| testID | What |
+|--------|------|
+| `screen-title` | the title in the header of the current screen |
+| `tab-start`, `tab-kalender`, `tab-reservierungen`, `tab-tische` | tab bar |
+| `open-menu`, `back` | avatar (opens Menü), back arrow |
+| `menu-guests`, `menu-activities`, `menu-settings`, `menu-privacy`, `menu-relogin`, `menu-logout` | rows of Menü |
+| `quick-walkin`, `quick-reservation`, `quick-guests`, `quick-scan` | Schnellzugriff on Start |
+| `stat-<key>`, `guests-in-house` | numbers on Start |
+| `reservation-<uuid>`, `table-card-<name>`, `guest-<uuid>`, `booking-<uuid>` | list rows and cards |
+| `scope-<today\|upcoming\|yesterday>`, `status-<status>`, `table-filter-<status>` | filters |
+| `<sheet>-close`, `<sheet>-title` | every sheet: `walkin-sheet`, `new-reservation-sheet`, `reservation-sheet`, `table-sheet`, `day-sheet`, `guest-sheet`, `booking-sheet`, `activity-sheet` |
+| `party-<n>`, `table-<name>`, `table-auto`, `tag-<name>` | reservation forms |
+| `new-reservation-date`, `…-date-day-<yyyy-mm-dd>`, `new-reservation-time`, `…-time-hour-<hh>`, `…-time-minute-<mm>` | pickers |
+| `field-first-name`, `field-last-name`, `field-email`, `field-phone`, `field-occasion`, `field-notes` | inputs |
+| `action-confirm`, `action-seat`, `action-complete`, `action-noshow`, `action-cancel` | reservation detail |
+| `open-floor-plan`, `floor-plan`, `plan-table-<name>`, `plan-zoom-in`, `plan-zoom-out`, `plan-fit`, `plan-refresh` | Raumplan |
+| `theme-system`, `theme-light`, `theme-dark`, `theme-note` | Einstellungen |
+| `loading`, `empty-state`, `error-state`, `offline-state`, `retry` | screen states |
+| `offline-banner`, `offline-retry`, `toast-error`, `toast-success` | banner and toasts |
+| `login-scan`, `login-manual`, `login-token`, `login-submit`, `login-progress`, `login-error` | login |
+
+`node e2e/ui.mjs <serial> dump` prints what is on screen with testIDs;
+`... id <testID>` and `... tap <text>` tap something by hand.
 
 Things to know:
 
-- `uiautomator dump` fails while something animates. The helpers retry for a
-  few seconds.
+- `uiautomator dump` fails while something animates and can hang for good.
+  The helpers retry, and every adb call gives up after 40 seconds.
+- Both AVDs render in software. Under load they show "System UI isn't
+  responding"; the helpers tap "Wait". If a device stops answering
+  altogether (`adb shell` hangs), end its `qemu-system` process and start
+  the emulator again (section 2), then repeat the time zone command and
+  `prepare`.
 - Leave the system animation scales at 1. At 0, Reanimated switches to
   reduced motion and the dev build puts a warning banner on every
   screenshot.
-- Android Back on a screen opened from the avatar menu goes to the Start
-  tab, not back to the menu.
+- Only what is visible is in the dump. A row below the fold has to be
+  scrolled into view first (`tapIdScrolling` in `flows.mjs`).
 - `rotate` knows that the tablet is landscape at rotation 0 and the phone
   portrait.
+- The theme of a run is the device's night mode (`cmd uimode night yes|no`)
+  with the app set to "System". `logout` resets the app's own choice.
 - Another dev app on the phone AVD ("Bulwark") also asks Metro on port 8081
   for a bundle and logs a version mismatch. That noise in `adb logcat` is
   not from this app; filter by the staff app's pid.

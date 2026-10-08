@@ -26,11 +26,13 @@ import {
   SCHEME,
   adb,
   clearAppData,
+  currentOrientation,
   deviceKind,
   dumpUi,
   findAll,
   findById,
   forceStop,
+  keyboardTop,
   launch,
   openDeepLink,
   pressBack,
@@ -136,7 +138,7 @@ class Run {
     this.opts = opts;
     this.kind = deviceKind(this.serial);
     this.out = resolve(opts.out || join(HERE, 'screenshots', this.serial));
-    this.orientation = 'portrait';
+    this.orientation = currentOrientation(this.serial);
     this.results = [];
   }
 
@@ -311,7 +313,12 @@ class Run {
 
   async closeSheet(prefix) {
     await tapId(this.serial, `${prefix}-close`);
-    await sleep(900);
+    // Wait for the slide-out: a tap during it lands on the sheet's backdrop.
+    for (let i = 0; i < 12; i++) {
+      await sleep(700);
+      if (!(await this.has(`${prefix}-close`).catch(() => true))) break;
+    }
+    await sleep(400);
   }
 
   /** Scroll down until the node with this testID is fully above the tab bar, then tap it. */
@@ -411,24 +418,28 @@ class Run {
     await sleep(1500);
     typeText(this.serial, 'Fensterplatz');
     await sleep(800);
-    const notes = findById(await this.nodes(), 'field-notes')[0];
-    const ime = shell(this.serial, 'dumpsys window InputMethod').match(/mFrame=\[\d+,(\d+)\]/);
+    const top = keyboardTop(this.serial);
     await this.shot('neue-reservierung-tastatur', { settle: false });
-    if (notes && ime) {
-      this.check('typed field stays above the keyboard', notes.bounds.y2 <= Number(ime[1]) + 4, `field bottom ${notes.bounds.y2}, keyboard top ${ime[1]}`);
-    }
+    const notes = findById(await this.nodes(), 'field-notes')[0];
+    this.check(
+      'typed field stays above the keyboard',
+      top != null && !!notes && notes.bounds.y2 <= top + 4 && notes.text.includes('Fensterplatz'),
+      `field bottom ${notes ? notes.bounds.y2 : '?'}, keyboard top ${top}, text "${notes ? notes.text : ''}"`,
+    );
     pressBack(this.serial);
     await sleep(700);
     if (await this.has('new-reservation-sheet-close')) await this.closeSheet('new-reservation-sheet');
 
-    const row = findById(await this.nodes(), /^reservation-/).find((n) => n.clickable);
+    await this.openTab('tab-reservierungen');
+    await this.settle();
+    const row = findById(await this.nodes(), /^reservation-[0-9a-f-]{36}$/)[0];
     if (row) {
       tap(this.serial, row.cx, row.cy);
       await waitForId(this.serial, 'reservation-sheet-close');
       await this.shot('reservierung-detail');
       await this.closeSheet('reservation-sheet');
     } else {
-      this.log('no reservation row on Start: detail sheet not captured');
+      this.log('no reservation today: detail sheet not captured');
     }
 
     await this.openTab('tab-tische');
@@ -659,33 +670,44 @@ class Run {
       await this.tapIdScrolling('menu-settings', 'menu-scroll');
       await waitForId(this.serial, 'theme-system');
     };
-    const note = async () => (findById(await this.nodes(), 'theme-note')[0] || {}).text || '';
-    const selected = async (id) => (findById(await this.nodes(), id)[0] || {}).selected === true;
+    const noteNow = async () => (findById(await this.nodes(), 'theme-note')[0] || {}).text || '';
+    // The emulators are slow: give a change up to 15 s to show.
+    const until = async (probe) => {
+      let value;
+      for (let i = 0; i < 10; i++) {
+        value = await probe();
+        if (value === true || (typeof value === 'string' && value)) return value;
+        await sleep(1200);
+      }
+      return value;
+    };
+    const noteHas = (re) => until(async () => (re.test(await noteNow()) ? await noteNow() : ''));
+    const selected = (id) => until(async () => (findById(await this.nodes(), id)[0] || {}).selected === true);
 
     await this.setTheme('light');
     await openSettings();
     await tapId(this.serial, 'theme-system');
     await sleep(800);
-    this.check('system light: app is light', /zurzeit hell/.test(await note()), await note());
+    this.check('system light: app is light', !!(await noteHas(/zurzeit hell/)), await noteNow());
     await this.shot('einstellungen-system');
     await this.setTheme('dark');
-    this.check('system switches to dark: app follows', /zurzeit dunkel/.test(await note()), await note());
+    this.check('system switches to dark: app follows', !!(await noteHas(/zurzeit dunkel/)), await noteNow());
     await this.shot('einstellungen-system');
 
     await tapId(this.serial, 'theme-light');
     await sleep(1200);
-    this.check('override Hell while the system is dark', await selected('theme-light'));
+    this.check('override Hell while the system is dark', (await selected('theme-light')) === true);
     await this.shot('einstellungen-hell-erzwungen');
     forceStop(this.serial);
     launch(this.serial);
     await this.waitForApp();
     await openSettings();
-    this.check('override Hell survives a restart', await selected('theme-light'));
+    this.check('override Hell survives a restart', (await selected('theme-light')) === true);
 
     await this.setTheme('light');
     await tapId(this.serial, 'theme-dark');
     await sleep(1200);
-    this.check('override Dunkel while the system is light', await selected('theme-dark'));
+    this.check('override Dunkel while the system is light', (await selected('theme-dark')) === true);
     await this.shot('einstellungen-dunkel-erzwungen');
     await tapId(this.serial, 'back');
     await tapId(this.serial, 'back');
@@ -694,7 +716,7 @@ class Run {
     await openSettings();
     await tapId(this.serial, 'theme-system');
     await sleep(1200);
-    this.check('back to System: app is light again', /zurzeit hell/.test(await note()), await note());
+    this.check('back to System: app is light again', !!(await noteHas(/zurzeit hell/)), await noteNow());
     await tapId(this.serial, 'back');
     await tapId(this.serial, 'back');
     await this.setTheme(before);
@@ -764,7 +786,7 @@ class Run {
     typeText(this.serial, `E2E-${stamp}`);
     pressBack(this.serial);
     await this.settle();
-    const row = findById(await this.nodes(), /^reservation-/).find((n) => n.clickable);
+    const row = findById(await this.nodes(), /^reservation-[0-9a-f-]{36}$/)[0];
     this.check('new reservation is in the list', !!row);
     if (row) {
       tap(this.serial, row.cx, row.cy);
@@ -788,7 +810,7 @@ class Run {
     ]) {
       await tapId(this.serial, 'status-confirmed');
       await this.settle();
-      const target = findById(await this.nodes(), /^reservation-/).find((n) => n.clickable);
+      const target = findById(await this.nodes(), /^reservation-[0-9a-f-]{36}$/)[0];
       if (!target) {
         this.check(`${dialogButton}: a confirmed reservation to use`, false, 'none in the list');
         continue;

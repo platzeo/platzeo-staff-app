@@ -136,6 +136,28 @@ export async function rotate(serial, orientation) {
   await sleep(1500);
 }
 
+/** "portrait" or "landscape": how the device is turned right now. */
+export function currentOrientation(serial) {
+  const { width, height } = physicalSize(serial);
+  const natural = width > height ? 'landscape' : 'portrait';
+  const rotation = Number(shell(serial, 'settings get system user_rotation').trim()) || 0;
+  if (rotation % 2 === 0) return natural;
+  return natural === 'landscape' ? 'portrait' : 'landscape';
+}
+
+/**
+ * Top edge of the on-screen keyboard in screen pixels, or null while it is
+ * hidden.
+ */
+export function keyboardTop(serial) {
+  const out = shell(serial, "dumpsys window | grep -E 'InsetsSource id=[0-9a-f]+ type=ime' | head -1", {
+    allowFail: true,
+  });
+  const m = out.match(/type=ime frame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\].* visible=(true|false)/);
+  if (!m || m[5] !== 'true' || Number(m[4]) === 0) return null;
+  return Number(m[2]);
+}
+
 export function forceStop(serial) {
   shell(serial, `am force-stop ${APP_ID}`);
 }
