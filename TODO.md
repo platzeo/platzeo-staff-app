@@ -72,8 +72,8 @@ Tracking what's still missing. Organized by priority.
 
 - [x] **Session handling** — no refresh token; the QR exchange issues a 365-day bearer that is re-validated against `GET /api/admin/staff-app/session` on cold start and whenever the app returns to the foreground (throttled to once a minute, `lib/auth-context.tsx`). Only a 401 (or 403 + `locked: true`) clears the stored session; 5xx/429/network errors fall back to the cached session, which is refused after 24h without server contact (`MAX_OFFLINE_MS` in `lib/auth.ts`). Any API call that gets 401/locked wipes the session and notifies the `AuthProvider` via `setSessionLostHandler` so the route guards redirect to `/login`. There is no automatic renewal: after 365 days staff re-scan a QR code.
 - [ ] **Android package id** — `app.json` / `build.gradle` still use `com.anonymous.platzeostaff`. Changing it means a new app identity on the device (already-installed APKs would not update in place and the release keystore/upload pairing would need to be redone), so it stays as-is until we deliberately migrate with a fresh install on all tablets.
-- [ ] **Push notifications** — new reservation, cancellation, guest arrival (requires `expo-notifications` + server hooks).
-- [ ] **Realtime updates** — SSE or WebSocket for shift-time changes instead of polling.
+- [ ] **Push notifications** — new reservation, cancellation, guest arrival (requires `expo-notifications` + server hooks). **Independent check, not yet done:** app half built in d3a1de2 (expo-notifications, lib/push.ts, section Benachrichtigungen in Einstellungen; token after login, deleted on Abmelden, four choices, a tap opens the reservation). Without google-services.json the app says that notifications are not set up on this device. A real token and a real notification need the Firebase project for com.platzeo.staff, the file, two Gradle lines and the three FCM_* variables on the server (steps in ../.full-pass/findings/s2-staff-clients.md).
+- [ ] **Realtime updates** — SSE or WebSocket for shift-time changes instead of polling. **Awaiting independent check:** built in a96962b, e715d18, bd3c25e: lib/stream.ts holds GET /api/admin/stream open, reconnects with backoff, stops in the background and reloads the screens; polls drop to five minutes while the stream is open.
 - [ ] **API error mapping** — translate server error codes to German user-facing messages centrally.
 - [ ] **Retry + timeout** on all `api.ts` requests (currently unbounded except `auth.ts`).
 - [ ] **Analytics / telemetry** — track which quick actions staff actually use.
@@ -184,3 +184,16 @@ screenshots: `../.full-pass/findings/staff-setup.md`,
 - [ ] **S2SA-04 P2 api** The login answer does not say that the restaurant is locked.
 - [ ] **S2SA-05 P2 staff app** Expo warns about two URI schemes in the dev build.
 - [ ] **S2SA-06 P2 staff app phone** System dialogs print their buttons in capitals.
+
+#### Session 2 (findings/s2-staff-clients)
+
+- [ ] **S2SC-01 P1 staff app tablet** The tablet's "typed field stays above the keyboard" check fails two times out of three.
+- [ ] **S2SC-02 P2 infra** The debug build can only be made online or with older libraries.
+- [ ] **S2SC-03 P1 staff app phone** The privacy texts do not mention push notifications. (needs decision) **Not done, reason:** owner: the app's privacy screen and the site's privacy text do not mention push notifications (a device token goes to Google's FCM once Firebase is set up). The wording is a legal text and yours to decide; nothing is sent while there is no google-services.json.
+- [ ] **S2SC-04 P2 staff app phone** expo-notifications adds RECEIVE_BOOT_COMPLETED.
+- [ ] **S2SC-05 P2 staff app tablet** Start on the tablet emulator follows a change after 6 to 8 seconds.
+- [ ] **S2SC-06 P2 infra** The login link helper refuses the second audit database.
+- [ ] **S2SC-07 P2 admin** No device can be paired at an archived restaurant. (needs decision)
+- [ ] **S2SC-08 P2 staff app** A device that loses its token keeps the old one on the server.
+- [ ] **S2SC-09 P0 staff app tablet** "Abmelden" left the app open with a dead session. **Awaiting independent check:** fixed in bd3c25e (`final-signout-5556-run3.log`: 2 passed). The phone's sign-out at `:3310` at 20:42 had worked with the old code; the race needs a slow device.
+- [ ] **S2SC-10 P2 staff app phone** Flow `signout` cannot see the question on the phone emulator.
