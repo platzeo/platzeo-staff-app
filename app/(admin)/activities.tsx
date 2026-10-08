@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
-import { CalendarClock, Clock, Gamepad2, Mail, Phone, SearchX, Users, Wallet, FileText } from 'lucide-react-native';
+import { CalendarClock, Clock, Gamepad2, Mail, Phone, Plus, SearchX, Users, Wallet, FileText } from 'lucide-react-native';
+import { NewBookingModal } from '../../components/activities/new-booking-modal';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
 import { formatBookingRange } from '../../components/floor-plan/activity-info-sheet';
 import { DetailRow, StatusLine } from '../../components/floor-plan/sheet-parts';
 import { Button } from '../../components/ui/button';
 import { FilterTabs } from '../../components/ui/filter-tabs';
+import { IconButton } from '../../components/ui/icon-button';
 import { Screen, ScreenScroll } from '../../components/ui/screen';
 import { Sheet } from '../../components/ui/sheet';
 import { EmptyState, ErrorState, NoAccessState, SkeletonRows } from '../../components/ui/states';
@@ -58,6 +60,9 @@ export default function ActivitiesScreen() {
   const [dateFilter, setDateFilter] = useState<DateFilter>('today');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [newOpen, setNewOpen] = useState(false);
+  // Entering a booking is a change to the bookings and needs the activities.
+  const mayCreate = can(PERMISSION.resourceBookingsUpdate) && seesBookings && seesResources;
 
   const query = useQuery<ActivitiesData>(
     async () => {
@@ -154,6 +159,20 @@ export default function ActivitiesScreen() {
         showBack
         backFallback="/(admin)/more"
         showAvatar={false}
+        action={
+          mayCreate && resources.some((r) => r.isActive) ? (
+            <IconButton
+              icon={Plus}
+              tone="primary"
+              label="Buchung aufnehmen"
+              testID="new-booking"
+              onPress={() => {
+                setSelectedId(null);
+                setNewOpen(true);
+              }}
+            />
+          ) : undefined
+        }
       />
 
       <TwoPane
@@ -163,15 +182,30 @@ export default function ActivitiesScreen() {
           hint: 'Tippen Sie links auf eine Buchung. Gast, Zeit und die möglichen Schritte erscheinen hier.',
         }}
         detail={
-          <BookingSheet
-            booking={selected}
-            onClose={() => setSelectedId(null)}
-            onUpdated={replaceBooking}
-            onDeleted={(id) => {
-              setSelectedId(null);
-              removeBooking(id);
-            }}
-          />
+          <>
+            <BookingSheet
+              booking={selected}
+              onClose={() => setSelectedId(null)}
+              onUpdated={replaceBooking}
+              onDeleted={(id) => {
+                setSelectedId(null);
+                removeBooking(id);
+              }}
+            />
+            <NewBookingModal
+              visible={newOpen}
+              resources={resources}
+              onClose={() => setNewOpen(false)}
+              onCreated={(created) => {
+                // Show the new booking: its day, every status, selected.
+                const day = instantToISODate(created.startsAt);
+                setTab('bookings');
+                setStatusFilter('all');
+                setDateFilter(day === today ? 'today' : day > today ? 'upcoming' : 'past');
+                reload().then(() => setSelectedId(created.id));
+              }}
+            />
+          </>
         }
       >
       {seesBookings && seesResources ? (
@@ -225,6 +259,7 @@ export default function ActivitiesScreen() {
               selectedId={twoPane ? selectedId : null}
               onSelect={(id) => {
                 haptics.selection();
+                setNewOpen(false);
                 setSelectedId(id);
               }}
             />
@@ -251,6 +286,10 @@ export default function ActivitiesScreen() {
                 statusFilter !== 'all' ? (
                   <Button variant="secondary" onPress={() => setStatusFilter('all')} testID="clear-filters">
                     Alle Status zeigen
+                  </Button>
+                ) : mayCreate && dateFilter !== 'past' ? (
+                  <Button variant="secondary" onPress={() => setNewOpen(true)} testID="empty-new-booking">
+                    Buchung aufnehmen
                   </Button>
                 ) : dateFilter === 'today' ? (
                   <Button variant="secondary" onPress={() => setDateFilter('upcoming')} testID="empty-show-upcoming">
