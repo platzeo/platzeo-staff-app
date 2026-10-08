@@ -17,6 +17,7 @@ import { has } from './permissions';
 import { MESSAGES, sessionEndMessage } from './errors';
 import { getSessionToken } from './session-store';
 import { push } from './push';
+import { eventStream } from './stream';
 
 // Re-validate the session against the server at most this often when the
 // app returns to the foreground. Every API call already surfaces 401/403,
@@ -74,6 +75,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const lastValidatedAt = useRef(0);
   const restaurantStateAskedAt = useRef(0);
   const validating = useRef(false);
+  // Bumped by every login and logout. An answer of the session route that
+  // was asked for before must not be applied after: it would put a session
+  // back that was just ended (the server closes the event stream on
+  // "Abmelden", which makes the app ask for its session at that very moment).
+  const sessionEpoch = useRef(0);
 
   const applySession = useCallback((session: Session | null) => {
     setUser(session?.user ?? null);
@@ -89,16 +95,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const revalidate = useCallback(async () => {
     if (validating.current) return;
     validating.current = true;
+    const epoch = sessionEpoch.current;
     try {
       const hadToken = !!(await getSessionToken().catch(() => null));
       const session = await validateSession();
+      if (epoch !== sessionEpoch.current) return;
       // There was a session and the server (or the 24 h offline limit) ended
       // it: the login screen says so instead of appearing without a word.
       if (hadToken && !session) setEndedMessage(sessionEndMessage(takeSessionEndReason()));
       applySession(session);
       lastValidatedAt.current = Date.now();
     } catch (err) {
-      if (err instanceof DeviceLockedError) {
+      if (err instanceof DeviceLockedError && epoch === sessionEpoch.current) {
         setLockedMessage(err.message);
         applySession(null);
         lastValidatedAt.current = Date.now();
@@ -154,6 +162,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loginWithQr = async (token: string) => {
     try {
       const session = await exchangeQrToken(token);
+      sessionEpoch.current += 1;
       applySession(session);
       lastValidatedAt.current = Date.now();
       setLockedMessage(null);
@@ -168,11 +177,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
+    // From here on nothing may bring the session back: the event stream is
+    // closed before the server closes it, and a session check that is on
+    // its way is ignored.
+    sessionEpoch.current += 1;
+    eventStream.stop();
     // The server forgets the push token of this device and ends the
     // session, in that order, while the session token is still there.
     await push.forget();
     await endSessionOnServer();
     await clearSession();
+    sessionEpoch.current += 1;
     applySession(null);
   };
 
