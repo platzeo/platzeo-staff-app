@@ -103,6 +103,14 @@ Tracking what's still missing. Organized by priority.
 
 ## Full pass (started 2026-10-08)
 
+**Where it stands (2026-10-08, 16:00).** The run was stopped before it was
+finished. Nothing of rounds 1 and 2 was re-run by a second person except
+S-002 and S-005. The registered package id is `com.platzeo.staff`; the app
+still builds `de.platzeo.staff` and must be renamed before an APK goes out.
+Push and realtime clients are not built. What is left, with files and steps,
+is in `../.full-pass/TODO-LATER.md` (section "Staff app"); the report of the
+run is `../.full-pass/REPORT.md`.
+
 First time the app ran on emulators in this round: package id is now
 `de.platzeo.staff`, dev builds talk to a local server, flows are scripted in
 `e2e/` (see `e2e/README.md`). Findings below come from using the app on
