@@ -9,9 +9,16 @@
  * A reload never throws data away: a failed poll keeps the list on screen.
  * Every mounted query loads again when the banner's "Erneut versuchen" is
  * pressed and when the connection comes back.
+ *
+ * Polling only runs while the screen is in front. The tab navigator keeps
+ * every visited screen mounted; without this, six screens kept asking the
+ * server in the background (the floor plan alone sent seven requests every
+ * ten seconds). A screen that comes back into view reloads when its data is
+ * older than half its interval.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
+import { useIsFocused } from 'expo-router';
 import { ApiError, messageFor } from './errors';
 import { netStatus } from './net-status';
 import { toast } from './toast';
@@ -62,6 +69,8 @@ export function useQuery<T>(
   const generation = useRef(0);
   const hasData = useRef(false);
   const inFlight = useRef<Promise<void> | null>(null);
+  const loadedAt = useRef(0);
+  const focused = useIsFocused();
 
   const run = useCallback(async (byUser: boolean) => {
     const gen = generation.current;
@@ -69,6 +78,7 @@ export function useQuery<T>(
       const result = await fetcherRef.current();
       if (gen !== generation.current) return;
       hasData.current = true;
+      loadedAt.current = Date.now();
       setDataState(result);
       setStatus('ready');
       setError(null);
@@ -139,9 +149,10 @@ export function useQuery<T>(
     });
   }, [enabled, reload]);
 
-  // Polling, paused while the app is in the background.
+  // Polling, paused while the app is in the background or the screen is
+  // behind another one.
   useEffect(() => {
-    if (!enabled || !refreshMs) return;
+    if (!enabled || !refreshMs || !focused) return;
     let timer: ReturnType<typeof setInterval> | null = null;
     const start = () => {
       if (!timer) timer = setInterval(reload, refreshMs);
@@ -150,6 +161,8 @@ export function useQuery<T>(
       if (timer) clearInterval(timer);
       timer = null;
     };
+    // Back in view with old data: catch up now instead of at the next tick.
+    if (loadedAt.current && Date.now() - loadedAt.current > refreshMs / 2) reload();
     if (AppState.currentState === 'active') start();
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
@@ -163,7 +176,7 @@ export function useQuery<T>(
       stop();
       sub.remove();
     };
-  }, [enabled, refreshMs, reload]);
+  }, [enabled, refreshMs, focused, reload]);
 
   const setData = useCallback((next: T | ((prev: T | undefined) => T)) => {
     hasData.current = true;
