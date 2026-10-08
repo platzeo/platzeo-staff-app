@@ -367,19 +367,25 @@ export function FloorPlanView({
     return { scale: s, tx: (contentW / 2 - fcx) * s, ty: (contentH / 2 - fcy) * s };
   }, [unit, focusBounds, worldBounds, viewport.w, viewport.h, contentW, contentH]);
 
+  // Plain numbers as dependencies: the plan is reloaded every few seconds,
+  // and a new but equal `home` object must not undo the user's zoom.
+  const homeScale = home.scale;
+  const homeTx = Math.round(home.tx);
+  const homeTy = Math.round(home.ty);
+
   const goHome = useCallback(
     (animated: boolean) => {
       const set = (v: typeof scale, to: number) => {
         v.value = animated ? withTiming(to, { duration: 200 }) : to;
       };
-      set(scale, home.scale);
-      set(tx, home.tx);
-      set(ty, home.ty);
-      savedScale.value = home.scale;
-      savedTx.value = home.tx;
-      savedTy.value = home.ty;
+      set(scale, homeScale);
+      set(tx, homeTx);
+      set(ty, homeTy);
+      savedScale.value = homeScale;
+      savedTx.value = homeTx;
+      savedTy.value = homeTy;
     },
-    [home, scale, tx, ty, savedScale, savedTx, savedTy],
+    [homeScale, homeTx, homeTy, scale, tx, ty, savedScale, savedTx, savedTy],
   );
 
   // Fit again when the screen turns, the plan changes size or another area
