@@ -29,7 +29,7 @@ if (!existsSync(join(apiRoot, 'api'))) {
   process.exit(2);
 }
 
-const SOURCES = ['lib/api.ts', 'lib/auth.ts'];
+const SOURCES = ['lib/api.ts', 'lib/auth.ts', 'lib/push.ts'];
 
 /** Every `/api/...` literal in a source file with the method used on it. */
 function callsIn(file) {

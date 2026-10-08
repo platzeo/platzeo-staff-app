@@ -93,6 +93,13 @@ three config plugins in `plugins/`, except the release signing:
 | `with-app-background.js` | the colour `app_background` in `values/colors.xml` and `values-night/colors.xml`, and `android:windowBackground` of `AppTheme` |
 | `with-debug-overlay-permission.js` | `tools:node="replace"` on the `SYSTEM_ALERT_WINDOW` line of the debug manifests, so `blockedPermissions` does not take the developer overlay away |
 
+`expo-notifications` (push) adds through its plugin entry in `app.json`: the
+icon `drawable-*/notification_icon.png` (made from
+`assets/splash-icon-white.png`), the colour `notification_icon_color` and
+five `<meta-data>` lines in the manifest (default icon, colour and the
+channel `reservations` for Firebase and for local notifications). The same
+files were put into `android/` by hand from a prebuild of a copy.
+
 A native change goes into `app.json` or a plugin first, and into `android/`
 by hand second, so the two stay the same. Do not run `expo prebuild` in this
 folder on the machine that holds the signing configuration: it rewrites
@@ -379,8 +386,69 @@ curl "http://127.0.0.1:13302/__fault?mode=ok"
 curl "http://127.0.0.1:13302/__fault"                         # current fault and request log
 ```
 
+The event stream stays open for minutes, so it has two commands of its own.
+They act on the streams that are open now and leave the fault mode alone:
+
+```sh
+curl "http://127.0.0.1:13302/__fault?streams=cut"      # close them, like a restarted server
+curl "http://127.0.0.1:13302/__fault?streams=freeze"   # keep them open and pass nothing on
+```
+
 `slow` hands the request to the server at once and holds the answer back,
 like a slow server would. `delay` holds the request itself back.
+
+### The event stream
+
+A dev build writes what its stream does to the log: `adb -s <serial> logcat -s
+ReactNativeJS:V | grep stream` shows `connecting`, `open`, `ready, resync
+…`, every event, `paused` in the background and `next try in N s` after a
+failure. To see a screen follow a change, change a reservation in the web
+admin of the same server and watch Start; the numbers move within a second
+or two on the phone and a few seconds on the tablet emulator.
+
+Airplane mode on an emulator does not cut the app off: its requests go
+through `adb reverse`, which is not a network the switch turns off. Use the
+fault proxy (`mode=down` and `streams=cut`) for a lost connection and
+`streams=freeze` for a line that went silent (the app reconnects after 70
+seconds without a frame).
+
+### Push notifications without Firebase
+
+There is no `google-services.json`, so the build has no Firebase project:
+Android hands out no token, the app sends nothing to Google, and
+Einstellungen > Benachrichtigungen says "Benachrichtigungen sind auf diesem
+Gerät nicht eingerichtet." (`push-unavailable`).
+
+Einstellungen > Entwicklung has two buttons for a dev build:
+
+- "Test-Token registrieren" (`dev-push-token`) makes up a token
+  (`fake-dev-…`) and registers it with the server. A local server records
+  what it would have sent in `push_deliveries`. The local production builds
+  answer `serverConfigured: false`, and the app then says
+  "Benachrichtigungen sind noch nicht eingerichtet." (`push-server-off`)
+  instead of showing switches.
+- "Testbenachrichtigung zeigen" (`dev-push-notify`) shows a notification
+  made on the device, on the channel `reservations`. Tapping it opens the
+  first reservation of today.
+
+The token and the choices of a device are in `staff_push_tokens` and
+`staff_push_preferences`.
+
+What has to be added for real notifications is in
+`../.full-pass/findings/s2-staff-clients.md`, "For the owner".
+
+### Building without a network
+
+`expo-notifications` asks for `firebase-messaging` 25.0.1 and
+`androidx.lifecycle` 2.9.3. A normal build downloads them from Google's
+Maven repository. On a machine that must not, the debug build can be made
+from the Gradle cache with older versions swapped in:
+
+```sh
+NODE_ENV=development ./gradlew.bat assembleDebug -PreactNativeArchitectures=x86_64   --offline --init-script ../../.full-pass/tools/s2-staff-clients/offline-deps.init.gradle
+```
+
+Never build a release this way.
 
 ### The requests of the app against the routes of the server
 
@@ -454,6 +522,9 @@ and action button has one, and they do not change with the wording:
 | `entry-warnings`, `notify-guest-yes`, `notify-guest-no` | Neue Reservierung: closed day or past time, confirmation mail |
 | `guest-notes`, `guest-notes-save`, `guest-visit-<uuid>` | guest profile |
 | `loyalty-earn`, `loyalty-redeem`, `loyalty-balance`, `loyalty-redeemed` | loyalty card after a scan |
+| `settings-section-notify`, `push-loading`, `push-unavailable`, `push-server-off`, `push-not-allowed`, `push-error`, `push-retry`, `push-blocked`, `push-allow`, `push-open-system-settings` | Einstellungen > Benachrichtigungen: the states |
+| `push-enabled-<on, off>`, `push-<newReservation, cancellation, guestArrival, quietOutsideOpeningHours>-<on, off>` | the switches |
+| `dev-push-token`, `dev-push-notify` | Einstellungen > Entwicklung, dev builds only |
 | `loading`, `empty-state`, `error-state`, `offline-state`, `retry` | screen states |
 | `offline-banner`, `offline-retry`, `toast-error`, `toast-success` | banner and toasts |
 | `login-scan`, `login-manual`, `login-token`, `login-submit`, `login-progress`, `login-error` | login |
