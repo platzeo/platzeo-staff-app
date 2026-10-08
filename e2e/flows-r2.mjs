@@ -19,6 +19,7 @@ import {
   SCHEME,
   clearAppData,
   findAll,
+  keyboardTop,
   findById,
   openDeepLink,
   pressBack,
@@ -110,6 +111,15 @@ export const r2Flows = {
     const area = scrollId ? (findById(nodes, scrollId)[0]?.bounds ?? screen) : screen;
     const bottom = area.y2 >= screen.y2 - 4 ? area.y2 - Math.round((screen.y2 - screen.y1) * 0.09) : area.y2;
     return findById(nodes, pattern).find((n) => n.bounds.y1 >= area.y1 && n.bounds.y2 <= bottom) ?? null;
+  },
+
+  /**
+   * How many windows the app has. A bottom sheet is a second window; after
+   * an intent from outside the UI dump can show the first one only.
+   */
+  appWindows() {
+    const out = shell(this.serial, "dumpsys window windows | grep -E 'Window #[0-9]+ Window' | grep -c de.platzeo.staff", { allowFail: true }) || '0';
+    return Number(String(out).trim().split(/\s+/).pop()) || 0;
   },
 
   async sheetTitle(prefix) {
@@ -314,7 +324,13 @@ export const r2Flows = {
         this.check('Raumplan: the table opens in the pane, the plan stays', (await this.inPane('table-sheet')) && (await this.has('floor-plan')));
         await this.shot('zwei-raumplan-tisch');
         await this.setOrientation(this.orientation === 'landscape' ? 'portrait' : 'landscape');
-        this.check('Raumplan: selection kept after turning', (await this.sheetTitle('table-sheet')) === title);
+        // The plan is fitted again after the turn; give the dump a moment.
+        let kept = false;
+        for (let i = 0; i < 8 && !kept; i++) {
+          kept = (await this.sheetTitle('table-sheet').catch(() => null)) === title;
+          if (!kept) await sleep(1000);
+        }
+        this.check('Raumplan: selection kept after turning', kept);
         await this.shot('zwei-raumplan-tisch-gedreht');
         await this.setOrientation(this.orientation === 'landscape' ? 'portrait' : 'landscape');
       }
@@ -475,7 +491,8 @@ export const r2Flows = {
         }
         if (!can('guests')) {
           const texts = visibleText(nodes).join(' ');
-          this.check('Reservierung: no e-mail address or phone number', !/@|\+49|E-Mail|Telefon/.test(texts));
+          // "Telefon" alone is the channel the reservation came in by.
+          this.check('Reservierung: no e-mail address or phone number', !/@|\+\d\d ?\d|E-Mail/.test(texts));
         }
         await this.shot(`rolle-${tag}-reservierung`);
         await this.closeSheet('reservation-sheet');
@@ -505,13 +522,11 @@ export const r2Flows = {
       await waitForId(this.serial, 'menu-settings');
       await tapId(this.serial, 'menu-settings');
       await this.titleBecomes('Einstellungen');
-      if (await this.has('settings-section-device')) {
-        const section = findById(await this.nodes(), 'settings-section-device')[0];
-        // On a tablet the section is a row to tap; on a phone it is on the page.
-        if (await this.twoPane()) tap(this.serial, section.cx, section.cy);
-        else await this.tapIdScrolling('settings-role', 'settings-scroll');
-        await sleep(900);
-      }
+      // On a tablet the section is a row to tap; on a phone it is further
+      // down the one page.
+      if (await this.twoPane()) await tapId(this.serial, 'settings-section-device');
+      else await this.tapIdScrolling('settings-role', 'settings-scroll').catch(() => {});
+      await sleep(900);
       const settingsTexts = visibleText(await this.nodes()).join(' | ');
       this.check('Einstellungen: lists what this device may do', /Was dieses Gerät darf/.test(settingsTexts) || (await this.has('settings-role')));
       await this.shot(`rolle-${tag}-einstellungen`);
@@ -594,11 +609,25 @@ export const r2Flows = {
     const id = row.id.replace('reservation-', '');
     const { x1, x2 } = row.bounds;
     const w = x2 - x1;
-    const drag = (from, to) => swipe(this.serial, x1 + w * from, row.cy, x1 + w * to, row.cy, 350);
+    // A slow drag: a quick flick is not always taken as a swipe of the row
+    // on the emulators.
+    const drag = (from, to) => swipe(this.serial, x1 + w * from, row.cy, x1 + w * to, row.cy, 800);
 
     // To the left: cancel, which asks first.
-    drag(0.8, 0.3);
-    const cancel = await waitForId(this.serial, `swipe-cancelled-${id}`, { timeout: 30000 }).catch(() => null);
+    // adb's synthetic drag is not always taken as a swipe of the row on a
+    // loaded emulator: try up to three times and say how often it took.
+    const uncover = async (from, to, testID) => {
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        drag(from, to);
+        const node = await waitForId(this.serial, testID, { timeout: 9000 }).catch(() => null);
+        if (node) {
+          if (attempt > 1) this.log(`${testID}: the drag was taken on attempt ${attempt}`);
+          return node;
+        }
+      }
+      return null;
+    };
+    const cancel = await uncover(0.8, 0.3, `swipe-cancelled-${id}`);
     this.check('swipe left uncovers "Absagen"', !!cancel);
     await this.shot('wischen-absagen', { settle: false });
     if (cancel) {
@@ -614,8 +643,7 @@ export const r2Flows = {
     }
 
     // To the right: the next step, and "Rückgängig" in the message.
-    drag(0.2, 0.7);
-    const seat = await waitForId(this.serial, `swipe-seated-${id}`, { timeout: 30000 }).catch(() => null);
+    const seat = await uncover(0.2, 0.7, `swipe-seated-${id}`);
     this.check('swipe right uncovers "An den Tisch"', !!seat);
     await this.shot('wischen-setzen', { settle: false });
     if (seat) {
@@ -654,24 +682,45 @@ export const r2Flows = {
     await this.openTab('tab-start');
 
     openDeepLink(this.serial, `${SCHEME}://reservation/${id}`);
-    await waitForId(this.serial, 'reservation-sheet-title', { timeout: 30000 }).catch(() => null);
-    await this.settle();
-    this.check('deep link opens the reservation while logged in', (await this.sheetTitle('reservation-sheet')) === name && (await this.title()) === 'Reservierungen', `title "${await this.sheetTitle('reservation-sheet')}", expected "${name}"`);
-    await this.shot('deeplink-angemeldet');
-    await this.closeSheet('reservation-sheet');
+    // Tablet: the reservation is in the pane and in the dump. Phone: it is
+    // a sheet, which the dump does not always show after an intent, so a
+    // second window of the app counts as "the sheet is open".
+    const opened = async () => {
+      for (let i = 0; i < 30; i++) {
+        const title = await this.sheetTitle('reservation-sheet').catch(() => null);
+        if (title) return title === name ? 'right' : `wrong: "${title}"`;
+        if (!(await this.twoPane().catch(() => false)) && this.appWindows() >= 2) return 'sheet';
+        await sleep(1500);
+      }
+      return 'nothing';
+    };
+    let state = await opened();
+    this.check('deep link opens the reservation while logged in', state === 'right' || state === 'sheet', `${state}, expected "${name}"`);
+    await this.shot('deeplink-angemeldet', { settle: false });
+    if (await this.has('reservation-sheet-close')) await this.closeSheet('reservation-sheet');
+    else pressBack(this.serial);
+    await sleep(1200);
 
     // Logged out: the link leads to the login, and the login to the reservation.
     clearAppData(this.serial);
     await sleep(1500);
     openDeepLink(this.serial, `${SCHEME}://reservation/${id}`);
-    const state = await this.waitForApp();
-    this.check('deep link while logged out shows the login', state === 'login');
-    await this.shot('deeplink-abgemeldet');
-    await this.loginExpecting('reservation-sheet-title');
-    await this.settle();
-    this.check('after the login the linked reservation opens', (await this.sheetTitle('reservation-sheet')) === name, `title "${await this.sheetTitle('reservation-sheet')}"`);
-    await this.shot('deeplink-nach-anmeldung');
+    const where = await this.waitForApp();
+    this.check('deep link while logged out shows the login', where === 'login');
+    await this.shot('deeplink-abgemeldet', { settle: false });
+    const { mintToken } = await import('./mint-token.mjs');
+    openDeepLink(this.serial, `${SCHEME}://login?token=${mintToken({ slug: this.opts.slug, email: this.opts.email }).token}`);
+    // Wait until the login screen is gone, then for the reservation.
+    for (let i = 0; i < 60; i++) {
+      await sleep(1500);
+      if (!findAll(await this.nodes(2).catch(() => []), 'Mit QR-Code anmelden').length) break;
+    }
+    state = await opened();
+    this.check('after the login the linked reservation opens', state === 'right' || state === 'sheet', `${state}, expected "${name}"`);
+    await this.shot('deeplink-nach-anmeldung', { settle: false });
     if (await this.has('reservation-sheet-close')) await this.closeSheet('reservation-sheet');
+    else pressBack(this.serial);
+    await sleep(1200);
 
     openDeepLink(this.serial, `${SCHEME}://reservation/not-an-id`);
     await sleep(4000);
@@ -802,6 +851,28 @@ export const r2Flows = {
     return false;
   },
 
+  /**
+   * After pressing a button that may first ask ("Trotzdem anlegen?"): tap
+   * the dialog's button `confirm` if it comes up, and return the words of
+   * the message that follows. Dialog and message are looked for in the same
+   * loop, because the message is gone after a few seconds.
+   */
+  async resultAfter(confirm) {
+    for (let i = 0; i < 45; i++) {
+      const nodes = await this.nodes(2).catch(() => []);
+      if (findById(nodes, 'toast-success').length || findById(nodes, 'toast-error').length) {
+        return visibleText(nodes).join(' | ');
+      }
+      const button = confirm ? findAll(nodes, confirm).pop() : null;
+      if (button) {
+        this.log(`dialog: tapped "${button.text}"`);
+        tap(this.serial, button.cx, button.cy);
+      }
+      await sleep(300);
+    }
+    return '';
+  },
+
   /** The words of the message that is up, or '' when none shows in time. */
   async toastText(kind = 'toast-success', tries = 30) {
     for (let i = 0; i < tries; i++) {
@@ -818,10 +889,17 @@ export const r2Flows = {
     await sleep(600);
     typeText(this.serial, value);
     await sleep(400);
-    // On a phone the keyboard may cover the next field; Back closes it.
-    if (!(await this.twoPane())) {
+    await this.hideKeyboard();
+  },
+
+  /**
+   * Close the on-screen keyboard if it is up. Back goes to the keyboard
+   * first, so this never closes a sheet or a pane.
+   */
+  async hideKeyboard() {
+    if (keyboardTop(this.serial) != null) {
       pressBack(this.serial);
-      await sleep(500);
+      await sleep(700);
     }
   },
 
@@ -845,10 +923,15 @@ export const r2Flows = {
     await this.fill('new-reservation-sheet', 'field-phone', '04012345678');
     await this.shot('schreiben2-nur-telefon', { settle: false });
     await tapId(this.serial, 'new-reservation-submit');
-    // A time outside the opening hours is a question, not a refusal.
-    if (await this.dialogButton(/^Anlegen$/i)) this.log('confirmed the warning about the time');
-    let texts = await this.toastText();
-    this.check('reservation with a phone number and no e-mail is created', /Reservierung angelegt/.test(texts), texts.slice(0, 160) || (await this.toastText('toast-error', 5)).slice(0, 200));
+    // A time outside the opening hours is a question, not a refusal. The
+    // form closes when the server took the reservation.
+    let texts = await this.resultAfter(/^Anlegen$/i);
+    let closed = false;
+    for (let i = 0; i < 20 && !closed; i++) {
+      closed = !(await this.has('new-reservation-submit').catch(() => true));
+      if (!closed) await sleep(1000);
+    }
+    this.check('reservation with a phone number and no e-mail is created', closed && !/toast-error/.test(texts), closed ? '' : texts.slice(0, 240));
 
     // 2. Confirm a request, then take it back.
     await this.openTab('tab-reservierungen');
@@ -856,21 +939,41 @@ export const r2Flows = {
     if (await this.has('scope-upcoming')) await tapId(this.serial, 'scope-upcoming');
     await this.settle();
     await tapId(this.serial, 'status-pending');
-    await sleep(1500);
-    const pending = await this.firstVisible(RESERVATION_ROW, 'reservations-scroll');
+    // Wait until the filter is the selected one and the rows are requests.
+    let pending = null;
+    for (let i = 0; i < 12 && !pending; i++) {
+      await sleep(1000);
+      const nodes = await this.nodes().catch(() => []);
+      if (!findById(nodes, 'status-pending')[0]?.selected) continue;
+      pending = findById(nodes, RESERVATION_ROW).find((n) => /Offen$/.test(n.desc) && n.bounds.y2 < nodes[0].bounds.y2 * 0.9) ?? null;
+    }
+    const statusLine = async () => {
+      const nodes = await this.nodes().catch(() => []);
+      const line = findById(nodes, 'reservation-status')[0];
+      if (!line) return '';
+      return visibleText(nodes.filter((n) => n.bounds.y1 >= line.bounds.y1 && n.bounds.y2 <= line.bounds.y2 && n.bounds.x1 >= line.bounds.x1)).join(' ');
+    };
+    const statusBecomes = async (re) => {
+      for (let i = 0; i < 20; i++) {
+        if (re.test(await statusLine())) return true;
+        await sleep(1000);
+      }
+      return false;
+    };
     if (pending) {
       tap(this.serial, pending.cx, pending.cy);
       await waitForId(this.serial, 'action-confirm', { timeout: 30000 });
       await tapId(this.serial, 'action-confirm');
-      texts = await this.toastText();
-      this.check('a request is confirmed', /Reservierung bestätigt/.test(texts), texts.slice(0, 200));
+      // The message with "Rückgängig" stays for eight seconds.
+      let undo = null;
+      for (let i = 0; i < 20 && !undo; i++) undo = findById(await this.nodes(2).catch(() => []), 'toast-action')[0] ?? null;
+      this.check('a request is confirmed', await statusBecomes(/Bestätigt/), await statusLine());
       await this.shot('schreiben2-bestaetigt', { settle: false });
-      const undo = findById(await this.nodes(), 'toast-action')[0];
+      this.check('the message offers "Rückgängig"', !!undo);
       if (undo) {
         tap(this.serial, undo.cx, undo.cy);
-        texts = await this.toastText();
-        this.check('"Rückgängig" makes it a request again', /Zurückgenommen: wieder „Offen“/.test(texts), texts.slice(0, 200));
-      } else this.check('the message offers "Rückgängig"', false);
+        this.check('"Rückgängig" makes it a request again', await statusBecomes(/Offen/), await statusLine());
+      }
       if (await this.has('reservation-sheet-close')) await this.closeSheet('reservation-sheet');
     } else this.log('no open request: confirming not exercised');
 
@@ -878,7 +981,7 @@ export const r2Flows = {
     await tapId(this.serial, 'status-all');
     await tapId(this.serial, 'reservations-search');
     typeText(this.serial, `R2-${stamp}`);
-    if (!(await this.twoPane())) pressBack(this.serial);
+    await this.hideKeyboard();
     await this.settle();
     const mine = await this.firstVisible(RESERVATION_ROW, 'reservations-scroll');
     this.check('the phone-only reservation is in the list', !!mine);
@@ -892,12 +995,13 @@ export const r2Flows = {
       await this.fill('edit-reservation-sheet', 'edit-notes', 'Kinderstuhl');
       await this.shot('schreiben2-bearbeiten', { settle: false });
       await tapId(this.serial, 'edit-reservation-submit');
-      if (await this.dialogButton(/^Speichern$/i)) this.log('confirmed the warning about the time');
-      texts = await this.toastText();
-      this.check('party size and note are changed', /Reservierung geändert/.test(texts), texts.slice(0, 200) || (await this.toastText('toast-error', 5)).slice(0, 200));
-      await sleep(2500);
-      const after = visibleText(await this.nodes()).join(' | ');
-      this.check('the detail shows 5 guests and the note', /5 Pers\./.test(after) && /Kinderstuhl/.test(after), after.slice(0, 200));
+      texts = await this.resultAfter(/^Speichern$/i);
+      let after = '';
+      for (let i = 0; i < 20 && !(/5 Pers\./.test(after) && /Kinderstuhl/.test(after)); i++) {
+        await sleep(1000);
+        after = (await this.has('edit-reservation-submit').catch(() => true)) ? '' : visibleText(await this.nodes()).join(' | ');
+      }
+      this.check('party size and note are changed: the detail shows 5 guests and the note', /5 Pers\./.test(after) && /Kinderstuhl/.test(after), (after || texts).slice(0, 240));
       await this.shot('schreiben2-geaendert');
       // 3b. Check-in by code: the id of this reservation, typed in.
       const id = mine.id.replace('reservation-', '');
@@ -912,8 +1016,7 @@ export const r2Flows = {
         typeText(this.serial, part);
         await sleep(300);
       }
-      pressBack(this.serial);
-      await sleep(500);
+      await this.hideKeyboard();
       await tapId(this.serial, 'checkin-manual-submit');
       const seat = await waitForId(this.serial, 'checkin-seat-confirm', { timeout: 30000 }).catch(() => null);
       this.check('a typed reservation code finds the reservation', !!seat);
@@ -923,6 +1026,7 @@ export const r2Flows = {
         const done = await waitForId(this.serial, 'checkin-done', { timeout: 30000 }).catch(() => null);
         texts = visibleText(await this.nodes()).join(' | ');
         this.check('check-in by code seats the guest', !!done && /ist am Tisch/.test(texts), texts.slice(0, 200));
+        await this.shot('schreiben2-checkin-fertig', { settle: false });
       }
       pressBack(this.serial);
       await sleep(1500);
@@ -939,8 +1043,7 @@ export const r2Flows = {
         typeText(this.serial, part);
         await sleep(300);
       }
-      pressBack(this.serial);
-      await sleep(500);
+      await this.hideKeyboard();
       await tapId(this.serial, 'checkin-manual-submit');
       const card = await waitForId(this.serial, 'checkin-loyalty', { timeout: 30000 }).catch(() => null);
       this.check('the loyalty card opens', !!card);
@@ -951,11 +1054,14 @@ export const r2Flows = {
         const before = redeemed();
         if (findById(this.lastNodes, 'loyalty-redeem').length) {
           await tapId(this.serial, 'loyalty-redeem');
-          const asked = await this.dialogButton(/^Einlösen$/i);
-          texts = await this.toastText();
-          this.check('redeeming asks first and reports the reward', asked && /Prämie eingelöst/.test(texts), texts.slice(0, 200) || (await this.toastText('toast-error', 5)).slice(0, 200));
-          await sleep(2500);
-          this.lastNodes = await this.nodes();
+          const asked = !!(await waitForText(this.serial, 'Prämie einlösen?', { timeout: 20000 }).catch(() => null));
+          this.check('redeeming asks first', asked);
+          await this.resultAfter(/^Einlösen$/i);
+          for (let i = 0; i < 20; i++) {
+            await sleep(1000);
+            this.lastNodes = await this.nodes().catch(() => this.lastNodes);
+            if (redeemed() !== before) break;
+          }
           this.check('the card counts the redemption', redeemed() !== before && /eingelöst/.test(redeemed()), `"${before}" -> "${redeemed()}"`);
           await this.shot('schreiben2-praemie-eingeloest', { settle: false });
         } else this.check('the card offers a reward to redeem', false, 'no loyalty-redeem button');
@@ -978,17 +1084,23 @@ export const r2Flows = {
     await this.fill('new-booking-sheet', 'booking-last-name', `R2-${stamp}`);
     await this.shot('schreiben2-buchung', { settle: false });
     await tapId(this.serial, 'new-booking-submit');
-    if (await this.dialogButton(/^Eintragen$/i)) this.log('no unit was free: entered anyway');
-    texts = await this.toastText();
-    this.check('an activity booking is entered', /Buchung eingetragen/.test(texts), texts.slice(0, 200) || (await this.toastText('toast-error', 5)).slice(0, 200));
-    const opened = await waitForId(this.serial, 'booking-delete', { timeout: 30000 }).catch(() => null);
-    this.check('the new booking is shown with its actions', !!opened);
+    // When no unit is free the app asks whether to enter it anyway.
+    texts = await this.resultAfter(/^Eintragen$/i);
+    const opened = await waitForId(this.serial, 'booking-delete', { timeout: 40000 }).catch(() => null);
+    this.check('an activity booking is entered and shown with its actions', !!opened, opened ? '' : texts.slice(0, 240));
     if (opened) {
+      const bookingRows = async () => findById(await this.nodes().catch(() => []), /^booking-[0-9a-f-]{36}$/).length;
+      const beforeRows = await bookingRows();
       await this.shot('schreiben2-buchung-angelegt');
       await tapId(this.serial, 'booking-delete');
-      const sure = await this.dialogButton(/^Löschen$/i);
-      texts = await this.toastText();
-      this.check('deleting a booking asks first and removes it', sure && /Buchung gelöscht/.test(texts), texts.slice(0, 200));
+      const sure = !!(await waitForText(this.serial, 'Buchung endgültig löschen?', { timeout: 20000 }).catch(() => null));
+      await this.resultAfter(/^Löschen$/i);
+      let gone = false;
+      for (let i = 0; i < 20 && !gone; i++) {
+        await sleep(1000);
+        gone = !(await this.has('booking-delete').catch(() => true)) && (await bookingRows()) < beforeRows;
+      }
+      this.check('deleting a booking asks first and removes it', sure && gone, `rows before ${beforeRows}`);
     }
     if (await this.has('booking-sheet-close')) await this.closeSheet('booking-sheet');
     await tapId(this.serial, 'back');

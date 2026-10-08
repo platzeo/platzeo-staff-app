@@ -891,9 +891,8 @@ class Run {
       typeText(this.serial, value);
       await sleep(400);
     }
-    // Closes the keyboard on a phone. In the pane of a tablet Back would
-    // close the form, and the keyboard does not cover the button there.
-    if (!(await this.twoPane())) pressBack(this.serial);
+    // Back goes to the keyboard first; without one it would close the form.
+    if (keyboardTop(this.serial) != null) pressBack(this.serial);
     await sleep(600);
     await this.shot('schreiben-neue-reservierung', { settle: false });
     await tapId(this.serial, 'new-reservation-submit');
