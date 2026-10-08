@@ -277,6 +277,9 @@ Things to know:
   altogether (`adb shell` hangs), end its `qemu-system` process and start
   the emulator again (section 2), then repeat the time zone command and
   `prepare`.
+- Restarting the adb server (`adb kill-server`, or ending `adb.exe`) breaks
+  the port forwards of every device, although `adb reverse --list` still
+  shows them. The app then shows its offline banner. Run `prepare` again.
 - Leave the system animation scales at 1. At 0, Reanimated switches to
   reduced motion and the dev build puts a warning banner on every
   screenshot.
