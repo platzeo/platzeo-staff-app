@@ -119,9 +119,9 @@ screenshots: `../.full-pass/findings/staff-setup.md`,
 `../.full-pass/evidence/staff-setup/`. Web findings are W-nnn in
 `../web/TODO.md`.
 
-- [ ] **S-001 P1** `android/` is not in git (needs decision)
+- [ ] **S-001 P1** `android/` is not in git (needs decision) **Awaiting independent check:** fixed in cc89fb6 and f0afc4a: three config plugins make expo prebuild reproduce android/ except the release signing; e2e/README.md lists the files to restore by hand; android/ stays out of git.
 - [x] **S-002 P1** Dev builds could only talk to one LAN address
-- [ ] **S-003 P1** Old and new app both claim the login link (needs decision)
+- [ ] **S-003 P1** Old and new app both claim the login link (needs decision) **Independent check, not yet done:** partly fixed in 133d559: the app also claims com.platzeo.staff://login, which opens it without 'Open with' next to an old install, and its scanner reads both forms; the web dashboard still prints platzeo-staff:// (S2SA-01).
 - [ ] **S-004 P2** Web dev server is not reachable from an emulator
 - [x] **S-005 P2** First build after the id change fails on a stale autolinking cache
 - [ ] **S-006 P2** App version differs between `app.json` and the native project **Awaiting independent check:** fixed in staff round 1 (per-finding commit, re-check and evidence in `../.full-pass/findings/staff-r1.md`).
@@ -152,7 +152,7 @@ screenshots: `../.full-pass/findings/staff-setup.md`,
 - [ ] **R1-03 P1 staff app phone** Floor plan was drawn with different scales for x and y. **Awaiting independent check:** fixed in ad92120
 - [ ] **R1-04 P2 staff app phone** Floor plan zoom reset itself every ten seconds. **Awaiting independent check:** fixed in 44d88bb; `run2/tablet-*-raumplan-vergroessert.png` show the zoomed plan
 - [ ] **R1-05 P2 staff app phone** Every visited screen kept polling in the background. **Awaiting independent check:** fixed in e48360d. Not measured again afterwards.
-- [ ] **R1-06 P1 staff app phone** "Abmelden" does not end the session on the server.
+- [x] **R1-06 P1 staff app phone** "Abmelden" does not end the session on the server. **Verified:** re-run on build bf5f2d9: agent staff-p1 (not the author of the app change 788ce61) ran flow signout on phone and tablet; the DELETE answers 200 and the same token then gets 401 signed_out.
 - [x] **R1-07 P1 api** The dashboard route also takes "today" in UTC. **Verified:** re-run on build bf5f2d9: agent staffapi (not the author) found it fixed in web e3cad18 together with S-008; the dashboard handler passes the midnight and DST cases of tests/unit/admin-today.test.ts.
 - [x] **R1-08 P1 api** A lost answer to the login exchange spends the code. **Verified:** re-run on build bf5f2d9: agent staffapi (not the author) found it fixed in web feefa0d; on :3300 a fresh code answered 200, the same code with the same fingerprint 200 with the same session, another fingerprint 401, and a repeat after the session ended 401.
 - [ ] **R1-09 P2 api** API errors are sentences in two languages, mostly without a code.
@@ -175,3 +175,12 @@ screenshots: `../.full-pass/findings/staff-setup.md`,
 - [ ] **R2-06 P2 staff app phone** New reservation in the app: no known-guest hint, no past date.
 - [ ] **R2-07 P1 staff app phone** A button uncovered by a swipe to the right did nothing. **Awaiting independent check:** fixed in c89f867 (both buttons on the right, uncovered by a swipe to the left); re-checked by hand on the tablet: `seated` in the database after the tap
 - [ ] **R2-08 P1 api** The API changed shape between two snapshot builds without the app noticing until it ran. **Awaiting independent check:** fixed in a268777 (both shapes are read). Open: a shape check, or shared types between `web/` and `staff/` (see Decisions)
+
+#### Session 2 (findings/s2-staff-p1)
+
+- [ ] **S2SA-01 P1 staff app tablet** The dashboard's QR code still carries the scheme the old apps claim. **Not done, reason:** owner: the dashboard keeps printing platzeo-staff:// on purpose until the new APK is on the tablets. Old installs claim only that scheme and would lose the QR login if the server switched first; the new app reads both. Switch the server to com.platzeo.staff:// (web/app/api/admin/staff-app/generate/route.ts:176, the two seed files, scripts/local.mjs staff-link, staff/e2e/mint-token.mjs) after the rollout.
+- [ ] **S2SA-02 P2 staff app phone** Flow `signout` judged the wrong device. **Awaiting independent check:** fixed in 3da7bd3. `roles`, `forbidden` and `session` still use "the device seen last" (`deviceId()` in `e2e/flows-r2.mjs`) and can hit the other emulator the same way.
+- [ ] **S2SA-03 P1 infra** Round 1's native edits were not all in app.json. **Awaiting independent check:** fixed in cc89fb6, f0afc4a
+- [ ] **S2SA-04 P2 api** The login answer does not say that the restaurant is locked.
+- [ ] **S2SA-05 P2 staff app** Expo warns about two URI schemes in the dev build.
+- [ ] **S2SA-06 P2 staff app phone** System dialogs print their buttons in capitals.
