@@ -78,7 +78,9 @@ function parseArgs(argv) {
  * them. A GET compiles the exchange route without running its handler (it
  * answers 405), so this does not count against the exchange rate limit.
  */
-async function warmUp(base = process.env.STAFF_E2E_SERVER || 'http://localhost:3000') {
+async function warmUp(
+  base = process.env.STAFF_E2E_SERVER || `http://localhost:${process.env.STAFF_E2E_TARGET_PORT || 3000}`,
+) {
   for (const path of ['/api/admin/staff-app/exchange', '/api/admin/staff-app/session']) {
     try {
       await fetch(`${base}${path}`, { signal: AbortSignal.timeout(90000) });
@@ -164,7 +166,7 @@ class Run {
     const apiHostPort = await reversePorts(this.serial);
     setAnimationScale(this.serial, 1);
     this.log(
-      `device localhost:3000 -> host ${apiHostPort}${apiHostPort === 3000 ? '' : ' (IPv4 bridge to the dev server)'}, ` +
+      `device localhost:3000 -> host ${apiHostPort}, ` +
         'localhost:8081 -> Metro, animation scales 1',
     );
   }

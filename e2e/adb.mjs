@@ -39,7 +39,11 @@ export function shell(serial, command, opts) {
   return adb(serial, ['shell', command], opts);
 }
 
-const API_PORT = 3000;
+// The app always calls localhost:3000 on the device (lib/config.ts).
+const DEVICE_API_PORT = 3000;
+// Where the web server listens on the host: 3000 for the dev server, or
+// another local server such as a production build on 3300.
+const API_PORT = Number(process.env.STAFF_E2E_TARGET_PORT || 3000);
 const METRO_PORT = 8081;
 const PROXY_PORT = Number(process.env.STAFF_E2E_PROXY_PORT || 13000);
 
@@ -71,12 +75,17 @@ export async function reversePorts(serial) {
   if (!(await listensOnIpv4(API_PORT))) {
     if (!(await listensOnIpv4(PROXY_PORT))) {
       const script = join(dirname(fileURLToPath(import.meta.url)), 'host-proxy.mjs');
-      spawn(process.execPath, [script], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      spawn(process.execPath, [script], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+        env: { ...process.env, STAFF_E2E_PROXY_PORT: String(PROXY_PORT), STAFF_E2E_TARGET_PORT: String(API_PORT) },
+      }).unref();
       for (let i = 0; i < 20 && !(await listensOnIpv4(PROXY_PORT)); i++) await sleep(250);
     }
     apiHostPort = PROXY_PORT;
   }
-  adb(serial, ['reverse', `tcp:${API_PORT}`, `tcp:${apiHostPort}`]);
+  adb(serial, ['reverse', `tcp:${DEVICE_API_PORT}`, `tcp:${apiHostPort}`]);
   adb(serial, ['reverse', `tcp:${METRO_PORT}`, `tcp:${METRO_PORT}`]);
   return apiHostPort;
 }
@@ -214,9 +223,13 @@ function parseNodes(xml) {
     nodes.push({
       text: attrs.text || '',
       desc: attrs['content-desc'] || '',
+      // React Native's testID. No package prefix, unlike native resource ids.
+      id: attrs['resource-id'] || '',
       cls: attrs.class || '',
       pkg: attrs.package || '',
       clickable: attrs.clickable === 'true',
+      selected: attrs.selected === 'true',
+      enabled: attrs.enabled !== 'false',
       bounds,
       cx: (bounds.x1 + bounds.x2) / 2,
       cy: (bounds.y1 + bounds.y2) / 2,
@@ -234,6 +247,34 @@ function matches(node, wanted, exact) {
 /** All nodes whose text or content description matches. */
 export function findAll(nodes, wanted, { exact = true } = {}) {
   return nodes.filter((n) => matches(n, wanted, exact));
+}
+
+/** All nodes with this testID. A RegExp matches against the id. */
+export function findById(nodes, id) {
+  return nodes.filter((n) => (id instanceof RegExp ? id.test(n.id) : n.id === id));
+}
+
+/** Poll until a node with this testID shows up. Returns the node. */
+export async function waitForId(serial, id, { timeout = 30000 } = {}) {
+  const deadline = Date.now() + timeout;
+  let lastError;
+  while (Date.now() < deadline) {
+    try {
+      const found = findById(await dumpUi(serial, { retries: 2 }), id);
+      if (found.length) return found[0];
+    } catch (err) {
+      lastError = err;
+    }
+    await sleep(700);
+  }
+  throw new Error(`timed out waiting for testID "${id}"${lastError ? ` (${lastError.message})` : ''}`);
+}
+
+/** Tap the node with this testID, waiting for it to appear. */
+export async function tapId(serial, id, opts) {
+  const node = await waitForId(serial, id, opts);
+  tap(serial, node.cx, node.cy);
+  return node;
 }
 
 /** All visible text on screen, top to bottom. Handy for assertions and logs. */

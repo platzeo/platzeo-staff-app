@@ -8,6 +8,7 @@
 //   node e2e/mint-token.mjs                 -> prints the token
 //   node e2e/mint-token.mjs --url           -> prints platzeo-staff://login?token=...
 //   node e2e/mint-token.mjs --slug hafenkueche --email tresen@hafenkueche.test
+//   node e2e/mint-token.mjs --db platzeo_audit   (or STAFF_E2E_DB=platzeo_audit)
 //
 // Seeded restaurants and users are listed in .full-pass/LOGINS.md.
 
@@ -25,12 +26,13 @@ const LOCAL_MJS = join(HERE, '..', '..', 'web', 'scripts', 'local.mjs');
  * Returns { token, url, info }. Without `email` the helper picks the
  * restaurant's owner. `info` is what the helper printed, minus the token.
  */
-export function mintToken({ slug = DEFAULT_SLUG, email } = {}) {
+export function mintToken({ slug = DEFAULT_SLUG, email, db = process.env.STAFF_E2E_DB } = {}) {
   if (!existsSync(LOCAL_MJS)) {
     throw new Error(`cannot find ${LOCAL_MJS}; pass --token with a token from the admin UI instead`);
   }
   const args = [LOCAL_MJS, 'staff-link', slug];
   if (email) args.push('--user', email);
+  if (db) args.push('--db', db);
   const res = spawnSync(process.execPath, args, { encoding: 'utf8' });
   const out = `${res.stdout || ''}${res.stderr || ''}`;
   const match = out.match(/platzeo-staff:\/\/login\?token=([a-f0-9]{64})/);
@@ -49,6 +51,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--slug') args.slug = argv[++i];
     else if (argv[i] === '--email') args.email = argv[++i];
+    else if (argv[i] === '--db') args.db = argv[++i];
     else if (argv[i] === '--url') args.url = true;
   }
   return args;

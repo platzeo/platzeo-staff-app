@@ -85,6 +85,24 @@ is `[::1]` only on this machine, while `adb reverse` connects to
 and maps the device's port 3000 to it. The proxy keeps running until you
 end its `node` process.
 
+### Another local server
+
+The flows default to the web dev server on port 3000 and the database
+`platzeo_local`. To test against a different local server, for example a
+production build on `[::1]:3300` with its own database, set these for every
+`flows.mjs` and `mint-token.mjs` call:
+
+```sh
+export STAFF_E2E_TARGET_PORT=3300      # where the web server listens on the host
+export STAFF_E2E_PROXY_PORT=13301      # host port of the IPv4 bridge for that server
+export STAFF_E2E_DB=platzeo_audit      # database the login tokens are minted in
+node e2e/flows.mjs emulator-5554 prepare
+```
+
+One bridge serves one target, so give each target its own proxy port.
+`adb -s <serial> reverse --list` shows where the device's port 3000 points;
+check it before trusting a "server unreachable" symptom in the app.
+
 To use a device over Wi-Fi instead, put
 `EXPO_PUBLIC_API_BASE=http://<host-ip>:3000` in `staff/.env.local` and
 restart Metro. Release builds ignore this and always use production.
