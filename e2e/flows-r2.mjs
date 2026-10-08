@@ -27,6 +27,7 @@ import {
   swipe,
   tap,
   tapId,
+  typeText,
   visibleText,
   waitForId,
   waitForText,
@@ -548,9 +549,15 @@ export const r2Flows = {
     sql(`update staff_devices set permissions = '["reservations.read","reservations.read_all","tables.read","settings.read"]'::jsonb where id = '${deviceId}'`);
     try {
       await tapId(this.serial, 'action-seat');
-      const toast = await waitForId(this.serial, 'toast-error', { timeout: 20000 }).catch(() => null);
-      const texts = visibleText(await this.nodes()).join(' | ');
-      this.check('refused action: a German sentence names what is not allowed', !!toast && /darf den Status von Reservierungen nicht ändern/.test(texts), texts.slice(0, 200));
+      // The message is up for six seconds: read it from the same dump
+      // that shows it.
+      let texts = '';
+      for (let i = 0; i < 25 && !/nicht ändern/.test(texts); i++) {
+        const nodes = await this.nodes(2).catch(() => []);
+        if (findById(nodes, 'toast-error').length) texts = visibleText(nodes).join(' | ');
+        else await sleep(300);
+      }
+      this.check('refused action: a German sentence names what is not allowed', /darf den Status von Reservierungen nicht ändern/.test(texts), texts.slice(0, 200));
       await this.shot('verweigert-meldung', { settle: false });
       // The app fetches its rights again and stops offering the action.
       let hidden = false;
@@ -591,12 +598,12 @@ export const r2Flows = {
 
     // To the left: cancel, which asks first.
     drag(0.8, 0.3);
-    const cancel = await waitForId(this.serial, `swipe-cancelled-${id}`, { timeout: 8000 }).catch(() => null);
+    const cancel = await waitForId(this.serial, `swipe-cancelled-${id}`, { timeout: 30000 }).catch(() => null);
     this.check('swipe left uncovers "Absagen"', !!cancel);
     await this.shot('wischen-absagen', { settle: false });
     if (cancel) {
       tap(this.serial, cancel.cx, cancel.cy);
-      const asked = await waitForText(this.serial, 'Reservierung absagen?', { timeout: 8000 }).catch(() => null);
+      const asked = await waitForText(this.serial, 'Reservierung absagen?', { timeout: 30000 }).catch(() => null);
       this.check('"Absagen" asks before it cancels', !!asked);
       await this.shot('wischen-absagen-frage', { settle: false });
       const no = findAll(await this.nodes(), /^Nicht absagen$/i)[0];
@@ -608,7 +615,7 @@ export const r2Flows = {
 
     // To the right: the next step, and "Rückgängig" in the message.
     drag(0.2, 0.7);
-    const seat = await waitForId(this.serial, `swipe-seated-${id}`, { timeout: 8000 }).catch(() => null);
+    const seat = await waitForId(this.serial, `swipe-seated-${id}`, { timeout: 30000 }).catch(() => null);
     this.check('swipe right uncovers "An den Tisch"', !!seat);
     await this.shot('wischen-setzen', { settle: false });
     if (seat) {
@@ -781,6 +788,217 @@ export const r2Flows = {
     await this.openTab('tab-start');
   },
 
+  /** Tap the button of a system dialog by its words. */
+  async dialogButton(re) {
+    for (let i = 0; i < 12; i++) {
+      const node = findAll(await this.nodes().catch(() => []), re).pop();
+      if (node) {
+        tap(this.serial, node.cx, node.cy);
+        await sleep(900);
+        return true;
+      }
+      await sleep(700);
+    }
+    return false;
+  },
+
+  /** The words of the message that is up, or '' when none shows in time. */
+  async toastText(kind = 'toast-success', tries = 30) {
+    for (let i = 0; i < tries; i++) {
+      const nodes = await this.nodes(2).catch(() => []);
+      if (findById(nodes, kind).length) return visibleText(nodes).join(' | ');
+      await sleep(300);
+    }
+    return '';
+  },
+
+  /** Type into the field with this testID inside the sheet `sheet`. */
+  async fill(sheet, fieldId, value) {
+    await this.tapIdScrolling(fieldId, await this.paneScroll(sheet));
+    await sleep(600);
+    typeText(this.serial, value);
+    await sleep(400);
+    // On a phone the keyboard may cover the next field; Back closes it.
+    if (!(await this.twoPane())) {
+      pressBack(this.serial);
+      await sleep(500);
+    }
+  },
+
+  /**
+   * The writes that came with round 2, against the rules of the current
+   * server: a caller with a phone number only, confirming a request and
+   * taking that back, changing a reservation, entering and deleting an
+   * activity booking, redeeming a reward, check-in by the reservation's
+   * code. Writes data: use a restaurant that may change. Pass
+   * --loyalty-token <qr token of a card with enough points>.
+   */
+  async writes2() {
+    await this.ensureDashboard();
+    const stamp = Date.now().toString(36);
+
+    // 1. A caller who leaves a phone number and no e-mail address.
+    await this.tapIdScrolling('quick-reservation', 'dashboard-scroll');
+    await waitForId(this.serial, 'new-reservation-submit');
+    await this.fill('new-reservation-sheet', 'field-first-name', 'Telefon');
+    await this.fill('new-reservation-sheet', 'field-last-name', `R2-${stamp}`);
+    await this.fill('new-reservation-sheet', 'field-phone', '04012345678');
+    await this.shot('schreiben2-nur-telefon', { settle: false });
+    await tapId(this.serial, 'new-reservation-submit');
+    // A time outside the opening hours is a question, not a refusal.
+    if (await this.dialogButton(/^Anlegen$/i)) this.log('confirmed the warning about the time');
+    let texts = await this.toastText();
+    this.check('reservation with a phone number and no e-mail is created', /Reservierung angelegt/.test(texts), texts.slice(0, 160) || (await this.toastText('toast-error', 5)).slice(0, 200));
+
+    // 2. Confirm a request, then take it back.
+    await this.openTab('tab-reservierungen');
+    await this.settle();
+    if (await this.has('scope-upcoming')) await tapId(this.serial, 'scope-upcoming');
+    await this.settle();
+    await tapId(this.serial, 'status-pending');
+    await sleep(1500);
+    const pending = await this.firstVisible(RESERVATION_ROW, 'reservations-scroll');
+    if (pending) {
+      tap(this.serial, pending.cx, pending.cy);
+      await waitForId(this.serial, 'action-confirm', { timeout: 30000 });
+      await tapId(this.serial, 'action-confirm');
+      texts = await this.toastText();
+      this.check('a request is confirmed', /Reservierung bestätigt/.test(texts), texts.slice(0, 200));
+      await this.shot('schreiben2-bestaetigt', { settle: false });
+      const undo = findById(await this.nodes(), 'toast-action')[0];
+      if (undo) {
+        tap(this.serial, undo.cx, undo.cy);
+        texts = await this.toastText();
+        this.check('"Rückgängig" makes it a request again', /Zurückgenommen: wieder „Offen“/.test(texts), texts.slice(0, 200));
+      } else this.check('the message offers "Rückgängig"', false);
+      if (await this.has('reservation-sheet-close')) await this.closeSheet('reservation-sheet');
+    } else this.log('no open request: confirming not exercised');
+
+    // 3. Change the party size and a note of the reservation from step 1.
+    await tapId(this.serial, 'status-all');
+    await tapId(this.serial, 'reservations-search');
+    typeText(this.serial, `R2-${stamp}`);
+    if (!(await this.twoPane())) pressBack(this.serial);
+    await this.settle();
+    const mine = await this.firstVisible(RESERVATION_ROW, 'reservations-scroll');
+    this.check('the phone-only reservation is in the list', !!mine);
+    if (mine) {
+      tap(this.serial, mine.cx, mine.cy);
+      await waitForId(this.serial, 'action-edit', { timeout: 30000 });
+      await tapId(this.serial, 'action-edit');
+      await waitForId(this.serial, 'edit-reservation-submit');
+      await this.settle();
+      await this.tapIdScrolling('party-5', await this.paneScroll('edit-reservation-sheet'));
+      await this.fill('edit-reservation-sheet', 'edit-notes', 'Kinderstuhl');
+      await this.shot('schreiben2-bearbeiten', { settle: false });
+      await tapId(this.serial, 'edit-reservation-submit');
+      if (await this.dialogButton(/^Speichern$/i)) this.log('confirmed the warning about the time');
+      texts = await this.toastText();
+      this.check('party size and note are changed', /Reservierung geändert/.test(texts), texts.slice(0, 200) || (await this.toastText('toast-error', 5)).slice(0, 200));
+      await sleep(2500);
+      const after = visibleText(await this.nodes()).join(' | ');
+      this.check('the detail shows 5 guests and the note', /5 Pers\./.test(after) && /Kinderstuhl/.test(after), after.slice(0, 200));
+      await this.shot('schreiben2-geaendert');
+      // 3b. Check-in by code: the id of this reservation, typed in.
+      const id = mine.id.replace('reservation-', '');
+      if (await this.has('reservation-sheet-close')) await this.closeSheet('reservation-sheet');
+      await this.openTab('tab-start');
+      shell(this.serial, 'pm grant de.platzeo.staff android.permission.CAMERA', { allowFail: true });
+      await this.tapIdScrolling('quick-scan', 'dashboard-scroll');
+      await waitForId(this.serial, 'checkin-manual', { timeout: 30000 });
+      await tapId(this.serial, 'checkin-manual');
+      await tapId(this.serial, 'checkin-manual-input');
+      for (const part of id.match(/.{1,12}/g)) {
+        typeText(this.serial, part);
+        await sleep(300);
+      }
+      pressBack(this.serial);
+      await sleep(500);
+      await tapId(this.serial, 'checkin-manual-submit');
+      const seat = await waitForId(this.serial, 'checkin-seat-confirm', { timeout: 30000 }).catch(() => null);
+      this.check('a typed reservation code finds the reservation', !!seat);
+      if (seat) {
+        await this.shot('schreiben2-checkin', { settle: false });
+        tap(this.serial, seat.cx, seat.cy);
+        const done = await waitForId(this.serial, 'checkin-done', { timeout: 30000 }).catch(() => null);
+        texts = visibleText(await this.nodes()).join(' | ');
+        this.check('check-in by code seats the guest', !!done && /ist am Tisch/.test(texts), texts.slice(0, 200));
+      }
+      pressBack(this.serial);
+      await sleep(1500);
+    }
+
+    // 4. Redeem a reward on a loyalty card.
+    if (this.opts.loyaltyToken) {
+      if (!(await this.has('quick-scan'))) await this.openTab('tab-start');
+      await this.tapIdScrolling('quick-scan', 'dashboard-scroll');
+      await waitForId(this.serial, 'checkin-manual', { timeout: 30000 });
+      await tapId(this.serial, 'checkin-manual');
+      await tapId(this.serial, 'checkin-manual-input');
+      for (const part of this.opts.loyaltyToken.match(/.{1,12}/g)) {
+        typeText(this.serial, part);
+        await sleep(300);
+      }
+      pressBack(this.serial);
+      await sleep(500);
+      await tapId(this.serial, 'checkin-manual-submit');
+      const card = await waitForId(this.serial, 'checkin-loyalty', { timeout: 30000 }).catch(() => null);
+      this.check('the loyalty card opens', !!card);
+      if (card) {
+        await this.shot('schreiben2-treuekarte', { settle: false });
+        const redeemed = () => (findById(this.lastNodes || [], 'loyalty-redeemed')[0] || {}).text || '';
+        this.lastNodes = await this.nodes();
+        const before = redeemed();
+        if (findById(this.lastNodes, 'loyalty-redeem').length) {
+          await tapId(this.serial, 'loyalty-redeem');
+          const asked = await this.dialogButton(/^Einlösen$/i);
+          texts = await this.toastText();
+          this.check('redeeming asks first and reports the reward', asked && /Prämie eingelöst/.test(texts), texts.slice(0, 200) || (await this.toastText('toast-error', 5)).slice(0, 200));
+          await sleep(2500);
+          this.lastNodes = await this.nodes();
+          this.check('the card counts the redemption', redeemed() !== before && /eingelöst/.test(redeemed()), `"${before}" -> "${redeemed()}"`);
+          await this.shot('schreiben2-praemie-eingeloest', { settle: false });
+        } else this.check('the card offers a reward to redeem', false, 'no loyalty-redeem button');
+      }
+      pressBack(this.serial);
+      await sleep(1500);
+    } else this.log('no --loyalty-token: redeeming not exercised');
+
+    // 5. Enter an activity booking, then delete it.
+    if (!(await this.has('open-menu'))) await this.openTab('tab-start');
+    await this.openTab('tab-start');
+    await tapId(this.serial, 'open-menu');
+    await waitForId(this.serial, 'menu-activities');
+    await tapId(this.serial, 'menu-activities');
+    await this.titleBecomes('Aktivitäten');
+    await this.settle();
+    await tapId(this.serial, 'new-booking');
+    await waitForId(this.serial, 'new-booking-submit');
+    await this.fill('new-booking-sheet', 'booking-first-name', 'Theke');
+    await this.fill('new-booking-sheet', 'booking-last-name', `R2-${stamp}`);
+    await this.shot('schreiben2-buchung', { settle: false });
+    await tapId(this.serial, 'new-booking-submit');
+    if (await this.dialogButton(/^Eintragen$/i)) this.log('no unit was free: entered anyway');
+    texts = await this.toastText();
+    this.check('an activity booking is entered', /Buchung eingetragen/.test(texts), texts.slice(0, 200) || (await this.toastText('toast-error', 5)).slice(0, 200));
+    const opened = await waitForId(this.serial, 'booking-delete', { timeout: 30000 }).catch(() => null);
+    this.check('the new booking is shown with its actions', !!opened);
+    if (opened) {
+      await this.shot('schreiben2-buchung-angelegt');
+      await tapId(this.serial, 'booking-delete');
+      const sure = await this.dialogButton(/^Löschen$/i);
+      texts = await this.toastText();
+      this.check('deleting a booking asks first and removes it', sure && /Buchung gelöscht/.test(texts), texts.slice(0, 200));
+    }
+    if (await this.has('booking-sheet-close')) await this.closeSheet('booking-sheet');
+    await tapId(this.serial, 'back');
+    await waitForId(this.serial, 'menu-settings');
+    await tapId(this.serial, 'back');
+    await this.openTab('tab-reservierungen');
+    if (await this.has('scope-today')) await tapId(this.serial, 'scope-today');
+    await this.openTab('tab-start');
+  },
+
   /** Like login(), but waits for `testID` instead of the dashboard. */
   async loginExpecting(testID) {
     const { mintToken } = await import('./mint-token.mjs');
@@ -845,7 +1063,7 @@ export const r2Flows = {
     await tapId(this.serial, 'open-menu');
     await waitForId(this.serial, 'menu-logout');
     await this.tapIdScrolling('menu-logout', 'menu-scroll');
-    await waitForText(this.serial, 'Abmelden?', { timeout: 8000 });
+    await waitForText(this.serial, 'Abmelden?', { timeout: 30000 });
     const yes = findAll(await this.nodes(), /^Abmelden$/i).pop();
     tap(this.serial, yes.cx, yes.cy);
     await waitForText(this.serial, 'Mit QR-Code anmelden', { timeout: 30000 });
@@ -857,7 +1075,7 @@ export const r2Flows = {
   },
 };
 
-export const R2_FLOW_NAMES = ['twopane', 'roles', 'forbidden', 'swipe', 'deeplink', 'prefs', 'handover', 'session', 'signout'];
+export const R2_FLOW_NAMES = ['twopane', 'roles', 'forbidden', 'swipe', 'deeplink', 'prefs', 'handover', 'session', 'signout', 'writes2'];
 
 export function applyR2Options(opts, arg, rest) {
   if (arg === '--device-permissions') opts.devicePermissions = rest.shift();

@@ -886,12 +886,14 @@ class Run {
       ['field-last-name', `E2E-${stamp}`],
       ['field-email', `e2e-${stamp}@example.com`],
     ]) {
-      await this.tapIdScrolling(id);
+      await this.tapIdScrolling(id, await this.paneScroll('new-reservation-sheet'));
       await sleep(600);
       typeText(this.serial, value);
       await sleep(400);
     }
-    pressBack(this.serial);
+    // Closes the keyboard on a phone. In the pane of a tablet Back would
+    // close the form, and the keyboard does not cover the button there.
+    if (!(await this.twoPane())) pressBack(this.serial);
     await sleep(600);
     await this.shot('schreiben-neue-reservierung', { settle: false });
     await tapId(this.serial, 'new-reservation-submit');
