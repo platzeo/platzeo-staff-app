@@ -4,7 +4,9 @@
 //
 // Setup:        prepare, launch, login, logout
 // Screenshots:  tabs, more, plan, sheets, screens (= all four), matrix
-// Checks:       back, rotation, states, theme, writes
+// Checks:       back, rotation, states, theme, writes,
+//               twopane, roles, forbidden, swipe, deeplink, prefs, handover,
+//               session, signout (flows-r2.mjs)
 // Everything:   all (prepare, launch, login if needed, screens)
 //
 // Options:
@@ -16,6 +18,9 @@
 //   --email <email>        staff user to log in as (default: the owner)
 //   --token <hex64>        use this login token instead of minting one
 //   --loyalty-token <t>    loyalty card QR token for the `writes` flow
+//   --relogin              `roles`: clear the app and log in as --slug/--email first
+//   --device-permissions <keys>  `roles`: limit the device to these permission keys
+//   --expect-panes one|two `twopane`: what the window size should give
 //
 // Screenshots are named <phone|tablet>-<orientation>-<light|dark>[-fs130]-<screen>.png.
 
@@ -51,6 +56,7 @@ import {
   waitForText,
 } from './adb.mjs';
 import { mintToken } from './mint-token.mjs';
+import { applyR2Options, r2Flows, R2_FLOW_NAMES } from './flows-r2.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 
@@ -74,6 +80,7 @@ const FLOWS = [
   'prepare', 'launch', 'login', 'logout',
   'tabs', 'more', 'plan', 'sheets', 'screens', 'matrix',
   'back', 'rotation', 'states', 'theme', 'writes', 'all',
+  ...R2_FLOW_NAMES,
 ];
 
 const LOGIN_MARKER = 'Mit QR-Code anmelden';
@@ -94,6 +101,7 @@ function parseArgs(argv) {
     else if (arg === '--email') opts.email = rest.shift();
     else if (arg === '--token') opts.token = rest.shift();
     else if (arg === '--loyalty-token') opts.loyaltyToken = rest.shift();
+    else if (applyR2Options(opts, arg, rest)) continue;
     else opts.flows.push(arg);
   }
   return opts;
@@ -331,7 +339,15 @@ class Run {
     // Sheets and secondary screens hide nothing: the tab bar is always there
     // except on the camera screens.
     await tapId(this.serial, testID);
-    await sleep(1200);
+    // Wait until the tab is the selected one: on a busy emulator the switch
+    // can take seconds, and a screenshot taken before it shows the old tab.
+    for (let i = 0; i < 20; i++) {
+      await sleep(700);
+      const node = findById(await this.nodes().catch(() => []), testID)[0];
+      if (node && node.selected) break;
+      if (i === 8 && node) tap(this.serial, node.cx, node.cy);
+    }
+    await sleep(600);
   }
 
   async closeSheet(prefix) {
@@ -351,8 +367,12 @@ class Run {
       const screen = nodes[0].bounds;
       const scroller = scrollId ? findById(nodes, scrollId)[0] : null;
       const area = scroller ? scroller.bounds : screen;
+      // With the rail on the left nothing of the app covers the bottom edge,
+      // but the system's taskbar or gesture bar does: stay clear of it.
+      const bottom =
+        area.y2 >= screen.y2 - 4 ? area.y2 - Math.round((screen.y2 - screen.y1) * 0.09) : area.y2;
       const hit = findById(nodes, testID).find(
-        (n) => n.bounds.y2 <= area.y2 && n.bounds.y1 >= area.y1 && n.bounds.y2 > n.bounds.y1,
+        (n) => n.bounds.y2 <= bottom && n.bounds.y1 >= area.y1 && n.bounds.y2 > n.bounds.y1,
       );
       if (hit) {
         tap(this.serial, hit.cx, hit.cy);
@@ -364,6 +384,20 @@ class Run {
       await sleep(900);
     }
     throw new Error(`could not find testID "${testID}" after scrolling`);
+  }
+
+  /**
+   * The scrolling body of a sheet when it is shown in the detail pane of a
+   * tablet (`<sheet>-scroll`), else undefined: a bottom sheet scrolls under
+   * the middle of the screen, a pane does not.
+   */
+  async paneScroll(prefix) {
+    return (await this.has(`${prefix}-scroll`)) ? `${prefix}-scroll` : undefined;
+  }
+
+  /** True when list and detail are side by side right now. */
+  async twoPane() {
+    return this.has('detail-pane');
   }
 
   // ── Screenshots ──────────────────────────────────────────────────
@@ -437,7 +471,7 @@ class Run {
     await this.shot('neue-reservierung-uhrzeit');
     await tapId(this.serial, 'new-reservation-time');
     // The keyboard must not cover the field that is being typed into.
-    await this.tapIdScrolling('field-notes');
+    await this.tapIdScrolling('field-notes', await this.paneScroll('new-reservation-sheet'));
     await sleep(1500);
     typeText(this.serial, 'Fensterplatz');
     await sleep(800);
@@ -1006,6 +1040,9 @@ class Run {
     await this.screens();
   }
 }
+
+// The flows of round 2 live in flows-r2.mjs and use the helpers above.
+Object.assign(Run.prototype, r2Flows);
 
 const opts = parseArgs(process.argv.slice(2));
 if (!opts.serial || !opts.flows.length) usage();
