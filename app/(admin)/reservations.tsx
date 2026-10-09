@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { CalendarDays, Plus, Printer, SearchX } from 'lucide-react-native';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
@@ -21,8 +21,11 @@ import { useLayout } from '../../lib/layout';
 import { PERMISSION } from '../../lib/permissions';
 import { printReservationList } from '../../lib/print';
 import { useReservationActions } from '../../lib/reservation-actions';
+import { messageFor } from '../../lib/errors';
+import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/use-query';
-import { spacing } from '../../lib/theme';
+import { fonts, fontSize, spacing, type Palette } from '../../lib/theme';
+import { useStyles } from '../../lib/theme-context';
 
 type Scope = 'today' | 'upcoming' | 'yesterday';
 type StatusFilter =
@@ -48,8 +51,33 @@ const SCOPE_TITLE: Record<Scope, string> = {
   yesterday: 'Reservierungen gestern',
 };
 
+/** Rows per request of "Demnächst"; the server hands out at most 50. */
+const PAGE = 50;
+
+interface ListData {
+  rows: UpcomingReservation[];
+  /**
+   * "Demnächst": how many rows the list has on the server. Undefined for
+   * the day lists, which are complete, and for an older server.
+   */
+  total?: number;
+  /** "Demnächst": every request that waits for an answer, whatever page it is on. */
+  open?: UpcomingReservation[];
+  /** "Demnächst" from an older server: the first rows, and no way to ask for more. */
+  firstRowsOnly?: boolean;
+}
+
+function matches(r: UpcomingReservation, q: string) {
+  const name = `${r.guest?.firstName ?? ''} ${r.guest?.lastName ?? ''}`.toLowerCase();
+  const email = realEmail(r.guest?.email)?.toLowerCase() ?? '';
+  const phone = r.guest?.phone ?? '';
+  const tbl = r.table?.name?.toLowerCase() ?? '';
+  return name.includes(q) || email.includes(q) || phone.includes(q) || tbl.includes(q);
+}
+
 export default function ReservationsScreen() {
   const sides = useContentInsets();
+  const styles = useStyles(makeStyles);
   const { compactHeight, twoPane } = useLayout();
   const { can, restaurant } = useAuth();
   const mayRead = can(PERMISSION.reservationsRead);
@@ -82,43 +110,99 @@ export default function ReservationsScreen() {
   useFocusEffect(openPending);
   useAppEvent('open-reservation', openPending);
 
-  const query = useQuery<UpcomingReservation[]>(
-    () => {
+  // "Demnächst" is loaded page by page. A reload (a poll, a change from the
+  // event stream, a write) loads as many rows as are on screen.
+  const wanted = useRef(PAGE);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const query = useQuery<ListData>(
+    async () => {
       const today = todayISO();
-      if (scope === 'today') return api.reservationsByDate(today);
-      if (scope === 'upcoming') return api.upcoming(50, true);
-      return api.reservationsByDate(addDays(today, -1));
+      if (scope === 'today') return { rows: await api.reservationsByDate(today) };
+      if (scope === 'yesterday') return { rows: await api.reservationsByDate(addDays(today, -1)) };
+      const [first, open] = await Promise.all([api.upcomingPage(PAGE, 0, true), api.openRequests()]);
+      if (first.total === undefined) {
+        return { rows: first.reservations, open, firstRowsOnly: first.reservations.length >= PAGE };
+      }
+      const rows = [...first.reservations];
+      let total = first.total;
+      while (rows.length < Math.min(wanted.current, total)) {
+        const next = await api.upcomingPage(PAGE, rows.length, true);
+        if (!next.reservations.length) break;
+        rows.push(...next.reservations);
+        total = next.total ?? total;
+      }
+      return { rows, total, open };
     },
     [scope],
     { refreshMs: 60_000, live: ['reservation'], enabled: mayRead },
   );
-  const { reload } = query;
+  const { reload, setData } = query;
   useAppEvent('reservations-changed', reload);
   const actions = useReservationActions();
-  const items = useMemo(() => query.data ?? [], [query.data]);
+  const items = useMemo(() => query.data?.rows ?? [], [query.data]);
+  const total = scope === 'upcoming' ? query.data?.total : undefined;
+  const open = scope === 'upcoming' ? query.data?.open : undefined;
+  const firstRowsOnly = scope === 'upcoming' && !!query.data?.firstRowsOnly;
+  /** Rows of "Demnächst" that are on the server and not on screen yet. */
+  const more = total !== undefined && items.length < total;
 
-  const searched = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter((r) => {
-      const name = `${r.guest?.firstName ?? ''} ${r.guest?.lastName ?? ''}`.toLowerCase();
-      const email = realEmail(r.guest?.email)?.toLowerCase() ?? '';
-      const phone = r.guest?.phone ?? '';
-      const tbl = r.table?.name?.toLowerCase() ?? '';
-      return name.includes(q) || email.includes(q) || phone.includes(q) || tbl.includes(q);
-    });
-  }, [items, search]);
+  async function loadMore() {
+    if (loadingMore || total === undefined) return;
+    setLoadingMore(true);
+    try {
+      const next = await api.upcomingPage(PAGE, items.length, true);
+      wanted.current = items.length + next.reservations.length;
+      setData((prev) => {
+        const have = prev?.rows ?? [];
+        const known = new Set(have.map((r) => r.id));
+        return {
+          ...prev,
+          rows: [...have, ...next.reservations.filter((r) => !known.has(r.id))],
+          total: next.total ?? prev?.total,
+        };
+      });
+    } catch (err) {
+      toast.error(messageFor(err, 'Die weiteren Reservierungen konnten nicht geladen werden.'));
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  const q = search.trim().toLowerCase();
+  const searched = useMemo(() => (q ? items.filter((r) => matches(r, q)) : items), [items, q]);
+  // The open requests of "Demnächst" come from their own answer, so the
+  // rows match the number even when a request is on a page not loaded yet.
+  const openSearched = useMemo(
+    () => (open ? (q ? open.filter((r) => matches(r, q)) : open) : null),
+    [open, q],
+  );
 
   const counts = useMemo(() => {
-    const c: Record<string, number> = { all: searched.length };
+    const c: Record<string, number | undefined> = { all: searched.length };
     for (const r of searched) c[r.status] = (c[r.status] ?? 0) + 1;
+    if (openSearched) c.pending = openSearched.length;
+    if (more || firstRowsOnly) {
+      // Counted in the rows on screen, these would be too low.
+      for (const s of STATUSES) if (s !== 'all' && s !== 'pending') c[s] = undefined;
+      c.all = q ? undefined : total;
+    }
     return c;
-  }, [searched]);
+  }, [searched, openSearched, more, firstRowsOnly, total, q]);
 
   const filtered = useMemo(
-    () => (statusFilter === 'all' ? searched : searched.filter((r) => r.status === statusFilter)),
-    [searched, statusFilter],
+    () =>
+      statusFilter === 'all'
+        ? searched
+        : statusFilter === 'pending' && openSearched
+          ? openSearched
+          : searched.filter((r) => r.status === statusFilter),
+    [searched, openSearched, statusFilter],
   );
+
+  // What says that the list goes on. Not under the open requests: those are
+  // all there.
+  const showsCut = (more || firstRowsOnly) && !(statusFilter === 'pending' && openSearched);
 
   const narrowed = search.trim() !== '' || statusFilter !== 'all';
 
@@ -155,7 +239,7 @@ export default function ReservationsScreen() {
         options={STATUSES.map((s) => ({
           value: s,
           label: s === 'all' ? 'Alle' : statusLabel(s),
-          count: query.status === 'ready' ? (counts[s] ?? 0) : undefined,
+          count: query.status === 'ready' ? (s in counts ? counts[s] : 0) : undefined,
         }))}
       />
     </>
@@ -278,18 +362,54 @@ export default function ReservationsScreen() {
               }}
             />
           )}
+
+          {query.status === 'ready' && showsCut ? (
+            <View style={styles.more} testID="reservations-more">
+              <Text style={styles.moreText} testID="reservations-loaded">
+                {more
+                  ? `${items.length} von ${total} Reservierungen geladen${
+                      narrowed ? '. Suche und Filter gelten nur für die geladenen.' : ''
+                    }`
+                  : `Das sind die nächsten ${items.length} Reservierungen. Spätere finden Sie im Kalender.`}
+              </Text>
+              {more ? (
+                <Button
+                  variant="secondary"
+                  loading={loadingMore}
+                  onPress={loadMore}
+                  style={{ alignSelf: 'center' }}
+                  testID="reservations-load-more"
+                >
+                  Weitere laden
+                </Button>
+              ) : null}
+            </View>
+          ) : null}
         </ScreenScroll>
       </TwoPane>
     </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  toolbar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingTop: spacing.sm + 4,
-    paddingBottom: spacing.xs,
-  },
-});
+const makeStyles = (colors: Palette) =>
+  StyleSheet.create({
+    toolbar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      paddingTop: spacing.sm + 4,
+      paddingBottom: spacing.xs,
+    },
+    more: {
+      alignItems: 'center',
+      gap: spacing.sm + 4,
+      paddingTop: spacing.md,
+    },
+    moreText: {
+      fontFamily: fonts.sans,
+      fontSize: fontSize.sm,
+      lineHeight: 20,
+      color: colors.onSurfaceVariant,
+      textAlign: 'center',
+    },
+  });

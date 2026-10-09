@@ -239,6 +239,23 @@ export interface DashboardSummary {
     occupied: number;
     maintenance: number;
   };
+  /**
+   * Requests that wait for an answer, from today on. Missing from the
+   * answer of an older server.
+   */
+  openRequests?: number;
+}
+
+/** One page of the coming reservations. */
+export interface UpcomingPage {
+  reservations: UpcomingReservation[];
+  /**
+   * How many rows the whole list has. Undefined when an older server
+   * answered: it sends the first rows and does not say how many follow.
+   */
+  total?: number;
+  /** Requests that wait for an answer, from today on (newer servers). */
+  openRequests?: number;
 }
 
 export interface UpcomingReservation {
@@ -702,6 +719,43 @@ export const api = {
     request<UpcomingReservation[]>(
       `/api/admin/reservations/upcoming?limit=${limit}${includeToday ? '&includeToday=true' : ''}`,
     ),
+  /**
+   * The coming reservations page by page (at most 50 rows each). A newer
+   * server answers `{ reservations, total, openRequests }`; an older one
+   * answers the first rows as a bare list and ignores `offset`, so nothing
+   * but the first page can be asked of it.
+   */
+  upcomingPage: async (limit = 50, offset = 0, includeToday = true): Promise<UpcomingPage> => {
+    const raw = await request<
+      UpcomingReservation[] | { reservations?: UpcomingReservation[]; total?: number; openRequests?: number }
+    >(
+      `/api/admin/reservations/upcoming?limit=${limit}&offset=${offset}${
+        includeToday ? '&includeToday=true' : ''
+      }&meta=1`,
+    );
+    if (Array.isArray(raw)) return { reservations: raw };
+    return {
+      reservations: raw.reservations ?? [],
+      total: typeof raw.total === 'number' ? raw.total : undefined,
+      openRequests: typeof raw.openRequests === 'number' ? raw.openRequests : undefined,
+    };
+  },
+  /**
+   * Every request that waits for an answer, from today on, the earliest
+   * visit first. A device that only sees the day plan gets today's.
+   */
+  openRequests: () => request<UpcomingReservation[]>('/api/admin/reservations?requests=open'),
+  /**
+   * How many requests wait for an answer: the number Start, the tab and
+   * "Demnächst" all show. A newer server sends it with the dashboard
+   * numbers; for an older one the requests themselves are counted. It is
+   * never counted in a list that was cut after its first rows.
+   */
+  openRequestCount: async (summary?: DashboardSummary): Promise<number> => {
+    const s = summary ?? (await request<DashboardSummary>('/api/admin/dashboard'));
+    if (typeof s?.openRequests === 'number') return s.openRequests;
+    return (await request<UpcomingReservation[]>('/api/admin/reservations?requests=open')).length;
+  },
   reservationsByDate: (date: string) =>
     request<Reservation[]>(`/api/admin/reservations?date=${date}`),
   reservation: (id: string) =>

@@ -11,7 +11,6 @@ import {
 import type { LucideIcon } from 'lucide-react-native';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
-import { todayISO } from '../../lib/dates';
 import { appEvents } from '../../lib/events';
 import { haptics } from '../../lib/haptics';
 import { eventStream } from '../../lib/stream';
@@ -98,14 +97,12 @@ const TABS: TabDef[] = [
 
 /**
  * How many requests wait for an answer, from today on. Devices that only
- * see today count today's.
+ * see today count today's. The server counts: the first 50 coming
+ * reservations of a busy restaurant do not contain its later requests.
  */
 function usePendingCount(enabled: boolean, allDays: boolean): number {
   const query = useQuery<number>(
-    async () => {
-      const rows = allDays ? await api.upcoming(50, true) : await api.reservationsByDate(todayISO());
-      return rows.filter((r) => r.status === 'pending').length;
-    },
+    () => api.openRequestCount(),
     [allDays],
     { refreshMs: 60_000, live: ['reservation'], enabled },
   );

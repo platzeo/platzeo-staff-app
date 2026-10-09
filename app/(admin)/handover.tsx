@@ -49,11 +49,9 @@ export default function HandoverScreen() {
 
   const query = useQuery<HandoverData>(
     async () => {
-      const [todays, upcoming] = await Promise.all([
-        api.reservationsByDate(today),
-        allDays ? api.upcoming(50, true) : Promise.resolve([] as UpcomingReservation[]),
-      ]);
-      const pending = (allDays ? upcoming : todays).filter((r) => r.status === 'pending');
+      // Every open request, not the ones among the next 50 reservations.
+      // A device with the day plan only gets today's from the server.
+      const [todays, pending] = await Promise.all([api.reservationsByDate(today), api.openRequests()]);
       return { today: todays, pending };
     },
     [today, allDays],

@@ -51,6 +51,8 @@ interface DashboardData {
   today: Reservation[];
   /** The next reservations, today's and later days'. */
   upcoming: UpcomingReservation[];
+  /** Requests that wait for an answer, from today on. */
+  openRequests: number;
   tables: Table[];
   areas: Area[];
   tags: Tag[];
@@ -91,7 +93,12 @@ export default function DashboardScreen() {
         seesTables ? api.areas().catch(() => [] as Area[]) : Promise.resolve([] as Area[]),
         seesTables ? api.tags().catch(() => [] as Tag[]) : Promise.resolve([] as Tag[]),
       ]);
-      return { summary, today: todays, upcoming: allDays ? upcoming : todays, tables, areas, tags };
+      // The server counts the open requests. The list above is cut after
+      // 25 rows; counted in it, a request for next week was missing.
+      const openRequests = await api
+        .openRequestCount(summary)
+        .catch(() => (allDays ? upcoming : todays).filter((r) => r.status === 'pending').length);
+      return { summary, today: todays, upcoming: allDays ? upcoming : todays, openRequests, tables, areas, tags };
     },
     [allDays, seesTables],
     { refreshMs: REFRESH_MS, live: seesTables ? ['reservation', 'table'] : ['reservation'], enabled: mayRead },
@@ -129,7 +136,7 @@ export default function DashboardScreen() {
   }, [todays]);
 
   // The same number as on the Reservierungen tab: requests from today on.
-  const pendingCount = useMemo(() => upcoming.filter((r) => r.status === 'pending').length, [upcoming]);
+  const pendingCount = data?.openRequests;
 
   const seatedList = useMemo(
     () => todays.filter((r) => r.status === 'seated').sort((a, b) => a.time.localeCompare(b.time)),
