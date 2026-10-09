@@ -1,0 +1,39 @@
+name: CI
+
+# The checks that need no device: type check and the contrast check of the
+# colour tokens. `node e2e/check-api.mjs` compares the app's requests with
+# the server's routes and needs a checkout of the web repository next to this
+# one; it stays a local check (see e2e/README.md).
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Contrast of the colour tokens
+        run: node e2e/contrast.mjs

@@ -1,0 +1,215 @@
+name: Android release
+
+# Builds the signed app package (AAB for Google Play, APK for direct
+# install) and, when asked, uploads the AAB to a Play Console track.
+#
+# The native project is not in git. `expo prebuild` creates it here from
+# app.json and the config plugins in plugins/, and Gradle is handed the
+# signing key on the command line, so nothing about signing is in the
+# repository.
+#
+# Runs when a tag v* is pushed, or by hand from the Actions tab.
+#
+# Needs in the repository settings:
+#   secret   ANDROID_KEYSTORE_BASE64     the release keystore, base64 (one line)
+#   secret   ANDROID_KEYSTORE_PASSWORD
+#   secret   ANDROID_KEY_ALIAS
+#   secret   ANDROID_KEY_PASSWORD
+#   variable ANDROID_CERT_SHA256         SHA-256 of the certificate every
+#                                        package must carry, colon-separated
+#                                        upper case. The build fails when the
+#                                        package is signed with another key.
+# Optional:
+#   secret   GOOGLE_SERVICES_JSON        Firebase file for com.platzeo.staff;
+#                                        without it the app has no push
+#   secret   PLAY_SERVICE_ACCOUNT_JSON   service account with access to the
+#                                        app in the Play Console; needed only
+#                                        for the upload
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      track:
+        description: "Upload to this Play Console track (none = build only)"
+        type: choice
+        default: none
+        options: [none, internal, alpha, beta, production]
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      version_code: ${{ steps.version.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check that the signing key is configured
+        run: |
+          missing=0
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD ANDROID_CERT_SHA256; do
+            if [ -z "${!name}" ]; then echo "::error::$name is not set in the repository settings"; missing=1; fi
+          done
+          exit $missing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      # Google Play refuses a version code it has seen. 1000 plus the run
+      # number is above every code used by hand so far and grows by itself.
+      - name: Set the version code
+        id: version
+        run: |
+          code=$((1000 + GITHUB_RUN_NUMBER))
+          node -e '
+            const fs = require("fs");
+            const app = JSON.parse(fs.readFileSync("app.json", "utf8"));
+            app.expo.android.versionCode = Number(process.argv[1]);
+            fs.writeFileSync("app.json", JSON.stringify(app, null, 2) + "\n");
+            console.log(`version ${app.expo.version} (${app.expo.android.versionCode})`);
+          ' "$code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+      - name: Add the Firebase file, if there is one
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json
+            node -e '
+              const fs = require("fs");
+              const app = JSON.parse(fs.readFileSync("app.json", "utf8"));
+              app.expo.android.googleServicesFile = "./google-services.json";
+              fs.writeFileSync("app.json", JSON.stringify(app, null, 2) + "\n");
+            '
+            echo "with Firebase: push notifications can be set up on the device"
+          else
+            echo "::notice::No GOOGLE_SERVICES_JSON: this build has no push notifications"
+          fi
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+
+      - name: Create the native project
+        run: npx expo prebuild --platform android --no-install
+        env:
+          CI: "1"
+
+      - name: Write the keystore
+        run: |
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          test -s "$RUNNER_TEMP/release.keystore"
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+
+      - name: Build the AAB and the APK
+        working-directory: android
+        run: |
+          ./gradlew --no-daemon bundleRelease assembleRelease \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.keystore" \
+            -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
+        env:
+          NODE_ENV: production
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+      - name: Remove the keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"
+
+      # One key only. A package signed with anything else is not handed out.
+      - name: Check the signing certificate
+        run: |
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          aab=android/app/build/outputs/bundle/release/app-release.aab
+          want=$(printf '%s' "$ANDROID_CERT_SHA256" | tr -d ': ' | tr 'A-F' 'a-f')
+          got_apk=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          got_aab=$(keytool -printcert -jarfile "$aab" | sed -n 's/^[[:space:]]*SHA256: //p' | head -1 | tr -d ': ' | tr 'A-F' 'a-f')
+          echo "wanted: $want"
+          echo "APK:    $got_apk"
+          echo "AAB:    $got_aab"
+          if [ "$got_apk" != "$want" ] || [ "$got_aab" != "$want" ]; then
+            echo "::error::The package is not signed with the key named in ANDROID_CERT_SHA256"
+            exit 1
+          fi
+        env:
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+
+      # A release build talks to the production server only.
+      - name: Check that nothing of the development setup is in the bundle
+        run: |
+          unzip -q -o android/app/build/outputs/apk/release/app-release.apk assets/index.android.bundle -d "$RUNNER_TEMP/apk"
+          for needle in dev-api-base localhost:3000 EXPO_PUBLIC_API_BASE; do
+            if grep -a -q "$needle" "$RUNNER_TEMP/apk/assets/index.android.bundle"; then
+              echo "::error::The release bundle contains \"$needle\""; exit 1
+            fi
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: platzeo-staff-${{ steps.version.outputs.code }}
+          path: |
+            android/app/build/outputs/bundle/release/app-release.aab
+            android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 30
+          if-no-files-found: error
+
+  play:
+    name: Upload to Google Play
+    needs: build
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.track != 'none' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check that the service account is configured
+        run: |
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then
+            echo "::error::PLAY_SERVICE_ACCOUNT_JSON is not set in the repository settings"; exit 1
+          fi
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: platzeo-staff-${{ needs.build.outputs.version_code }}
+
+      # The first upload of an app has to be made by hand in the Play
+      # Console; from the second one on this step can do it. A new release
+      # on any track starts as a draft: it goes out when somebody presses
+      # the button in the console.
+      - uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.platzeo.staff
+          releaseFiles: bundle/release/app-release.aab
+          track: ${{ inputs.track }}
+          status: draft
