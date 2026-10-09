@@ -68,7 +68,7 @@ const REFUSED: Record<string, string> = {
   'resources.bookings.delete': 'Dieses Gerät darf Buchungen von Aktivitäten nicht löschen.',
   'loyalty.scan': 'Dieses Gerät darf keine Treuekarten scannen.',
   'loyalty.stamp': 'Dieses Gerät darf keine Stempel oder Punkte gutschreiben.',
-  'loyalty.redeem': 'Dieses Gerät darf keine Prämien einlösen.',
+  'loyalty.redeem': 'Dieses Gerät darf keine Belohnungen einlösen.',
 };
 
 const ASK_MANAGER = 'Ihre Restaurantleitung kann das im Dashboard unter „Geräte“ ändern.';
@@ -118,7 +118,7 @@ export function describePermissions(granted: readonly string[] | null | undefine
       value: list([
         can(PERMISSION.loyaltyScan) && 'scannen',
         can(PERMISSION.loyaltyStamp) && 'Stempel und Punkte gutschreiben',
-        can(PERMISSION.loyaltyRedeem) && 'Prämien einlösen',
+        can(PERMISSION.loyaltyRedeem) && 'Belohnungen einlösen',
       ]),
     },
     {

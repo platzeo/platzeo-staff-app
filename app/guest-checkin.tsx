@@ -442,11 +442,11 @@ function LoyaltyCard({
       const updated = await api.loyaltyRedeem(card.id, rewardId);
       onUpdated(updated);
       haptics.success();
-      toast.success(`Prämie eingelöst: ${updated.reward?.title || program.rewardTitle || 'Prämie'}.`);
+      toast.success(`Belohnung eingelöst: ${updated.reward?.title || program.rewardTitle || 'Belohnung'}.`);
       void refresh();
     } catch (e) {
       haptics.warning();
-      toast.error(messageFor(e, 'Die Prämie konnte nicht eingelöst werden.'));
+      toast.error(messageFor(e, 'Die Belohnung konnte nicht eingelöst werden.'));
     } finally {
       setWorking(null);
     }
@@ -454,8 +454,8 @@ function LoyaltyCard({
 
   function askRedeem() {
     Alert.alert(
-      'Prämie einlösen?',
-      `${program.rewardTitle || 'Prämie'} für ${guestName(guest)}${
+      'Belohnung einlösen?',
+      `${program.rewardTitle || 'Belohnung'} für ${guestName(guest)}${
         cost != null ? `, ${cost} ${unitWord(cost)}` : ''
       }`,
       [
@@ -468,7 +468,7 @@ function LoyaltyCard({
   function askRedeemReward(reward: LoyaltyReward) {
     const unit = unitWord(reward.deducts);
     Alert.alert(
-      'Prämie einlösen?',
+      'Belohnung einlösen?',
       `${reward.title} für ${guestName(guest)}${
         reward.deducts > 0 ? `. ${reward.deducts} ${unit} werden abgezogen.` : '. Das Guthaben bleibt.'
       }${reward.couponCode ? ` Gutscheincode: ${reward.couponCode}` : ''}`,
@@ -503,7 +503,7 @@ function LoyaltyCard({
         </Text>
         {card.redeemedCount > 0 ? (
           <Text style={styles.cardMeta} testID="loyalty-redeemed">
-            {card.redeemedCount === 1 ? 'Bisher 1 Prämie eingelöst' : `Bisher ${card.redeemedCount} Prämien eingelöst`}
+            {card.redeemedCount === 1 ? 'Bisher 1 Belohnung eingelöst' : `Bisher ${card.redeemedCount} Belohnungen eingelöst`}
           </Text>
         ) : null}
       </View>
@@ -545,7 +545,7 @@ function LoyaltyCard({
             style={{ flex: 1 }}
             testID="loyalty-redeem"
           >
-            Prämie einlösen
+            Belohnung einlösen
           </Button>
         ) : null}
       </View>
