@@ -47,7 +47,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     outputs:
       version_code: ${{ steps.version.outputs.code }}
     steps:
@@ -76,6 +76,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+
+      # Keeps Gradle's downloads and build cache between runs. A build
+      # without them compiles all native code and takes about 50 minutes.
+      - uses: gradle/actions/setup-gradle@v4
 
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
@@ -131,6 +135,7 @@ jobs:
         working-directory: android
         run: |
           ./gradlew --no-daemon bundleRelease assembleRelease \
+            -PreactNativeArchitectures=armeabi-v7a,arm64-v8a \
             -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.keystore" \
             -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
             -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
@@ -152,7 +157,7 @@ jobs:
           apk=android/app/build/outputs/apk/release/app-release.apk
           aab=android/app/build/outputs/bundle/release/app-release.aab
           want=$(printf '%s' "$ANDROID_CERT_SHA256" | tr -d ': ' | tr 'A-F' 'a-f')
-          got_apk=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          got_apk=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^.*certificate SHA-256 digest: //p' | sort -u)
           got_aab=$(keytool -printcert -jarfile "$aab" | sed -n 's/^[[:space:]]*SHA256: //p' | head -1 | tr -d ': ' | tr 'A-F' 'a-f')
           echo "wanted: $want"
           echo "APK:    $got_apk"
