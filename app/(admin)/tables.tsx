@@ -28,6 +28,7 @@ import { haptics } from '../../lib/haptics';
 import { gridColumns, useLayout } from '../../lib/layout';
 import { PERMISSION } from '../../lib/permissions';
 import { useTableStatus } from '../../lib/table-actions';
+import { useTabBack } from '../../lib/back';
 import { useQuery } from '../../lib/use-query';
 import { borderRadius, fonts, fontSize, spacing, tableStatusColor, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
@@ -53,6 +54,7 @@ export default function TablesScreen() {
   const { can } = useAuth();
   const mayRead = can(PERMISSION.tablesRead);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  useTabBack('start');
   const [reservationId, setReservationId] = useState<string | null>(null);
   // Width of the list, measured: card widths are computed from it so they
   // are right again after a rotation.

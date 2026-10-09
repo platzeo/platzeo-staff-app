@@ -28,6 +28,7 @@ import Animated, {
 import { ArrowLeft, X } from 'lucide-react-native';
 import { ToastHost } from './toast-host';
 import { useInPane } from './two-pane';
+import { paneSheetOpened } from '../../lib/back';
 import { useKeyboardOverlap } from '../../lib/keyboard';
 import { COMPACT_HEIGHT, useLayout } from '../../lib/layout';
 import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
@@ -98,11 +99,15 @@ function PaneSheet({
   // screen, like it closes a sheet on a phone.
   useEffect(() => {
     if (!visible || !focused || persistent) return;
+    const closed = paneSheetOpened();
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       onClose();
       return true;
     });
-    return () => sub.remove();
+    return () => {
+      sub.remove();
+      closed();
+    };
   }, [visible, focused, persistent, onClose]);
 
   if (!visible) return null;

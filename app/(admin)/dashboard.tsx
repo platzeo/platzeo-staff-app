@@ -17,6 +17,7 @@ import {
 import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
 import { formatDateFull, minutesUntil, todayISO } from '../../lib/dates';
+import { useTabBack } from '../../lib/back';
 import { useAppEvent } from '../../lib/events';
 import { useLayout } from '../../lib/layout';
 import { PERMISSION } from '../../lib/permissions';
@@ -112,6 +113,8 @@ export default function DashboardScreen() {
   useAppEvent('reservations-changed', reload);
   useAppEvent('tables-changed', reload);
 
+  // Back on Start leaves the app; it does not walk back through the tabs.
+  useTabBack('background');
   const [detail, setDetail] = useState<Detail>(null);
   const [listMode, setListMode] = useState<ListMode>('upcoming');
   const closeDetail = useCallback(() => setDetail(null), []);

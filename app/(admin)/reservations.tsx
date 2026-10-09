@@ -21,6 +21,7 @@ import { useLayout } from '../../lib/layout';
 import { PERMISSION } from '../../lib/permissions';
 import { printReservationList } from '../../lib/print';
 import { useReservationActions } from '../../lib/reservation-actions';
+import { useTabBack } from '../../lib/back';
 import { messageFor } from '../../lib/errors';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/use-query';
@@ -92,6 +93,7 @@ export default function ReservationsScreen() {
   const [search, setSearch] = useState('');
   const [detailId, setDetailId] = useState<string | null>(null);
   const [newOpen, setNewOpen] = useState(false);
+  useTabBack('start');
 
   // platzeo-staff://reservation/<id>: the wanted reservation waits in
   // lib/events.ts and is opened when this screen comes into view.

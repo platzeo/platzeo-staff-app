@@ -15,6 +15,7 @@ import { TwoPane } from '../../components/ui/two-pane';
 import { api, Reservation } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
 import { formatDateFull, todayISO } from '../../lib/dates';
+import { useTabBack } from '../../lib/back';
 import { useAppEvent } from '../../lib/events';
 import { useLayout } from '../../lib/layout';
 import { PERMISSION } from '../../lib/permissions';
@@ -43,6 +44,7 @@ export default function CalendarScreen() {
     if (iso === null) setShowToday(false);
   };
   const [detailId, setDetailId] = useState<string | null>(null);
+  useTabBack('start');
   const [newOpen, setNewOpen] = useState(false);
   // Height left for the grid, so a month fits without scrolling where the
   // screen is tall enough.
