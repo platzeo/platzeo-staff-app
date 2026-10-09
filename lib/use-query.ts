@@ -21,6 +21,14 @@
  * emits the app events the screens reload on). While the stream is open and
  * carries those topics, the poll is only a safety net and runs every five
  * minutes; while it is not, the screen polls at `refreshMs` as before.
+ *
+ * `reload` only asks the server for a screen that is in front. The tab
+ * navigator keeps every visited screen mounted and all of them listen for
+ * the same changes: one "Gast erschienen" in the dashboard made five visited
+ * screens send 38 requests within 2.5 seconds. A screen that is not in front
+ * remembers that its data is old and loads when it comes back into view.
+ * Calls that arrive together (one change is often two events, a reservation
+ * and its table) are answered by one load.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
@@ -32,6 +40,8 @@ import { toast } from './toast';
 
 /** The poll of a query whose changes arrive over the event stream. */
 export const LIVE_REFRESH_MS = 5 * 60_000;
+/** Reloads asked for within this time are one request. */
+const COALESCE_MS = 120;
 
 export type QueryStatus = 'loading' | 'error' | 'ready';
 
@@ -91,6 +101,12 @@ export function useQuery<T>(
   const again = useRef(false);
   const loadedAt = useRef(0);
   const focused = useIsFocused();
+  const focusedRef = useRef(focused);
+  focusedRef.current = focused;
+  // A reload was asked for while the screen was behind another one.
+  const missed = useRef(false);
+  // A reload that waits a moment for others to join it.
+  const scheduled = useRef<Promise<void> | null>(null);
 
   const run = useCallback(async (byUser: boolean) => {
     const gen = generation.current;
@@ -118,13 +134,8 @@ export function useQuery<T>(
     }
   }, []);
 
-  const reload = useCallback(() => {
-    // One request at a time per query: a poll that fires while a slow load
-    // is still running joins it instead of stacking up.
-    if (inFlight.current) {
-      again.current = true;
-      return inFlight.current;
-    }
+  /** Load now. One request at a time per query. */
+  const start = useCallback((): Promise<void> => {
     const gen = generation.current;
     const p: Promise<void> = run(false).finally(() => {
       if (inFlight.current !== p) return;
@@ -137,6 +148,37 @@ export function useQuery<T>(
     inFlight.current = p;
     return p;
   }, [run]);
+
+  const reload = useCallback((): Promise<void> => {
+    // Behind another screen: nobody looks at this data. Load it when the
+    // screen is in front again (the focus effect below).
+    if (!focusedRef.current && hasData.current) {
+      missed.current = true;
+      return Promise.resolve();
+    }
+    // A poll or a change that arrives while a load is still running joins
+    // it instead of stacking up; one more load follows, because the answer
+    // on its way may be older than the change.
+    if (inFlight.current) {
+      again.current = true;
+      return inFlight.current;
+    }
+    // Wait a moment, so that the calls of one burst share one load.
+    if (scheduled.current) return scheduled.current;
+    const gen = generation.current;
+    const p = new Promise<void>((resolve) => {
+      setTimeout(() => {
+        if (scheduled.current === p) scheduled.current = null;
+        if (gen !== generation.current) resolve();
+        else if (inFlight.current) {
+          again.current = true;
+          resolve(inFlight.current);
+        } else resolve(start());
+      }, COALESCE_MS);
+    });
+    scheduled.current = p;
+    return p;
+  }, [start]);
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
 
@@ -157,7 +199,9 @@ export function useQuery<T>(
   useEffect(() => {
     generation.current += 1;
     inFlight.current = null;
+    scheduled.current = null;
     again.current = false;
+    missed.current = false;
     hasData.current = false;
     setDataState(undefined);
     setStale(false);
@@ -165,7 +209,8 @@ export function useQuery<T>(
     setOffline(false);
     setStatus('loading');
     if (!enabled) return;
-    reload();
+    // The first load does not wait.
+    start();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, ...deps]);
 
@@ -180,6 +225,13 @@ export function useQuery<T>(
       reload();
     });
   }, [enabled, reload]);
+
+  // In front again after a change that was not loaded.
+  useEffect(() => {
+    if (!enabled || !focused || !missed.current) return;
+    missed.current = false;
+    reload();
+  }, [enabled, focused, reload]);
 
   // Polling, paused while the app is in the background or the screen is
   // behind another one.

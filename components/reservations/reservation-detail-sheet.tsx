@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { useIsFocused } from 'expo-router';
 import {
   Calendar,
   Clock,
@@ -105,12 +106,25 @@ export function ReservationDetailSheet({
 
   // A swipe in the list next to the pane, or another screen, changed
   // something: show the new status here too.
+  // Only while its screen is in front: a reservation left open in the pane
+  // of another tab loads when that tab is looked at again.
+  const focused = useIsFocused();
+  const missedChange = useRef(false);
   useEffect(() => {
     if (!visible || !reservationId) return;
+    if (!focused) {
+      return appEvents.on('reservations-changed', () => {
+        missedChange.current = true;
+      });
+    }
+    if (missedChange.current) {
+      missedChange.current = false;
+      load(reservationId, () => true);
+    }
     return appEvents.on('reservations-changed', () => {
       load(reservationId, () => true);
     });
-  }, [visible, reservationId, load]);
+  }, [visible, reservationId, load, focused]);
 
   const transition: Transition = (status) => {
     if (!reservation) return;
