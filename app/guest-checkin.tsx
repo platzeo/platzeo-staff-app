@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { StatusBar } from 'expo-status-bar';
 import { Check, Gift } from 'lucide-react-native';
-import { api, ApiError, guestName, LoyaltyScanResult, Reservation, tableLabel } from '../lib/api';
+import { api, ApiError, guestName, LoyaltyReward, LoyaltyScanResult, Reservation, tableLabel } from '../lib/api';
 import { useAuth } from '../lib/auth-context';
 import { messageFor, MESSAGES } from '../lib/errors';
 import { appEvents } from '../lib/events';
@@ -62,6 +63,7 @@ export default function GuestCheckinScreen() {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
   const { can } = useAuth();
+  const insets = useSafeAreaInsets();
   const maySeat = can(PERMISSION.reservationsStatus);
   const [permission, requestPermission] = useCameraPermissions();
   const [processing, setProcessing] = useState(false);
@@ -274,6 +276,32 @@ export default function GuestCheckinScreen() {
     </View>
   ) : null;
 
+  // A loyalty card has the whole screen and scrolls. Under the scan window
+  // there is room for a question and two buttons, not for a list of rewards:
+  // there the rows were squeezed into a narrow column and lay on top of each
+  // other. The camera is not needed until "Weiterer Code".
+  if (outcome?.kind === 'loyalty') {
+    return (
+      <View style={styles.noCamera}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.cardScreen,
+            {
+              paddingTop: insets.top + spacing.lg,
+              paddingBottom: insets.bottom + spacing.lg,
+              paddingLeft: insets.left + spacing.md,
+              paddingRight: insets.right + spacing.md,
+            },
+          ]}
+          keyboardShouldPersistTaps="handled"
+          testID="checkin-loyalty-scroll"
+        >
+          {panel}
+        </ScrollView>
+      </View>
+    );
+  }
+
   if (!permission) {
     return <View style={styles.container} />;
   }
@@ -360,6 +388,24 @@ function LoyaltyCard({
     }
   }
   const isStamp = program.mode === 'stamp';
+  /** The programme's word for what it counts: "Stempel", "Punkte", "Seemeilen". */
+  const unitWord = (n: number) =>
+    n === 1
+      ? program.unitNameSingular?.trim() || (isStamp ? 'Stempel' : 'Punkt')
+      : program.unitNamePlural?.trim() || (isStamp ? 'Stempel' : 'Punkte');
+  /**
+   * What a reward needs and what redeeming does to the balance. The server
+   * says it in one line; for an older server the same is put together here.
+   * "Das Guthaben bleibt" has to be readable before the tap, not only in
+   * the question after it.
+   */
+  const termsOf = (r: LoyaltyReward) =>
+    r.terms?.trim() ||
+    (r.cost <= 0
+      ? 'Kostet nichts'
+      : r.deducts > 0
+        ? `Kostet ${r.deducts} ${unitWord(r.deducts)}`
+        : `Ab ${r.cost} ${unitWord(r.cost)}, das Guthaben bleibt`);
   // What the main reward costs in points is not part of the scan answer.
   const full = useQuery(() => api.loyaltyProgram(), [program.id], {
     enabled: !isStamp && mayRedeem && can('loyalty.read'),
@@ -379,7 +425,7 @@ function LoyaltyCard({
       const updated = await api.loyaltyAdjust(card.id, delta, 'earn');
       onUpdated(updated);
       haptics.success();
-      toast.success(isStamp ? 'Stempel eingetragen.' : `${delta} Punkte gutgeschrieben.`);
+      toast.success(isStamp ? `1 ${unitWord(1)} eingetragen.` : `${delta} ${unitWord(delta)} gutgeschrieben.`);
       void refresh();
     } catch (e) {
       haptics.warning();
@@ -410,7 +456,7 @@ function LoyaltyCard({
     Alert.alert(
       'Prämie einlösen?',
       `${program.rewardTitle || 'Prämie'} für ${guestName(guest)}${
-        cost != null ? `, ${cost} ${isStamp ? 'Stempel' : 'Punkte'}` : ''
+        cost != null ? `, ${cost} ${unitWord(cost)}` : ''
       }`,
       [
         { text: 'Abbrechen', style: 'cancel' },
@@ -419,8 +465,8 @@ function LoyaltyCard({
     );
   }
 
-  function askRedeemReward(reward: NonNullable<LoyaltyScanResult['rewards']>[number]) {
-    const unit = isStamp ? 'Stempel' : 'Punkte';
+  function askRedeemReward(reward: LoyaltyReward) {
+    const unit = unitWord(reward.deducts);
     Alert.alert(
       'Prämie einlösen?',
       `${reward.title} für ${guestName(guest)}${
@@ -447,10 +493,12 @@ function LoyaltyCard({
         <Text style={styles.progressValue} testID="loyalty-balance">
           {isStamp ? `${card.stampCount} / ${program.stampsRequired}` : card.pointsBalance}
         </Text>
-        <Text style={styles.cardMeta}>
-          {isStamp ? 'Stempel' : 'Punkte'}
+        <Text style={[styles.cardMeta, { textAlign: 'center' }]}>
+          {unitWord(balance)}
           {program.rewardTitle
-            ? `  ·  ${program.rewardTitle}${!isStamp && cost ? ` ab ${cost} Punkten` : ''}`
+            ? `  ·  ${program.rewardTitle}${
+                !isStamp && cost ? ` ab ${cost} ${program.unitNamePlural?.trim() || 'Punkten'}` : ''
+              }`
             : ''}
         </Text>
         {card.redeemedCount > 0 ? (
@@ -485,7 +533,7 @@ function LoyaltyCard({
             style={{ flex: 1 }}
             testID="loyalty-earn"
           >
-            {isStamp ? '1 Stempel eintragen' : `${perVisit} Punkte gutschreiben`}
+            {isStamp ? `1 ${unitWord(1)} eintragen` : `${perVisit} ${unitWord(perVisit)} gutschreiben`}
           </Button>
         ) : null}
         {canRedeem && !rewards ? (
@@ -502,19 +550,26 @@ function LoyaltyCard({
         ) : null}
       </View>
       {rewards && mayRedeem && rewards.length ? (
-        <View style={{ gap: spacing.sm }} testID="loyalty-rewards">
-          <Text style={styles.cardMeta}>Prämien</Text>
+        <View style={styles.rewards} testID="loyalty-rewards">
+          <Text style={styles.rewardsTitle} accessibilityRole="header">
+            Belohnungen
+          </Text>
           {rewards.map((r, index) => (
-            <View key={r.id ?? 'main'} style={styles.rewardRow}>
-              <View style={{ flex: 1 }}>
+            // One reward per row over the whole width of the card: its name
+            // in full, what it takes, and its own button next to it.
+            <View
+              key={r.id ?? 'main'}
+              style={[styles.rewardRow, index > 0 && styles.rewardRowNext]}
+              testID={`loyalty-reward-${index}`}
+            >
+              <View style={styles.rewardText}>
                 <Text style={styles.rewardTitle}>{r.title}</Text>
-                <Text style={styles.cardMeta}>
-                  {r.available
-                    ? r.cost > 0
-                      ? `${r.cost} ${isStamp ? 'Stempel' : 'Punkte'}`
-                      : 'ohne Abzug'
-                    : (r.reason ?? 'Zurzeit nicht einlösbar')}
+                <Text style={styles.rewardTerms} testID={`loyalty-reward-terms-${index}`}>
+                  {termsOf(r)}
                 </Text>
+                {!r.available ? (
+                  <Text style={styles.rewardReason}>{r.reason ?? 'Zurzeit nicht einlösbar.'}</Text>
+                ) : null}
               </View>
               {r.available ? (
                 <Button
@@ -522,6 +577,8 @@ function LoyaltyCard({
                   variant="secondary"
                   onPress={() => askRedeemReward(r)}
                   disabled={working !== null || !usable}
+                  accessibilityLabel={`${r.title} einlösen. ${termsOf(r)}`}
+                  style={styles.rewardButton}
                   testID={index === 0 ? 'loyalty-redeem' : `loyalty-redeem-${index}`}
                 >
                   Einlösen
@@ -546,15 +603,56 @@ function LoyaltyCard({
 
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
+    // The loyalty card on its own screen.
+    cardScreen: {
+      flexGrow: 1,
+      justifyContent: 'center',
+    },
+    rewards: {
+      alignSelf: 'stretch',
+    },
+    rewardsTitle: {
+      fontFamily: fonts.sansMedium,
+      fontSize: fontSize.sm,
+      color: colors.onSurfaceVariant,
+      marginBottom: spacing.xs,
+    },
     rewardRow: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: spacing.sm,
+      gap: spacing.md,
+      paddingVertical: spacing.sm + 4,
+    },
+    rewardRowNext: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.outlineVariant,
+    },
+    rewardText: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
     },
     rewardTitle: {
       fontFamily: fonts.sansSemibold,
-      fontSize: fontSize.sm,
+      fontSize: fontSize.md,
+      lineHeight: 22,
       color: colors.onSurface,
+    },
+    rewardTerms: {
+      fontFamily: fonts.sans,
+      fontSize: fontSize.sm,
+      lineHeight: 20,
+      color: colors.onSurfaceVariant,
+    },
+    rewardReason: {
+      fontFamily: fonts.sans,
+      fontSize: fontSize.sm,
+      lineHeight: 20,
+      color: colors.onSurfaceVariant,
+    },
+    rewardButton: {
+      alignSelf: 'center',
+      flexShrink: 0,
     },
     container: {
       flex: 1,
@@ -580,7 +678,7 @@ const makeStyles = (colors: Palette) =>
       padding: spacing.lg,
       gap: spacing.md,
       alignItems: 'center',
-      maxWidth: 420,
+      maxWidth: 480,
       width: '100%',
       alignSelf: 'center',
     },

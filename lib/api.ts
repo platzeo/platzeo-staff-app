@@ -956,6 +956,9 @@ export interface LoyaltyScanResult {
     rewardTitle: string;
     /** What one visit is worth; a credit is one visit per call. */
     visitAmount?: number;
+    /** The programme's own word for its points ("Seemeile", "Seemeilen"). */
+    unitNameSingular?: string | null;
+    unitNamePlural?: string | null;
   };
   guest: {
     id: string;
@@ -978,6 +981,14 @@ export interface LoyaltyReward {
   cost: number;
   /** How much the balance goes down on redemption. */
   deducts: number;
+  /** `main`: the programme's reward; the others come from its list. */
+  kind?: string;
+  /**
+   * One German line that says what the reward needs and what redeeming
+   * does, in the programme's unit: "Kostet 100 Seemeilen", "Ab 100
+   * Seemeilen, das Guthaben bleibt". Missing from an older server.
+   */
+  terms?: string;
   couponCode: string | null;
   available: boolean;
   /** Why it cannot be redeemed, in German. */
