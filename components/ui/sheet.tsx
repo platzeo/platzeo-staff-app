@@ -204,6 +204,12 @@ function ModalSheet({
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
   const { height: windowHeight } = useWindowDimensions();
+  // A bottom sheet is a window above everything, and the tab navigator keeps
+  // every visited screen mounted. A small tablet that is turned from two
+  // panes to one makes a sheet out of whatever was left open in the pane of
+  // another tab: a table's sheet lay over Gäste. So a sheet only shows while
+  // its own screen is in front; it is there again when one returns to it.
+  const focused = useIsFocused();
   const [rootHeight, setRootHeight] = useState(0);
   const keyboardOverlap = useKeyboardOverlap(rootHeight);
   const translateY = useSharedValue(0);
@@ -310,7 +316,7 @@ function ModalSheet({
 
   return (
     <Modal
-      visible={visible}
+      visible={visible && focused}
       transparent
       animationType="slide"
       onRequestClose={onClose}
