@@ -117,8 +117,12 @@ function PaneSheet({
       onLayout={() => {
         // The pane fills its container, so its size does not depend on the
         // padding added for the keyboard below.
-        rootRef.current?.measureInWindow((_x, y, _w, h) => {
-          const next = Math.round(y + h);
+        // `measure`, not `measureInWindow`: on Android the latter leaves out
+        // the status bar, while the keyboard's top edge is counted from the
+        // top of the screen. The pane then ended 24 dp under the keyboard
+        // and the lower third of its button was covered.
+        rootRef.current?.measure((_x, _y, _w, h, _pageX, pageY) => {
+          const next = Math.round(pageY + h);
           if (Math.abs(next - bottomY) > 1) setBottomY(next);
         });
       }}
