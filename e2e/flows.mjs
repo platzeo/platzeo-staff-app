@@ -315,6 +315,9 @@ class Run {
 
   async logout() {
     clearAppData(this.serial);
+    // A start right after `pm clear` can end on the splash picture with no
+    // process behind it.
+    await sleep(1500);
     this.log(`cleared data of ${APP_ID}`);
   }
 
@@ -362,6 +365,13 @@ class Run {
 
   /** Scroll down until the node with this testID is fully above the tab bar, then tap it. */
   async tapIdScrolling(testID, scrollId) {
+    // With the keyboard up the swipe below runs across its keys and types
+    // (" by by by" in the last name on the phone). Back closes the keyboard
+    // first and nothing else.
+    if (keyboardTop(this.serial) != null) {
+      pressBack(this.serial);
+      await sleep(700);
+    }
     for (let i = 0; i < 8; i++) {
       const nodes = await this.nodes();
       const screen = nodes[0].bounds;
@@ -384,6 +394,23 @@ class Run {
       await sleep(900);
     }
     throw new Error(`could not find testID "${testID}" after scrolling`);
+  }
+
+  /**
+   * Tap the button at the bottom of the sheet `sheet`. On a tablet and on a
+   * phone held upright it is fixed under the content and can be tapped where
+   * it is, also close to the lower edge of the screen. On a phone on its
+   * side it scrolls with the content and starts below the fold.
+   */
+  async tapSubmit(testID, sheet) {
+    const nodes = await this.nodes();
+    const screen = nodes[0].bounds;
+    const hit = findById(nodes, testID).find((n) => n.bounds.y2 > n.bounds.y1 && n.bounds.y2 <= screen.y2);
+    if (hit) {
+      tap(this.serial, hit.cx, hit.cy);
+      return hit;
+    }
+    return this.tapIdScrolling(testID, await this.paneScroll(sheet));
   }
 
   /**
@@ -455,12 +482,14 @@ class Run {
     await this.ensureDashboard();
 
     await tapId(this.serial, 'quick-walkin');
-    await waitForId(this.serial, 'walkin-submit');
+    // The title, not the button: on a phone on its side the buttons of a
+    // sheet scroll with its content and start below the fold.
+    await waitForId(this.serial, 'walkin-sheet-title');
     await this.shot('walkin');
     await this.closeSheet('walkin-sheet');
 
     await tapId(this.serial, 'quick-reservation');
-    await waitForId(this.serial, 'new-reservation-submit');
+    await waitForId(this.serial, 'new-reservation-sheet-title');
     await this.shot('neue-reservierung');
     await tapId(this.serial, 'new-reservation-date');
     await sleep(700);
@@ -571,10 +600,10 @@ class Run {
 
     await this.openTab('tab-start');
     await tapId(this.serial, 'quick-walkin');
-    await waitForId(this.serial, 'walkin-submit');
+    await waitForId(this.serial, 'walkin-sheet-title');
     pressBack(this.serial);
     await sleep(1200);
-    this.check('Back closes a sheet and stays on the screen', !(await this.has('walkin-submit')) && (await this.has('quick-walkin')));
+    this.check('Back closes a sheet and stays on the screen', !(await this.has('walkin-sheet-title')) && (await this.has('quick-walkin')));
 
     shell(this.serial, `pm grant ${APP_ID} android.permission.CAMERA`, { allowFail: true });
     await tapId(this.serial, 'quick-scan');
@@ -721,6 +750,7 @@ class Run {
       // 6. Slow login: the server answers the exchange after 14 s.
       await setFault('mode=slow&ms=14000&match=/exchange');
       clearAppData(this.serial);
+      await sleep(1500);
       launch(this.serial);
       await waitForText(this.serial, LOGIN_MARKER, { timeout: 300000 });
       const minted = mintToken({ slug: this.opts.slug, email: this.opts.email });
@@ -738,6 +768,7 @@ class Run {
       // 7. A code that was already used: a sentence that says to scan again.
       await setFault('mode=ok');
       clearAppData(this.serial);
+      await sleep(1500);
       launch(this.serial);
       await waitForText(this.serial, LOGIN_MARKER, { timeout: 300000 });
       openDeepLink(this.serial, `${SCHEME}://login?token=${minted.token}`);
@@ -855,20 +886,20 @@ class Run {
 
     // 1. Walk-in.
     await tapId(this.serial, 'quick-walkin');
-    await waitForId(this.serial, 'walkin-submit');
+    await waitForId(this.serial, 'walkin-sheet-title');
     await this.settle();
     await tapId(this.serial, 'party-3');
     await this.settle();
     await this.shot('schreiben-walkin');
-    await tapId(this.serial, 'walkin-submit');
-    let ok = await gone('walkin-submit');
+    await this.tapSubmit('walkin-submit', 'walkin-sheet');
+    let ok = await gone('walkin-sheet-title');
     this.check('walk-in is created (sheet closes, no error)', ok, ok ? '' : await errorToast());
     await sleep(1500);
 
     // 2. New reservation for tomorrow, 19:30, 4 guests.
     const stamp = Date.now().toString(36);
     await tapId(this.serial, 'quick-reservation');
-    await waitForId(this.serial, 'new-reservation-submit');
+    await waitForId(this.serial, 'new-reservation-sheet-title');
     await tapId(this.serial, 'new-reservation-date');
     await waitForId(this.serial, /^new-reservation-date-day-/);
     const days = findById(await this.nodes(), /^new-reservation-date-day-/).filter((n) => n.enabled);
@@ -895,8 +926,8 @@ class Run {
     if (keyboardTop(this.serial) != null) pressBack(this.serial);
     await sleep(600);
     await this.shot('schreiben-neue-reservierung', { settle: false });
-    await tapId(this.serial, 'new-reservation-submit');
-    ok = await gone('new-reservation-submit');
+    await this.tapSubmit('new-reservation-submit', 'new-reservation-sheet');
+    ok = await gone('new-reservation-sheet-title');
     this.check('reservation is created (sheet closes, no error)', ok, ok ? '' : await errorToast());
     await sleep(1500);
 
@@ -951,15 +982,23 @@ class Run {
 
     // 5. Table status.
     await this.openTab('tab-tische');
-    const card = await waitForId(this.serial, /^table-card-/, { timeout: 45000 });
-    tap(this.serial, card.cx, card.cy);
-    await waitForId(this.serial, 'table-status-maintenance');
-    await tapId(this.serial, 'table-status-maintenance');
-    this.check('table status changes to Gesperrt', await lineBecomes('status-line', /Gesperrt/), await lineText('status-line'));
-    await this.shot('schreiben-tisch-gesperrt', { settle: false });
-    await tapId(this.serial, 'table-status-free');
-    this.check('table status changes back to Frei', await lineBecomes('status-line', /Frei/), await lineText('status-line'));
-    await this.closeSheet('table-sheet');
+    await waitForId(this.serial, /^table-card-/, { timeout: 45000 });
+    // A free table: "Gesperrt" on a table with guests would be wrong, and
+    // "Frei" there asks whose visit it ends instead of changing the status.
+    const cards = findById(await this.nodes(), /^table-card-/);
+    const card = cards.find((n) => /, Frei$/.test(n.desc)) ?? null;
+    if (!card) {
+      this.check('table status: there is a free table to try', false, `${cards.length} cards on screen, none free`);
+    } else {
+      tap(this.serial, card.cx, card.cy);
+      await waitForId(this.serial, 'table-status-maintenance');
+      await tapId(this.serial, 'table-status-maintenance');
+      this.check('table status changes to Gesperrt', await lineBecomes('status-line', /Gesperrt/), await lineText('status-line'));
+      await this.shot('schreiben-tisch-gesperrt', { settle: false });
+      await tapId(this.serial, 'table-status-free');
+      this.check('table status changes back to Frei', await lineBecomes('status-line', /Frei/), await lineText('status-line'));
+      await this.closeSheet('table-sheet');
+    }
 
     // 6. Activity booking.
     await this.openTab('tab-start');

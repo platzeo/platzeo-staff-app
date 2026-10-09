@@ -21,6 +21,11 @@ export const ADB =
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Every wait of the helpers is multiplied by this. An emulator that has run
+// for hours needs 15 to 40 s to open a form; STAFF_E2E_WAIT_FACTOR=3 gives it
+// that without touching the flows.
+const WAIT_FACTOR = Math.max(1, Number(process.env.STAFF_E2E_WAIT_FACTOR) || 1);
+
 /** Run adb against one device and return stdout as text. */
 export function adb(serial, args, { allowFail = false } = {}) {
   try {
@@ -197,8 +202,14 @@ export function swipe(serial, x1, y1, x2, y2, ms = 300) {
  */
 export function typeText(serial, text) {
   for (let i = 0; i < text.length; i += 10) {
-    const piece = text.slice(i, i + 10);
-    shell(serial, `input text '${piece.replace(/ /g, '%s').replace(/'/g, '')}'`);
+    let piece = text.slice(i, i + 10);
+    // `input text -abc` takes the piece for an option and types nothing (a
+    // loyalty code may begin with "-"): send leading dashes as key presses.
+    while (piece.startsWith('-')) {
+      shell(serial, 'input keyevent KEYCODE_MINUS');
+      piece = piece.slice(1);
+    }
+    if (piece) shell(serial, `input text '${piece.replace(/ /g, '%s').replace(/'/g, '')}'`);
   }
 }
 
@@ -235,7 +246,15 @@ export async function dumpUi(serial, { retries = 8 } = {}) {
   for (let i = 0; i < retries; i++) {
     // Dump to a file and read it back: `dump /dev/tty` is cut short on some
     // images when the hierarchy is large.
-    last = shell(serial, 'uiautomator dump /sdcard/window_dump.xml', { allowFail: true });
+    // The phone emulator's dump now and then returns the app's first window
+    // only and leaves out an open sheet or dialog ("Abmelden?" was never
+    // found, a table sheet was on screen and not in the dump). One dump of
+    // all windows before it brings them back; its output is not used.
+    last = shell(
+      serial,
+      'uiautomator dump --windows /sdcard/window_dump_all.xml >/dev/null 2>&1; uiautomator dump /sdcard/window_dump.xml',
+      { allowFail: true },
+    );
     if (/dumped to/.test(last)) {
       const xml = adb(serial, ['exec-out', 'cat', '/sdcard/window_dump.xml']);
       const nodes = parseNodes(xml);
@@ -313,7 +332,7 @@ export function findById(nodes, id) {
 
 /** Poll until a node with this testID shows up. Returns the node. */
 export async function waitForId(serial, id, { timeout = 30000 } = {}) {
-  const deadline = Date.now() + timeout;
+  const deadline = Date.now() + timeout * WAIT_FACTOR;
   let lastError;
   while (Date.now() < deadline) {
     try {
@@ -344,7 +363,7 @@ export function visibleText(nodes) {
 
 /** Poll until a node with this text shows up. Returns the node. */
 export async function waitForText(serial, wanted, { timeout = 30000, exact = true } = {}) {
-  const deadline = Date.now() + timeout;
+  const deadline = Date.now() + timeout * WAIT_FACTOR;
   let lastError;
   while (Date.now() < deadline) {
     try {
@@ -363,7 +382,7 @@ export async function waitForText(serial, wanted, { timeout = 30000, exact = tru
  * "first", "last", or a function (nodes) => node.
  */
 export async function tapText(serial, wanted, { timeout = 15000, exact = true, pick = 'first' } = {}) {
-  const deadline = Date.now() + timeout;
+  const deadline = Date.now() + timeout * WAIT_FACTOR;
   while (Date.now() < deadline) {
     let found = [];
     try {

@@ -522,6 +522,8 @@ and action button has one, and they do not change with the wording:
 | `entry-warnings`, `notify-guest-yes`, `notify-guest-no` | Neue Reservierung: closed day or past time, confirmation mail |
 | `guest-notes`, `guest-notes-save`, `guest-visit-<uuid>` | guest profile |
 | `loyalty-earn`, `loyalty-redeem`, `loyalty-balance`, `loyalty-redeemed` | loyalty card after a scan |
+| `checkin-loyalty-scroll`, `loyalty-rewards`, `loyalty-reward-<n>`, `loyalty-reward-terms-<n>`, `loyalty-redeem-<n>` | the card's own screen and its rewards: row, the line that says what the reward takes, its button (`loyalty-redeem` for the first row) |
+| `reservations-more`, `reservations-loaded`, `reservations-load-more` | under "Demnächst" while the list is cut: "50 von 77 Reservierungen geladen" and "Weitere laden" |
 | `settings-section-notify`, `push-loading`, `push-unavailable`, `push-server-off`, `push-not-allowed`, `push-error`, `push-retry`, `push-blocked`, `push-allow`, `push-open-system-settings` | Einstellungen > Benachrichtigungen: the states |
 | `push-enabled-<on, off>`, `push-<newReservation, cancellation, guestArrival, quietOutsideOpeningHours>-<on, off>` | the switches |
 | `dev-push-token`, `dev-push-notify` | Einstellungen > Entwicklung, dev builds only |
@@ -536,6 +538,19 @@ Things to know:
 
 - `uiautomator dump` fails while something animates and can hang for good.
   The helpers retry, and every adb call gives up after 40 seconds.
+- One `uiautomator` per device at a time: a second dump kills the first
+  ("uiautomator dump failed: Killed"). Do not read the screen with
+  `ui.mjs` while a flow runs on the same device.
+- The phone emulator's dump sometimes leaves out an open sheet or dialog.
+  `dumpUi` therefore dumps all windows once before each dump; it costs a
+  second or two per look.
+- An emulator that has run for hours needs longer than the 30 seconds the
+  helpers wait. `STAFF_E2E_WAIT_FACTOR=3` multiplies every wait.
+- A message with "Rückgängig" is gone after eight seconds. Tap it from the
+  first dump that shows it (`tapUndo` in `flows-r2.mjs`), and take the
+  screenshot afterwards.
+- `resultAfter` only taps a button of a system dialog. A button of the app
+  with the same word ("Einlösen" on a loyalty card) is left alone.
 - Both AVDs render in software. Under load they show "System UI isn't
   responding"; the helpers tap "Wait". If a device stops answering
   altogether (`adb shell` hangs), end its `qemu-system` process and start
