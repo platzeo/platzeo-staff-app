@@ -571,3 +571,19 @@ Things to know:
 - Another dev app on the phone AVD ("Bulwark") also asks Metro on port 8081
   for a bundle and logs a version mismatch. That noise in `adb logcat` is
   not from this app; filter by the staff app's pid.
+
+## Release builds on GitHub
+
+The workflow "Android release" (`.github/workflows/android.yml`) builds the
+signed AAB and APK without this machine: it creates the native project with
+`expo prebuild`, signs with the keystore from the repository secrets, checks
+that the package carries the one expected certificate, and keeps both files
+as an artifact for 30 days. Start it from the Actions tab, or push a tag
+`v<version>`. With a track chosen it uploads the AAB to the Play Console as
+a draft release.
+
+Repository settings it reads: the secrets `ANDROID_KEYSTORE_BASE64`,
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`,
+the variable `ANDROID_CERT_SHA256`, and optionally the secrets
+`GOOGLE_SERVICES_JSON` (push) and `PLAY_SERVICE_ACCOUNT_JSON` (upload).
+The version code of such a build is 1000 plus the run number.
