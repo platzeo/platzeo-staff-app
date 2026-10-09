@@ -21,7 +21,13 @@ export function useTableStatus(onUpdated: (table: Table) => void) {
         onUpdated(updated);
         // Setting a table to "Frei" completes the party that sat there.
         appEvents.emit('reservations-changed');
-        toast.success(`${tableLabel(updated.name)}: ${tableStatusLabel(updated.status)}.`);
+        // Say whose visit that was, also on a screen that did not know the
+        // party (one seated on an earlier day, with an older server).
+        const visits = updated.completedVisits;
+        const ended = visits.length
+          ? ` Besuch von ${visits.map((v) => v.guestName).join(' und ')} abgeschlossen.`
+          : '';
+        toast.success(`${tableLabel(updated.name)}: ${tableStatusLabel(updated.status)}.${ended}`);
       } catch (e) {
         haptics.warning();
         toast.error(messageFor(e, 'Der Tischstatus konnte nicht geändert werden.'));

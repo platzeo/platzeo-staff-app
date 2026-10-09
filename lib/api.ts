@@ -244,6 +244,21 @@ export interface DashboardSummary {
    * answer of an older server.
    */
   openRequests?: number;
+  /**
+   * Every party that is seated right now, whatever day its reservation is
+   * dated: after midnight the guests of the evening are still in the house.
+   * `reservations.seated` counts today's only. Missing from the answer of
+   * an older server.
+   */
+  inHouse?: { parties: number; covers: number; fromEarlierDays: number };
+}
+
+/** A visit the server completed because its table was set to "Frei". */
+export interface CompletedVisit {
+  id: string;
+  guestName: string;
+  time: string;
+  partySize: number;
 }
 
 /** One page of the coming reservations. */
@@ -756,8 +771,14 @@ export const api = {
     if (typeof s?.openRequests === 'number') return s.openRequests;
     return (await request<UpcomingReservation[]>('/api/admin/reservations?requests=open')).length;
   },
-  reservationsByDate: (date: string) =>
-    request<Reservation[]>(`/api/admin/reservations?date=${date}`),
+  /**
+   * The reservations of one day. `withSeated` (for today only): the parties
+   * that were seated on an earlier day and are still at their tables come
+   * first; each row has its `date`. An older server ignores the parameter
+   * and answers the day alone.
+   */
+  reservationsByDate: (date: string, opts: { withSeated?: boolean } = {}) =>
+    request<Reservation[]>(`/api/admin/reservations?date=${date}${opts.withSeated ? '&include=seated' : ''}`),
   reservation: (id: string) =>
     request<Reservation>(`/api/admin/reservations/${id}`),
   createReservation: (input: CreateReservationInput) =>
@@ -810,7 +831,10 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ status }),
     });
-    return normalizeTable(raw);
+    return {
+      ...normalizeTable(raw),
+      completedVisits: Array.isArray(raw?.completedVisits) ? (raw.completedVisits as CompletedVisit[]) : [],
+    };
   },
   guests: () => request<Guest[]>('/api/admin/guests'),
   guest: (id: string) => request<GuestDetail>(`/api/admin/guests/${id}`),

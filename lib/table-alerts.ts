@@ -17,7 +17,7 @@
  * table or a reservation (see the findings of staff round 2).
  */
 import { guestName, tableLabel, type Reservation, type Table } from './api';
-import { formatTime, minutesUntil } from './dates';
+import { formatSince, formatTime, minutesUntil } from './dates';
 
 export type TableAlertKind = 'overtime' | 'needed' | 'late' | 'blocked';
 
@@ -60,7 +60,8 @@ function persons(n: number): string {
 }
 
 /**
- * The alerts for today. `reservations` are today's, `tables` all tables;
+ * The alerts for today. `reservations` are today's and the parties still
+ * seated from an earlier day, `tables` all tables;
  * pass an empty table list when the device may not see tables.
  */
 export function tableAlerts(reservations: Reservation[], tables: Table[]): TableAlert[] {
@@ -93,7 +94,7 @@ export function tableAlerts(reservations: Reservation[], tables: Table[]): Table
         key: `needed-${r.id}`,
         kind: 'needed',
         title: `${nameOf(r)} wird um ${formatTime(next.w.time)} Uhr gebraucht`,
-        detail: `Am Tisch: ${guestName(r.guest)} seit ${formatTime(r.time)} Uhr. Danach: ${guestName(
+        detail: `Am Tisch: ${guestName(r.guest)} ${formatSince(r.date, r.time)}. Danach: ${guestName(
           next.w.guest,
         )}, ${persons(next.w.partySize)}.`,
         reservationId: r.id,

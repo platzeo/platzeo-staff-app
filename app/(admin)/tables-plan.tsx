@@ -68,7 +68,8 @@ export default function TablesPlanScreen() {
       const [tables, restaurant, reservations, areas, activities, bookings, tags] = await Promise.all([
         api.tables(),
         api.restaurant(),
-        api.reservationsByDate(todayISO()),
+        // With the parties that have been sitting since an earlier day.
+        api.reservationsByDate(todayISO(), { withSeated: true }),
         // The plan is useful without these four; they add detail.
         api.areas().catch(() => [] as Area[]),
         // Not asked for at all when the device may not see them.

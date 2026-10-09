@@ -118,7 +118,8 @@ export default function ReservationsScreen() {
   const query = useQuery<ListData>(
     async () => {
       const today = todayISO();
-      if (scope === 'today') return { rows: await api.reservationsByDate(today) };
+      // "Heute" starts with the parties still seated from an earlier day.
+      if (scope === 'today') return { rows: await api.reservationsByDate(today, { withSeated: true }) };
       if (scope === 'yesterday') return { rows: await api.reservationsByDate(addDays(today, -1)) };
       const [first, open] = await Promise.all([api.upcomingPage(PAGE, 0, true), api.openRequests()]);
       if (first.total === undefined) {

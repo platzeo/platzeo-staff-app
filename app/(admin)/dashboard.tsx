@@ -47,7 +47,10 @@ type ListMode = 'upcoming' | 'seated';
 
 interface DashboardData {
   summary: DashboardSummary;
-  /** Today's reservations, filtered by the server. */
+  /**
+   * Today's reservations, filtered by the server, and before them the
+   * parties seated on an earlier day that are still at their tables.
+   */
   today: Reservation[];
   /** The next reservations, today's and later days'. */
   upcoming: UpcomingReservation[];
@@ -84,7 +87,7 @@ export default function DashboardScreen() {
       const today = todayISO();
       const [summary, todays, upcoming, tables, areas, tags] = await Promise.all([
         api.dashboard(),
-        api.reservationsByDate(today),
+        api.reservationsByDate(today, { withSeated: true }),
         // A device that only sees today's plan gets nothing else here.
         allDays ? api.upcoming(25, true) : Promise.resolve([] as UpcomingReservation[]),
         // Tables, areas and tags feed "Tische im Blick" and the table
@@ -121,25 +124,33 @@ export default function DashboardScreen() {
 
   // Today's numbers come from today's list, which the server filtered.
   // "Active" means everything except cancelled and no-show, like on the web
-  // dashboard.
+  // dashboard. A party that has been sitting since the evening before is in
+  // the list and counts: it is in the house, and "N von M Gästen sind da"
+  // must not have N above M.
   const { seatedCovers, expectedCovers, activeReservations } = useMemo(() => {
-    let seatedCovers = 0;
+    let seated = 0;
     let expectedCovers = 0;
     let activeReservations = 0;
     for (const r of todays) {
       if (r.status === 'cancelled' || r.status === 'no_show') continue;
       activeReservations++;
       expectedCovers += r.partySize ?? 0;
-      if (r.status === 'seated') seatedCovers += r.partySize ?? 0;
+      if (r.status === 'seated') seated += r.partySize ?? 0;
     }
-    return { seatedCovers, expectedCovers, activeReservations };
-  }, [todays]);
+    // The server's count of everybody seated, when it sends one.
+    const inHouse = data?.summary?.inHouse?.covers;
+    const seatedCovers = typeof inHouse === 'number' ? inHouse : seated;
+    return { seatedCovers, expectedCovers: Math.max(expectedCovers, seatedCovers), activeReservations };
+  }, [todays, data]);
 
   // The same number as on the Reservierungen tab: requests from today on.
   const pendingCount = data?.openRequests;
 
   const seatedList = useMemo(
-    () => todays.filter((r) => r.status === 'seated').sort((a, b) => a.time.localeCompare(b.time)),
+    () =>
+      todays
+        .filter((r) => r.status === 'seated')
+        .sort((a, b) => (a.date === b.date ? a.time.localeCompare(b.time) : a.date.localeCompare(b.date))),
     [todays],
   );
   const upcomingList = useMemo(

@@ -8,7 +8,7 @@ import { useInPane } from '../ui/two-pane';
 import { ChoiceRow } from '../reservations/form-parts';
 import type { Area, Reservation, Table, TableStatus, Tag as TagRow } from '../../lib/api';
 import { guestName, tableLabel, tableStatusLabel } from '../../lib/api';
-import { formatTime, nowHHMM } from '../../lib/dates';
+import { formatSince, formatTime, nowHHMM, todayISO } from '../../lib/dates';
 import { spacing, tableStatusColor } from '../../lib/theme';
 import { useTheme } from '../../lib/theme-context';
 import { useAuth } from '../../lib/auth-context';
@@ -22,6 +22,10 @@ const SIZE_NAME: Record<string, string> = { sm: 'klein', md: 'mittel', lg: 'groÃ
 interface TableInfoSheetProps {
   table: Table | null;
   tables: Table[];
+  /**
+   * Today's reservations and, with them, the parties seated on an earlier
+   * day that are still at their tables.
+   */
   reservations: Reservation[];
   areas?: Area[];
   /** The restaurant's tags. A table only carries their ids. */
@@ -66,6 +70,7 @@ export function TableInfoSheet({
   const partition = useMemo(() => {
     if (!table) return { current: null as Reservation | null, next: null as Reservation | null };
     const now = nowHHMM();
+    const today = todayISO();
     const forTable = reservations
       .filter(
         (r) =>
@@ -73,11 +78,15 @@ export function TableInfoSheet({
           r.tableId === table.id ||
           r.combinedTableIds?.includes(table.id),
       )
-      .sort((a, b) => a.time.localeCompare(b.time));
+      .sort((a, b) => (a.date === b.date ? a.time.localeCompare(b.time) : a.date.localeCompare(b.date)));
+    // The party that has been sitting longest, also one of the evening before.
     const current = forTable.find((r) => r.status === 'seated') ?? null;
     const next =
       forTable.find(
-        (r) => (r.status === 'confirmed' || r.status === 'pending') && formatTime(r.time) >= now,
+        (r) =>
+          r.date === today &&
+          (r.status === 'confirmed' || r.status === 'pending') &&
+          formatTime(r.time) >= now,
       ) ?? null;
     return { current, next };
   }, [table, reservations]);
@@ -123,7 +132,11 @@ export function TableInfoSheet({
                 <SlotRow
                   label="Jetzt am Tisch"
                   title={guestName(partition.current.guest)}
-                  lines={slot(partition.current)}
+                  lines={
+                    partition.current.date < todayISO()
+                      ? [formatSince(partition.current.date, partition.current.time), slot(partition.current)[1]]
+                      : slot(partition.current)
+                  }
                   note={partition.current.notes}
                   accent={colors.statusSeated}
                   testID="table-current"
@@ -161,7 +174,7 @@ export function TableInfoSheet({
                     'Tisch freigeben?',
                     `Der Besuch von ${guestName(seated.guest)} (${
                       seated.partySize === 1 ? '1 Person' : `${seated.partySize} Personen`
-                    }, seit ${formatTime(seated.time)} Uhr) wird damit abgeschlossen.`,
+                    }, ${formatSince(seated.date, seated.time)}) wird damit abgeschlossen.`,
                     [
                       { text: 'Abbrechen', style: 'cancel' },
                       { text: 'Freigeben', onPress: () => onChangeStatus(table.id, s) },

@@ -116,6 +116,20 @@ export function formatDateRelative(iso: string): string {
   return `${WEEKDAYS_SHORT[d.getDay()]}, ${formatDateShort(iso)}`;
 }
 
+/**
+ * Since when a party sits: "seit 22:30 Uhr", for a party of the evening
+ * before "seit gestern 22:30 Uhr", for an older one "seit Mi., 07.10.,
+ * 22:30 Uhr". The time is the reservation's; the server keeps no other.
+ */
+export function formatSince(date: string, time: string): string {
+  const today = todayISO();
+  const at = `${formatTime(time)} Uhr`;
+  if (date >= today) return `seit ${at}`;
+  if (date === addDays(today, -1)) return `seit gestern ${at}`;
+  const d = parseISODate(date);
+  return `seit ${WEEKDAYS_SHORT[d.getDay()]}, ${formatDateShort(date)}, ${at}`;
+}
+
 /** An instant as "08.10.2026, 19:30" in the restaurant's zone. */
 export function formatDateTime(value: string | Date | null | undefined): string {
   if (!value) return '–';

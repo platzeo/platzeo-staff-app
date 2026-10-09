@@ -62,7 +62,8 @@ export default function TablesScreen() {
     async () => {
       const [tables, reservations, areas, tags] = await Promise.all([
         api.tables(),
-        api.reservationsByDate(todayISO()),
+        // With the parties that have been sitting since an earlier day.
+        api.reservationsByDate(todayISO(), { withSeated: true }),
         // Areas and tags only add names to the sheet.
         api.areas().catch(() => [] as Area[]),
         api.tags().catch(() => [] as Tag[]),

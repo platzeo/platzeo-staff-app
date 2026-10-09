@@ -10,7 +10,7 @@ import { ErrorState, NoAccessState, Skeleton } from '../../components/ui/states'
 import { TwoPane } from '../../components/ui/two-pane';
 import { api, guestName, Reservation, tableLabel, UpcomingReservation } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
-import { formatDateFull, formatTime, todayISO } from '../../lib/dates';
+import { formatDateFull, formatSince, formatTime, todayISO } from '../../lib/dates';
 import { useAppEvent } from '../../lib/events';
 import { gridColumns, useLayout } from '../../lib/layout';
 import { PERMISSION } from '../../lib/permissions';
@@ -20,6 +20,7 @@ import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/
 import { useStyles, useTheme } from '../../lib/theme-context';
 
 interface HandoverData {
+  /** Today's reservations and the parties still seated from an earlier day. */
   today: Reservation[];
   /** Requests from today on that nobody has answered. */
   pending: UpcomingReservation[];
@@ -51,7 +52,10 @@ export default function HandoverScreen() {
     async () => {
       // Every open request, not the ones among the next 50 reservations.
       // A device with the day plan only gets today's from the server.
-      const [todays, pending] = await Promise.all([api.reservationsByDate(today), api.openRequests()]);
+      const [todays, pending] = await Promise.all([
+        api.reservationsByDate(today, { withSeated: true }),
+        api.openRequests(),
+      ]);
       return { today: todays, pending };
     },
     [today, allDays],
@@ -61,18 +65,25 @@ export default function HandoverScreen() {
   useAppEvent('reservations-changed', reload);
 
   const summary = useMemo(() => {
-    const rows = query.data?.today ?? [];
+    const all = query.data?.today ?? [];
+    // The numbers of the day are today's. A party that has been sitting
+    // since the evening before is an open table of this handover and not a
+    // guest served today.
+    const rows = all.filter((r) => r.date === today);
     const sum = (list: Reservation[]) => list.reduce((n, r) => n + (r.partySize ?? 0), 0);
     const by = (status: string) => rows.filter((r) => r.status === status);
     const completed = by('completed');
-    const seated = by('seated').sort((a, b) => a.time.localeCompare(b.time));
+    const seatedToday = by('seated');
+    const seated = all
+      .filter((r) => r.status === 'seated')
+      .sort((a, b) => (a.date === b.date ? a.time.localeCompare(b.time) : a.date.localeCompare(b.date)));
     const expected = rows.filter((r) => r.status === 'confirmed' || r.status === 'pending');
     const walkins = rows.filter((r) => r.source === 'walkin' && r.status !== 'cancelled');
     const notes = rows
       .filter((r) => (r.notes || r.occasion) && r.status !== 'cancelled')
       .sort((a, b) => a.time.localeCompare(b.time));
     return {
-      served: sum(completed) + sum(seated),
+      served: sum(completed) + sum(seatedToday),
       completed,
       seated,
       expected,
@@ -82,7 +93,7 @@ export default function HandoverScreen() {
       notes,
       sum,
     };
-  }, [query.data]);
+  }, [query.data, today]);
 
   const pending = query.data?.pending ?? [];
 
@@ -137,7 +148,7 @@ export default function HandoverScreen() {
         (r) =>
           `${r.table ? tableLabel(r.table.name) : 'Ohne Tisch'}: ${guestName(r.guest)}, ${
             r.partySize
-          } Pers., seit ${formatTime(r.time)} Uhr`,
+          } Pers., ${formatSince(r.date, r.time)}`,
       ),
       notes: summary.notes.map((r) => ({
         who: `${formatTime(r.time)} ${guestName(r.guest)}`,
