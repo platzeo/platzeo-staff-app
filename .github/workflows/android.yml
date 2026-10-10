@@ -19,6 +19,12 @@ name: Android release
 #                                        package must carry, colon-separated
 #                                        upper case. The build fails when the
 #                                        package is signed with another key.
+#   The app uses Play App Signing: Google holds the app signing key
+#   (SHA-256 40:B3:…:7E:9C) and re-signs what is uploaded. The keystore
+#   here is the upload key, so the variable holds the upload key's
+#   fingerprint. The APK built here carries the upload key too; an APK
+#   signed with Google's key comes from the Play Console (App bundle
+#   explorer, "Signed, universal APK").
 # Optional:
 #   secret   GOOGLE_SERVICES_JSON        Firebase file for com.platzeo.staff;
 #                                        without it the app has no push
