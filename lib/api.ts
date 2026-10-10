@@ -1,6 +1,7 @@
 import { apiBase } from './config';
 import { clearSession, getSessionToken } from './session-store';
 import { noteServerTime } from './clock';
+import { debugLog, noteRequest } from './debug-log';
 import { ApiError, errorFromFailure, errorFromResponse, MESSAGES, sessionEndMessage } from './errors';
 import { netStatus } from './net-status';
 
@@ -45,6 +46,8 @@ const WRITE_TIMEOUT_MS = 20_000;
 const READ_BUDGET_MS = 15_000;
 // Pauses before the second and third attempt of a read.
 const RETRY_DELAYS_MS = [700, 1800];
+// An answer that took longer than this goes into the diagnostics log.
+const SLOW_MS = 3000;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -132,6 +135,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
   let lastError: ApiError | null = null;
   const startedAt = Date.now();
+  // Without the query: a guest search carries names and e-mail addresses.
+  const label = `${method} ${path.split('?')[0]}`;
 
   for (let n = 0; n <= extraAttempts; n++) {
     if (n > 0) {
@@ -139,14 +144,24 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       await sleep(RETRY_DELAYS_MS[Math.min(n - 1, RETRY_DELAYS_MS.length - 1)]);
     }
 
+    noteRequest(method, path);
+    const attemptAt = Date.now();
     let res: Response;
     try {
       res = await attempt(`${apiBase()}${path}`, { ...init, method, headers }, limit);
     } catch (err) {
       lastError = err as ApiError;
+      debugLog(
+        'warn',
+        'api',
+        `${label} attempt ${n + 1}/${extraAttempts + 1}: ${lastError.kind} after ${Date.now() - attemptAt} ms` +
+          (lastError.detail ? ` (${lastError.detail})` : ''),
+      );
       continue;
     }
 
+    const took = Date.now() - attemptAt;
+    if (took > SLOW_MS) debugLog('info', 'api', `${label}: ${res.status} after ${took} ms (slow)`);
     noteServerTime(res.headers.get('date'));
 
     if (res.ok) {
@@ -161,6 +176,11 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
     const body = await res.json().catch(() => ({}));
     const error = errorFromResponse(res.status, body);
+    debugLog(
+      res.status >= 500 ? 'error' : 'warn',
+      'api',
+      `${label}: HTTP ${res.status}${error.code ? ` ${error.code}` : ''} after ${took} ms`,
+    );
 
     if (!anonymous && !keepSessionOnAuthError && (res.status === 401 || error.locked)) {
       // Session token is dead server-side: revoked, expired, or device locked.
@@ -199,6 +219,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   }
 
   const error = lastError ?? new ApiError('offline', MESSAGES.offline);
+  debugLog('error', 'api', `${label}: gave up after ${Date.now() - startedAt} ms, ${error.kind}`);
   if (!silent) {
     if (error.isConnectionProblem) netStatus.reportOffline();
     else netStatus.reportServerError();

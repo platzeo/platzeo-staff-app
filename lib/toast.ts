@@ -5,6 +5,7 @@
  * is its own window and would cover the root host.
  */
 import { useSyncExternalStore } from 'react';
+import { debugLog } from './debug-log';
 
 export type ToastTone = 'error' | 'success' | 'info';
 
@@ -53,7 +54,11 @@ function show(tone: ToastTone, text: string, action?: ToastAction) {
 }
 
 export const toast = {
-  error: (text: string) => show('error', text),
+  error: (text: string) => {
+    // What staff saw, next to the requests behind it in the diagnostics log.
+    if (text) debugLog('info', 'toast', text);
+    show('error', text);
+  },
   /** `action` adds one button to the toast, e.g. to take the change back. */
   success: (text: string, action?: ToastAction) => show('success', text, action),
   info: (text: string) => show('info', text),

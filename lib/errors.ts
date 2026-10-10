@@ -35,11 +35,19 @@ export class ApiError extends Error {
   locked: boolean;
   /** Field errors of a 400 "Validation failed" answer, keyed by field. */
   fields: Record<string, string> | null;
+  /** What the runtime said about a failed request, for the diagnostics log. Never shown as the message. */
+  detail: string | null;
 
   constructor(
     kind: ErrorKind,
     message: string,
-    opts: { status?: number; code?: string | null; locked?: boolean; fields?: Record<string, string> | null } = {},
+    opts: {
+      status?: number;
+      code?: string | null;
+      locked?: boolean;
+      fields?: Record<string, string> | null;
+      detail?: string | null;
+    } = {},
   ) {
     super(message);
     this.name = 'ApiError';
@@ -48,6 +56,7 @@ export class ApiError extends Error {
     this.code = opts.code ?? null;
     this.locked = opts.locked ?? false;
     this.fields = opts.fields ?? null;
+    this.detail = opts.detail ?? null;
   }
 
   /** No answer from the server at all (no network, server down, timeout). */
@@ -254,10 +263,13 @@ export function errorFromResponse(status: number, body: unknown): ApiError {
 
 /** Build the error for a request that got no HTTP answer. */
 export function errorFromFailure(cause: unknown, timedOut: boolean): ApiError {
-  if (timedOut) return new ApiError('timeout', MESSAGES.timeout);
   const name = (cause as { name?: string } | null)?.name;
-  if (name === 'AbortError') return new ApiError('timeout', MESSAGES.timeout);
-  return new ApiError('offline', MESSAGES.offline);
+  const raw = (cause as { message?: string } | null)?.message;
+  const detail = [name, raw].filter(Boolean).join(': ') || null;
+  if (timedOut) return new ApiError('timeout', MESSAGES.timeout, { detail: 'no answer within the time limit' });
+  // Aborted without our timer: something else cancelled the request.
+  if (name === 'AbortError') return new ApiError('timeout', MESSAGES.timeout, { detail });
+  return new ApiError('offline', MESSAGES.offline, { detail });
 }
 
 /**

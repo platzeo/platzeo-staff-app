@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useMemo, useState } from 'react';
-import { Alert, AppState, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, AppState, Linking, Platform, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
 import { router, useIsFocused } from 'expo-router';
@@ -15,6 +15,7 @@ import { roleLabel } from '../../lib/auth';
 import { api } from '../../lib/api';
 import { apiBase, defaultApiBase, isValidApiBase, setDevApiBase } from '../../lib/config';
 import { todayISO } from '../../lib/dates';
+import { debugLogStore, formatEntry, useDebugLog } from '../../lib/debug-log';
 import { formatDateTime } from '../../lib/dates';
 import { haptics } from '../../lib/haptics';
 import { useLayout } from '../../lib/layout';
@@ -45,7 +46,7 @@ function tail(value: string | undefined, n = 6) {
   return value.length <= n ? value : `…${value.slice(-n)}`;
 }
 
-type SectionKey = 'look' | 'use' | 'notify' | 'device' | 'session' | 'app' | 'dev';
+type SectionKey = 'look' | 'use' | 'notify' | 'device' | 'session' | 'app' | 'diagnose' | 'dev';
 
 interface SectionDef {
   key: SectionKey;
@@ -263,6 +264,12 @@ export default function SettingsScreen() {
           </Pressable>
         </>
       ),
+    },
+    {
+      key: 'diagnose',
+      label: 'Diagnose',
+      hint: 'Verbindungsprobleme für den Support',
+      content: <DiagnoseLog appVersion={buildNumber ? `${appVersion} (${buildNumber})` : appVersion} />,
     },
   ];
 
@@ -668,6 +675,52 @@ function DevPushTools() {
   );
 }
 
+/** Entries shown on screen; sharing sends all of them. */
+const DIAGNOSE_SHOWN = 30;
+
+/**
+ * The latest failed and slow requests of this device (lib/debug-log.ts),
+ * newest first, and a way to send them to support.
+ */
+function DiagnoseLog({ appVersion }: { appVersion: string }) {
+  const styles = useStyles(makeStyles);
+  const entries = useDebugLog();
+  const shown = entries.slice(-DIAGNOSE_SHOWN).reverse();
+
+  function share() {
+    const head = `Platzeo Staff ${appVersion}, ${Platform.OS} ${Platform.Version}, Server ${apiBase()}`;
+    Share.share({ message: `${head}\n\n${debugLogStore.text() || 'Keine Einträge.'}` }).catch(() => {});
+  }
+
+  return (
+    <>
+      {shown.length ? (
+        <Text style={styles.logText} selectable testID="diagnose-log">
+          {shown.map(formatEntry).join('\n')}
+        </Text>
+      ) : (
+        <Text style={styles.note} testID="diagnose-empty">
+          Seit dem Start der App gab es keine Fehler bei der Verbindung zum Server.
+        </Text>
+      )}
+      <View style={styles.buttonRow}>
+        <Button variant="secondary" onPress={share} testID="diagnose-share">
+          Protokoll teilen
+        </Button>
+        {shown.length ? (
+          <Button variant="secondary" onPress={() => debugLogStore.clear()} testID="diagnose-clear">
+            Leeren
+          </Button>
+        ) : null}
+      </View>
+      <Text style={styles.note}>
+        Das Protokoll bleibt auf diesem Gerät und beginnt bei jedem Start der App neu. Es enthält keine
+        Gästedaten, nur Adressen der Anfragen, Antworten des Servers und Zeiten.
+      </Text>
+    </>
+  );
+}
+
 function Row({ label, value, testID }: { label: string; value: string; testID?: string }) {
   const styles = useStyles(makeStyles);
   return (
@@ -759,6 +812,12 @@ const makeStyles = (colors: Palette) =>
       fontSize: fontSize.xs,
       lineHeight: 18,
       color: colors.onSurfaceVariant,
+    },
+    logText: {
+      fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+      fontSize: 11,
+      lineHeight: 16,
+      color: colors.onSurface,
     },
     fieldLabel: {
       fontFamily: fonts.sansMedium,

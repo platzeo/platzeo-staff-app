@@ -28,6 +28,7 @@ import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import { router } from 'expo-router';
 import { request } from './api';
+import { debugLog } from './debug-log';
 import { ApiError, messageFor } from './errors';
 import { toast } from './toast';
 
@@ -95,6 +96,15 @@ const listeners = new Set<() => void>();
 let pairedRestaurantId: string | null = null;
 let syncRun = 0;
 let started = false;
+/**
+ * The token `deviceToken` last got from Android. `getDevicePushTokenAsync`
+ * also fires the push token event with the token it returns
+ * (expo-notifications, PushTokenModule.kt), so the listener has to tell a
+ * token it already has from one that Android replaced. Without that, every
+ * sync started the next one and the app sent the token about 60 times a
+ * second.
+ */
+let knownToken: string | null = null;
 
 function set(next: Partial<PushSnapshot>) {
   snapshot = { ...snapshot, ...next };
@@ -139,8 +149,11 @@ async function deviceToken(): Promise<string | null> {
   if (Platform.OS !== 'android') return null;
   try {
     const token = await withTimeout(Notifications.getDevicePushTokenAsync(), TOKEN_TIMEOUT_MS);
-    return typeof token.data === 'string' && token.data.length >= 20 ? token.data : null;
-  } catch {
+    const value = typeof token.data === 'string' && token.data.length >= 20 ? token.data : null;
+    if (value) knownToken = value;
+    return value;
+  } catch (err) {
+    debugLog('warn', 'push', `no device token: ${(err as Error)?.message ?? String(err)}`);
     return null;
   }
 }
@@ -245,6 +258,7 @@ async function sync({ ask }: { ask: 'never' | 'once' | 'now' }) {
     if (!current()) return;
     // A dead session is handled by the request itself (back to the login).
     if (err instanceof ApiError && err.status === 401) return;
+    debugLog('error', 'push', `sync failed: ${err instanceof ApiError ? `${err.kind} ${err.status}` : String(err)}`);
     set({ status: 'error', message: messageFor(err, 'Die Benachrichtigungen konnten nicht eingerichtet werden.') });
   }
 }
@@ -294,8 +308,13 @@ export const push = {
     });
     Notifications.addNotificationResponseReceivedListener(openFromResponse);
     // Android hands out a new token now and then: the server needs it.
-    Notifications.addPushTokenListener(() => {
-      if (pairedRestaurantId && snapshot.status !== 'off') void sync({ ask: 'never' });
+    // The event also follows every getDevicePushTokenAsync with the token
+    // just fetched; that one is already on its way to the server.
+    Notifications.addPushTokenListener((token) => {
+      if (!pairedRestaurantId || snapshot.status === 'off') return;
+      if (typeof token?.data === 'string' && token.data === knownToken) return;
+      debugLog('info', 'push', 'Android replaced the push token');
+      void sync({ ask: 'never' });
     });
   },
 
