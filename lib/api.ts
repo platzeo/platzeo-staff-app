@@ -325,6 +325,10 @@ export interface Reservation extends UpcomingReservation {
   bufferMinutes?: number | null;
   createdAt?: string;
   updatedAt?: string;
+  /** Cancelled out of a request: the restaurant turned it down. */
+  declined?: boolean;
+  /** Cancelled out of a request by the guest, or it ran out unconfirmed. */
+  withdrawn?: boolean;
 }
 
 export type TableShape = 'rect' | 'round';

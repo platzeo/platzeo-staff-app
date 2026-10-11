@@ -76,10 +76,19 @@ export function canFollow(from: ReservationStatus, to: ReservationStatus): boole
 /**
  * The way back the detail view offers for a status that was reached by
  * mistake, with the words on the button. Null when there is none.
+ *
+ * A cancelled request (declined by the restaurant, withdrawn by the guest or
+ * run out) never was a reservation: the server takes it back to an open
+ * request only, and answers 409 to "Bestätigt" (AO2-04).
  */
-export function wayBack(current: ReservationStatus): { to: ReservationStatus; label: string } | null {
+export function wayBack(
+  current: ReservationStatus,
+  request?: { declined?: boolean; withdrawn?: boolean },
+): { to: ReservationStatus; label: string } | null {
   switch (current) {
     case 'cancelled':
+      if (request?.declined) return { to: 'pending', label: 'Ablehnung zurücknehmen' };
+      if (request?.withdrawn) return { to: 'pending', label: 'Wieder als Anfrage öffnen' };
       return { to: 'confirmed', label: 'Absage zurücknehmen' };
     case 'no_show':
       return { to: 'confirmed', label: 'No-Show zurücknehmen' };

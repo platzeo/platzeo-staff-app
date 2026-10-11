@@ -202,7 +202,7 @@ export function ReservationDetailSheet({
           <View style={styles.statusLine} testID="reservation-status">
             <View style={[styles.dot, { backgroundColor: accent }]} />
             <Text style={[styles.statusText, { color: accent }]}>
-              {statusLabel(reservation.status)}
+              {reservation.declined ? 'Abgelehnt' : statusLabel(reservation.status)}
             </Text>
             {reservation.source ? (
               <Text style={styles.sourceText}>
@@ -291,7 +291,7 @@ function Footer({
 
   // A status reached by mistake can be taken back. Bringing a cancelled
   // reservation back is offered only to who may cancel.
-  const back = wayBack(r.status);
+  const back = wayBack(r.status, r);
   const mayGoBack = !!back && mayStatus && (r.status !== 'cancelled' || mayCancel);
   const backButton =
     back && mayGoBack ? (
