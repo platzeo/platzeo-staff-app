@@ -1,5 +1,5 @@
-import { ReactNode, RefObject, useCallback, useRef } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ReactNode, RefObject, useCallback, useRef, useState } from 'react';
+import { PixelRatio, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Pressable as GesturePressable } from 'react-native-gesture-handler';
 import ReanimatedSwipeable, {
   type SwipeableMethods,
@@ -73,6 +73,10 @@ export function UpcomingList({
   const styles = useStyles(makeStyles);
   const { density } = usePreferences();
   const compact = density === 'compact';
+  // A narrow pane (the tablet's in portrait, the calendar's day): the status
+  // goes under the name, so name, table and status are read in full
+  // instead of three cut columns (S2VT-05).
+  const [narrow, setNarrow] = useState(false);
   // Only one row is open at a time.
   const openRow = useRef<SwipeableMethods | null>(null);
 
@@ -98,7 +102,15 @@ export function UpcomingList({
   const today = todayISO();
 
   return (
-    <View style={[styles.list, compact && styles.listCompact]}>
+    <View
+      style={[styles.list, compact && styles.listCompact]}
+      onLayout={(e) => {
+        // Measured in the font's own units: at a larger system font the
+        // same pane holds fewer letters (S2VT-04).
+        const next = e.nativeEvent.layout.width / PixelRatio.getFontScale() < NARROW_BELOW;
+        if (next !== narrow) setNarrow(next);
+      }}
+    >
       {items.map((r) => {
         const late = isLate(r);
         const accent = late ? colors.error : reservationStatusColor(colors, r.status);
@@ -155,17 +167,24 @@ export function UpcomingList({
               <Text style={styles.timeText}>{formatTime(r.time)}</Text>
             </View>
             <View style={styles.main}>
-              <Text style={styles.name} numberOfLines={1}>
+              <Text style={styles.name} numberOfLines={narrow ? 2 : 1}>
                 {name}
               </Text>
-              <Text style={styles.meta} numberOfLines={1}>
+              <Text style={styles.meta} numberOfLines={narrow ? 2 : 1}>
                 {r.partySize} Pers.{'  ·  '}
                 {where}
               </Text>
+              {narrow ? (
+                <Text style={[styles.statusBelow, { color: accent }]} numberOfLines={1}>
+                  {status}
+                </Text>
+              ) : null}
             </View>
-            <Text style={[styles.status, { color: accent }]} numberOfLines={1}>
-              {status}
-            </Text>
+            {narrow ? null : (
+              <Text style={[styles.status, { color: accent }]} numberOfLines={1}>
+                {status}
+              </Text>
+            )}
           </Pressable>
         );
 
@@ -203,6 +222,9 @@ export function UpcomingList({
     </View>
   );
 }
+
+/** Below this width (in dp at font scale 1) a row puts its status under the name. */
+const NARROW_BELOW = 340;
 
 interface SwipeAction {
   label: string;
@@ -357,6 +379,11 @@ const makeStyles = (colors: Palette) =>
       fontFamily: fonts.sans,
       fontSize: fontSize.xs,
       color: colors.onSurfaceVariant,
+      marginTop: 2,
+    },
+    statusBelow: {
+      fontFamily: fonts.sansSemibold,
+      fontSize: fontSize.xs,
       marginTop: 2,
     },
     status: {
