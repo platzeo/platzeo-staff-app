@@ -6,7 +6,7 @@
  */
 import { useCallback, useState } from 'react';
 import { Alert } from 'react-native';
-import { api, guestName, Reservation, ReservationStatus, statusLabel, UpcomingReservation } from './api';
+import { api, guestName, isDeclined, Reservation, ReservationStatus, statusLabel, UpcomingReservation } from './api';
 import { useAuth } from './auth-context';
 import { formatTime } from './dates';
 import { messageFor } from './errors';
@@ -83,11 +83,11 @@ export function canFollow(from: ReservationStatus, to: ReservationStatus): boole
  */
 export function wayBack(
   current: ReservationStatus,
-  request?: { declined?: boolean; withdrawn?: boolean },
+  request?: { declined?: boolean; withdrawn?: boolean; declinedAt?: string | null },
 ): { to: ReservationStatus; label: string } | null {
   switch (current) {
     case 'cancelled':
-      if (request?.declined) return { to: 'pending', label: 'Ablehnung zurücknehmen' };
+      if (request && isDeclined({ status: current, ...request })) return { to: 'pending', label: 'Ablehnung zurücknehmen' };
       if (request?.withdrawn) return { to: 'pending', label: 'Wieder als Anfrage öffnen' };
       return { to: 'confirmed', label: 'Absage zurücknehmen' };
     case 'no_show':
@@ -135,7 +135,7 @@ export function useReservationActions(onChanged?: (updated: Reservation) => void
             canFollow(status, previous) &&
             can(PERMISSION.reservationsStatus) &&
             (status !== 'cancelled' || can(PERMISSION.reservationsCancel));
-          const done = updated.declined ? DECLINED_MESSAGE : (DONE_MESSAGE[status] ?? 'Gespeichert.');
+          const done = isDeclined(updated) ? DECLINED_MESSAGE : (DONE_MESSAGE[status] ?? 'Gespeichert.');
           toast.success(
             `${done}${told}`,
             undoable

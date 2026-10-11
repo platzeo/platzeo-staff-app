@@ -134,7 +134,7 @@ export function TableInfoSheet({
                   title={guestName(partition.current.guest)}
                   lines={
                     partition.current.date < todayISO()
-                      ? [formatSince(partition.current.date, partition.current.time), slot(partition.current)[1]]
+                      ? [formatSince(partition.current), slot(partition.current)[1]]
                       : slot(partition.current)
                   }
                   note={partition.current.notes}
@@ -174,7 +174,7 @@ export function TableInfoSheet({
                     'Tisch freigeben?',
                     `Der Besuch von ${guestName(seated.guest)} (${
                       seated.partySize === 1 ? '1 Person' : `${seated.partySize} Personen`
-                    }, ${formatSince(seated.date, seated.time)}) wird damit abgeschlossen.`,
+                    }, ${formatSince(seated)}) wird damit abgeschlossen.`,
                     [
                       { text: 'Abbrechen', style: 'cancel' },
                       { text: 'Freigeben', onPress: () => onChangeStatus(table.id, s) },

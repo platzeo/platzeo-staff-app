@@ -148,7 +148,7 @@ export default function HandoverScreen() {
         (r) =>
           `${r.table ? tableLabel(r.table.name) : 'Ohne Tisch'}: ${guestName(r.guest)}, ${
             r.partySize
-          } Pers., ${formatSince(r.date, r.time)}`,
+          } Pers., ${formatSince(r)}`,
       ),
       notes: summary.notes.map((r) => ({
         who: `${formatTime(r.time)} ${guestName(r.guest)}`,

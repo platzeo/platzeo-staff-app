@@ -17,7 +17,7 @@
  * table or a reservation (see the findings of staff round 2).
  */
 import { guestName, tableLabel, type Reservation, type Table } from './api';
-import { formatSince, formatTime, minutesUntil } from './dates';
+import { formatSince, formatTime, minutesUntil, seatedMoment } from './dates';
 
 export type TableAlertKind = 'overtime' | 'needed' | 'late' | 'blocked';
 
@@ -78,7 +78,9 @@ export function tableAlerts(reservations: Reservation[], tables: Table[]): Table
   const waiting = reservations.filter((r) => r.status === 'confirmed' || r.status === 'pending');
 
   for (const r of seated) {
-    const sitting = -minutesUntil(r.date, r.time);
+    // Since the party sat down when the server says so (S3DB-03).
+    const since = seatedMoment(r);
+    const sitting = -minutesUntil(since.date, since.time);
     const planned = r.durationMinutes ?? DEFAULT_DURATION_MIN;
     const ids = tablesOf(r);
 
@@ -94,7 +96,7 @@ export function tableAlerts(reservations: Reservation[], tables: Table[]): Table
         key: `needed-${r.id}`,
         kind: 'needed',
         title: `${nameOf(r)} wird um ${formatTime(next.w.time)} Uhr gebraucht`,
-        detail: `Am Tisch: ${guestName(r.guest)} ${formatSince(r.date, r.time)}. Danach: ${guestName(
+        detail: `Am Tisch: ${guestName(r.guest)} ${formatSince(r)}. Danach: ${guestName(
           next.w.guest,
         )}, ${persons(next.w.partySize)}.`,
         reservationId: r.id,

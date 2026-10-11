@@ -19,6 +19,7 @@ import { ErrorState, Skeleton } from '../ui/states';
 import {
   api,
   guestName,
+  isDeclined,
   realEmail,
   Reservation,
   ReservationStatus,
@@ -202,7 +203,7 @@ export function ReservationDetailSheet({
           <View style={styles.statusLine} testID="reservation-status">
             <View style={[styles.dot, { backgroundColor: accent }]} />
             <Text style={[styles.statusText, { color: accent }]}>
-              {reservation.declined ? 'Abgelehnt' : statusLabel(reservation.status)}
+              {isDeclined(reservation) ? 'Abgelehnt' : statusLabel(reservation.status)}
             </Text>
             {reservation.source ? (
               <Text style={styles.sourceText}>

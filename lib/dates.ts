@@ -117,11 +117,29 @@ export function formatDateRelative(iso: string): string {
 }
 
 /**
+ * When a party sat down: `seatedAt` as the server records it (S3DB-03),
+ * in the restaurant's zone. A server without that field, and a party seated
+ * before it existed, has none: then the reserved date and time.
+ */
+export function seatedMoment(r: { date: string; time: string; seatedAt?: string | null }): {
+  date: string;
+  time: string;
+} {
+  if (r.seatedAt) {
+    const at = new Date(r.seatedAt);
+    if (!Number.isNaN(at.getTime())) return { date: instantToISODate(at), time: formatInstantTime(at) };
+  }
+  return { date: r.date, time: r.time };
+}
+
+/**
  * Since when a party sits: "seit 22:30 Uhr", for a party of the evening
  * before "seit gestern 22:30 Uhr", for an older one "seit Mi., 07.10.,
- * 22:30 Uhr". The time is the reservation's; the server keeps no other.
+ * 22:30 Uhr". Pass the row: its `seatedAt` when the server sends one,
+ * otherwise its reserved date and time.
  */
-export function formatSince(date: string, time: string): string {
+export function formatSince(r: { date: string; time: string; seatedAt?: string | null }): string {
+  const { date, time } = seatedMoment(r);
   const today = todayISO();
   const at = `${formatTime(time)} Uhr`;
   if (date >= today) return `seit ${at}`;

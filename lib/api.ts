@@ -333,6 +333,22 @@ export interface Reservation extends UpcomingReservation {
   declined?: boolean;
   /** Cancelled out of a request by the guest, or it ran out unconfirmed. */
   withdrawn?: boolean;
+  /** When the party sat down (ISO instant); null or absent from an older server. */
+  seatedAt?: string | null;
+  /** When the visit was completed (ISO instant). */
+  completedAt?: string | null;
+  /** When the restaurant declined the request (ISO instant). */
+  declinedAt?: string | null;
+}
+
+/**
+ * A cancelled request the restaurant turned down. The server says so in
+ * `declined`; one that sends only `declinedAt` is read from that.
+ */
+export function isDeclined(r: { status: string; declined?: boolean; declinedAt?: string | null }): boolean {
+  if (r.status !== 'cancelled') return false;
+  if (typeof r.declined === 'boolean') return r.declined;
+  return !!r.declinedAt;
 }
 
 export type TableShape = 'rect' | 'round';
