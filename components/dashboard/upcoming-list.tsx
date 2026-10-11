@@ -167,7 +167,7 @@ export function UpcomingList({
               <Text style={styles.timeText}>{formatTime(r.time)}</Text>
             </View>
             <View style={styles.main}>
-              <Text style={styles.name} numberOfLines={narrow ? 2 : 1}>
+              <Text style={styles.name} numberOfLines={2}>
                 {name}
               </Text>
               <Text style={styles.meta} numberOfLines={narrow ? 2 : 1}>
