@@ -9,6 +9,7 @@ import { netStatus } from './net-status';
 import { request } from './api';
 import {
   clearSession,
+  clearSessionIfStill,
   DEVICE_FINGERPRINT_KEY,
   DEVICE_INFO_KEY,
   PERMISSIONS_KEY,
@@ -95,6 +96,11 @@ export interface Restaurant {
    * refused (403 RESTAURANT_ARCHIVED). Only a newer server sends it.
    */
   archived?: boolean;
+  /**
+   * The restaurant's colour, `#rrggbb`, or null for none. Sent with the
+   * session since R2-02; undefined from an older server.
+   */
+  primaryColor?: string | null;
 }
 
 export interface Device {
@@ -283,15 +289,16 @@ export async function validateSession(): Promise<Session | null> {
     if (res.status === 401) {
       // The server says why: signed out, expired, removed from the team.
       const body = await res.json().catch(() => ({}));
+      // A login made while this check was under way keeps its session (S2P2-02).
+      if (!(await clearSessionIfStill(sessionToken))) return getStoredSession();
       lastEndReason = body?.reason ?? null;
-      await clearSession();
       return null;
     }
 
     if (res.status === 403) {
       const body = await res.json().catch(() => ({}));
       if (body?.locked === true || body?.revoked === true || body?.code === 'DEVICE_LOCKED') {
-        await clearSession();
+        if (!(await clearSessionIfStill(sessionToken))) return getStoredSession();
         throw new DeviceLockedError();
       }
       // Some other 403: keep the session so the per-request error can be

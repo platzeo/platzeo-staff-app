@@ -21,6 +21,17 @@ export async function getSessionToken(): Promise<string | null> {
 }
 
 /**
+ * Clear the session only while it is still the one `token` belongs to. A
+ * refusal of an old token must not wipe a login made in the meantime
+ * (S2P2-02). True when it cleared.
+ */
+export async function clearSessionIfStill(token: string | null): Promise<boolean> {
+  if (token === null || (await getSessionToken()) !== token) return false;
+  await clearSession();
+  return true;
+}
+
+/**
  * Clear the session (logout). The device fingerprint is preserved so that the
  * next login re-uses the same device record.
  */

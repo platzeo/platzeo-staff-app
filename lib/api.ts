@@ -1,5 +1,5 @@
 import { apiBase } from './config';
-import { clearSession, getSessionToken } from './session-store';
+import { clearSessionIfStill, getSessionToken } from './session-store';
 import { noteServerTime } from './clock';
 import { debugLog, noteRequest } from './debug-log';
 import { ApiError, errorFromFailure, errorFromResponse, MESSAGES, sessionEndMessage } from './errors';
@@ -186,9 +186,13 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       // Session token is dead server-side: revoked, expired, or device locked.
       // Forget it locally and let the auth provider bounce the user to /login.
       if (!silent) netStatus.reportSuccess();
+      // A login made while this request was under way (a new code scanned
+      // after the old session ended) has its own token: the answer to the
+      // old one must not wipe it (S2P2-02).
+      if (token === null || (await getSessionToken()) !== token) throw error;
       const why = error.locked ? { locked: true, reason: null } : await whySessionEnded(token);
       const locked = why.locked;
-      await clearSession().catch(() => {});
+      if (!(await clearSessionIfStill(token).catch(() => false))) throw error;
       sessionLostHandler?.({
         status: res.status,
         locked,
