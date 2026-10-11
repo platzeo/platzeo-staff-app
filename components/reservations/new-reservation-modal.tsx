@@ -8,6 +8,8 @@ import {
   api,
   AvailabilityTable,
   AvailabilityCombination,
+  guestName,
+  KnownGuest,
   ReservationStatus,
   Shift,
   Tag,
@@ -18,6 +20,8 @@ import { toast } from '../../lib/toast';
 import { appEvents } from '../../lib/events';
 import { haptics } from '../../lib/haptics';
 import { useLayout } from '../../lib/layout';
+import { useAuth } from '../../lib/auth-context';
+import { PERMISSION } from '../../lib/permissions';
 import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles } from '../../lib/theme-context';
 import { todayISO } from '../../lib/dates';
@@ -88,6 +92,11 @@ export function NewReservationModal({
   // Opening hours, for the warnings. Null until loaded or when the device
   // may not read them: then nothing is said about opening hours.
   const [shifts, setShifts] = useState<Shift[] | null>(null);
+  // The guest the typed address belongs to, like the web form (R2-06).
+  const [knownGuest, setKnownGuest] = useState<KnownGuest | null>(null);
+  const { can } = useAuth();
+  const canLookUp = can(PERMISSION.guestsRead);
+  const lookUpRun = useRef(0);
 
   const lastNameRef = useRef<TextInput>(null);
   const emailRef = useRef<TextInput>(null);
@@ -99,7 +108,10 @@ export function NewReservationModal({
 
   useEffect(() => {
     if (!visible) return;
-    setDate(initialDate && initialDate >= todayISO() ? initialDate : todayISO());
+    // A day in the past is allowed (an entry made after the fact); the
+    // warnings say so before it is saved.
+    setDate(initialDate ?? todayISO());
+    setKnownGuest(null);
     setTime('19:00');
     setPartySize(2);
     setFirstName('');
@@ -198,6 +210,27 @@ export function NewReservationModal({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tables, combos, loadingTables]);
+
+  async function lookUpGuest() {
+    const run = ++lookUpRun.current;
+    const typed = email.trim();
+    if (!canLookUp || !validateEmail(typed)) {
+      setKnownGuest(null);
+      return;
+    }
+    const found = await api.guestByEmail(typed).catch(() => null);
+    if (run === lookUpRun.current) setKnownGuest(found);
+  }
+
+  const knownName = knownGuest ? guestName(knownGuest, '') : '';
+  const sameName = (a: string, b: string | null) => a.trim().toLowerCase() === (b ?? '').trim().toLowerCase();
+  const nameDiffers =
+    !!knownGuest &&
+    (firstName.trim() !== '' || lastName.trim() !== '') &&
+    !(sameName(firstName, knownGuest.firstName) && sameName(lastName, knownGuest.lastName));
+  const visits = knownGuest?.reservationCount ?? 0;
+  const visitsText = `${visits} ${visits === 1 ? 'Reservierung' : 'Reservierungen'}`;
+  const noShows = knownGuest?.noShowCount ?? 0;
 
   function validate() {
     const errs: Record<string, string> = {};
@@ -343,7 +376,6 @@ export function NewReservationModal({
         value={date}
         onChange={setDate}
         today={today}
-        minDate={today}
         error={fieldErrors.date}
         testID="new-reservation-date"
       />
@@ -400,7 +432,11 @@ export function NewReservationModal({
         ref={emailRef}
         label="E-Mail (oder Telefon)"
         value={email}
-        onChangeText={setEmail}
+        onChangeText={(v) => {
+          setEmail(v);
+          if (knownGuest) setKnownGuest(null);
+        }}
+        onBlur={() => void lookUpGuest()}
         keyboardType="email-address"
         autoCapitalize="none"
         autoCorrect={false}
@@ -411,6 +447,34 @@ export function NewReservationModal({
         submitBehavior="submit"
         testID="field-email"
       />
+      {knownGuest ? (
+        <View style={styles.known} testID="known-guest">
+          {nameDiffers ? (
+            <>
+              <Text style={styles.knownText}>
+                Diese E-Mail-Adresse gehört zu {knownName || 'einem Gast'} ({visitsText}). Die Reservierung wird
+                diesem Gast zugeordnet, sein Name bleibt.
+              </Text>
+              <Button
+                variant="ghost"
+                size="sm"
+                onPress={() => {
+                  setFirstName(knownGuest.firstName ?? '');
+                  setLastName(knownGuest.lastName ?? '');
+                }}
+                testID="known-guest-take-name"
+              >
+                Namen des Gastes übernehmen
+              </Button>
+            </>
+          ) : (
+            <Text style={styles.knownText}>
+              Bekannter Gast: {visitsText} bisher
+              {noShows > 0 ? `, ${noShows} ${noShows === 1 ? 'No-Show' : 'No-Shows'}` : ''}.
+            </Text>
+          )}
+        </View>
+      ) : null}
       <Input
         ref={phoneRef}
         label="Telefon (oder E-Mail)"
@@ -537,6 +601,18 @@ const makeStyles = (colors: Palette) =>
       borderRadius: borderRadius.sm,
       padding: spacing.sm + 4,
       gap: spacing.xs,
+    },
+    known: {
+      backgroundColor: colors.surfaceContainerLow,
+      borderRadius: borderRadius.sm,
+      padding: spacing.sm + 4,
+      gap: spacing.xs,
+      alignItems: 'flex-start',
+    },
+    knownText: {
+      fontFamily: fonts.sans,
+      fontSize: fontSize.sm,
+      color: colors.onSurface,
     },
     noticeText: {
       fontFamily: fonts.sans,

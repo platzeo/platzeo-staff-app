@@ -321,6 +321,16 @@ export interface UpcomingReservation {
   } | null;
 }
 
+/** A guest the new-reservation form found by the typed address (R2-06). */
+export interface KnownGuest {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+  email: string | null;
+  reservationCount?: number;
+  noShowCount?: number;
+}
+
 export interface Reservation extends UpcomingReservation {
   guestId?: string | null;
   tableId?: string | null;
@@ -882,6 +892,15 @@ export const api = {
     };
   },
   guests: () => request<Guest[]>('/api/admin/guests'),
+  /**
+   * The guest with exactly this address, or null. An older server ignores
+   * `email` and sends its whole list; the exact match is picked from it.
+   */
+  guestByEmail: async (email: string): Promise<KnownGuest | null> => {
+    const wanted = email.trim().toLowerCase();
+    const rows = await request<KnownGuest[]>(`/api/admin/guests?email=${encodeURIComponent(wanted)}`, { silent: true });
+    return (Array.isArray(rows) ? rows : []).find((g) => g.email?.toLowerCase() === wanted) ?? null;
+  },
   guest: (id: string) => request<GuestDetail>(`/api/admin/guests/${id}`),
   /** Needs `guests.update`. */
   updateGuest: (id: string, input: { notes?: string | null }) =>
