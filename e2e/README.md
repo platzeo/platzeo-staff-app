@@ -100,6 +100,18 @@ five `<meta-data>` lines in the manifest (default icon, colour and the
 channel `reservations` for Firebase and for local notifications). The same
 files were put into `android/` by hand from a prebuild of a copy.
 
+`android.blockedPermissions` in `app.json` takes out what libraries ask for
+and the app does not use: `RECEIVE_BOOT_COMPLETED` (expo-notifications, for
+notifications scheduled for later; the app schedules none), the install
+referrer (expo-application) and the 16 launcher badge permissions of
+ShortcutBadger (the app sets no badge number). The merged manifest keeps
+`CAMERA`, `INTERNET`, `VIBRATE`, `POST_NOTIFICATIONS`,
+`com.google.android.c2dm.permission.RECEIVE`, `WAKE_LOCK`,
+`ACCESS_NETWORK_STATE` and androidx's
+`com.platzeo.staff.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. To read it
+from an APK:
+`"$ANDROID_HOME/build-tools/36.0.0/aapt.exe" dump permissions <apk>`.
+
 A native change goes into `app.json` or a plugin first, and into `android/`
 by hand second, so the two stay the same. Do not run `expo prebuild` in this
 folder on the machine that holds the signing configuration: it rewrites
