@@ -118,11 +118,18 @@ function BrandSync() {
   const { setBrandColor } = useTheme();
   const userId = user?.id ?? null;
   const restaurantId = restaurant?.id ?? null;
+  // The session carries the colour (R2-02); an older server does not, and
+  // then the restaurant is read as before.
+  const sessionColor = restaurant?.primaryColor;
 
   useEffect(() => {
     if (loading) return;
     if (!userId) {
       setBrandColor(null);
+      return;
+    }
+    if (sessionColor !== undefined) {
+      setBrandColor(sessionColor);
       return;
     }
     let cancelled = false;
@@ -137,7 +144,7 @@ function BrandSync() {
     return () => {
       cancelled = true;
     };
-  }, [userId, restaurantId, loading, setBrandColor]);
+  }, [userId, restaurantId, sessionColor, loading, setBrandColor]);
 
   return null;
 }
