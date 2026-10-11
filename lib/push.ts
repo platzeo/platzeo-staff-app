@@ -105,6 +105,8 @@ let started = false;
  * second.
  */
 let knownToken: string | null = null;
+/** The last `deviceToken` call ran out of time (Google slow), rather than being refused. */
+let tokenTimedOut = false;
 
 function set(next: Partial<PushSnapshot>) {
   snapshot = { ...snapshot, ...next };
@@ -146,6 +148,7 @@ async function deviceToken(): Promise<string | null> {
     const fake = await SecureStore.getItemAsync(DEV_TOKEN_KEY).catch(() => null);
     if (fake) return fake;
   }
+  tokenTimedOut = false;
   if (Platform.OS !== 'android') return null;
   try {
     const token = await withTimeout(Notifications.getDevicePushTokenAsync(), TOKEN_TIMEOUT_MS);
@@ -153,6 +156,7 @@ async function deviceToken(): Promise<string | null> {
     if (value) knownToken = value;
     return value;
   } catch (err) {
+    tokenTimedOut = (err as Error)?.message === 'timeout';
     debugLog('warn', 'push', `no device token: ${(err as Error)?.message ?? String(err)}`);
     return null;
   }
@@ -180,6 +184,19 @@ async function fetchPreferences(): Promise<PushPreferences | null> {
     silent: true,
   });
   return body?.preferences ?? null;
+}
+
+/** Deletes the token the server still holds for this device, if any. Best effort. */
+async function dropStaleToken() {
+  try {
+    const status = await fetchTokenStatus();
+    if (status?.registered) {
+      await request<unknown>('/api/admin/staff-app/push/token', { method: 'DELETE', silent: true });
+      debugLog('info', 'push', 'removed the token the server still had');
+    }
+  } catch {
+    // Tried again at the next sync.
+  }
 }
 
 async function systemPermission(): Promise<{ granted: boolean; canAskAgain: boolean }> {
@@ -217,6 +234,11 @@ async function sync({ ask }: { ask: 'never' | 'once' | 'now' }) {
     const token = await deviceToken();
     if (!current()) return;
     if (!token) {
+      // The device has no token any more (Google services removed, the dev
+      // test token taken away): the server must not keep the old one
+      // (S2SC-08). A token that is only slow to come keeps its row.
+      if (!tokenTimedOut) await dropStaleToken();
+      if (!current()) return;
       set({ status: 'no-device-setup', message: null });
       return;
     }
