@@ -10,7 +10,7 @@ import { SearchBox } from '../../components/ui/search-box';
 import { Sheet } from '../../components/ui/sheet';
 import { EmptyState, ErrorState, NoAccessState, Skeleton, SkeletonRows } from '../../components/ui/states';
 import { TwoPane } from '../../components/ui/two-pane';
-import { api, Guest, GuestDetail, guestName, realEmail, statusLabel, tableLabel } from '../../lib/api';
+import { api, Guest, GuestDetail, guestName, partyLabel, realEmail, statusLabel, tableLabel } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
 import { formatDateRelative, formatTime } from '../../lib/dates';
 import { messageFor } from '../../lib/errors';
@@ -374,9 +374,9 @@ function GuestSheet({
                       key={v.id}
                       onPress={() => onOpenReservation(v.id)}
                       accessibilityRole="button"
-                      accessibilityLabel={`${formatDateRelative(v.date)}, ${formatTime(v.time)} Uhr, ${
-                        v.partySize
-                      } Personen, ${statusLabel(v.status)}`}
+                      accessibilityLabel={`${formatDateRelative(v.date)}, ${formatTime(v.time)} Uhr, ${partyLabel(
+                        v.partySize,
+                      )}, ${statusLabel(v.status)}`}
                       testID={`guest-visit-${v.id}`}
                       style={({ pressed }) => [
                         styles.visit,

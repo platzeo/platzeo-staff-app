@@ -11,6 +11,7 @@ import { borderRadius, fonts, fontSize, reservationStatusColor, spacing, type Pa
 import { useStyles, useTheme } from '../../lib/theme-context';
 import {
   guestName,
+  partyLabel,
   statusLabel,
   tableLabel,
   type ReservationStatus,
@@ -130,7 +131,7 @@ export function UpcomingList({
             accessibilityState={{ selected }}
             accessibilityLabel={`${otherDay ? `${formatDateRelative(r.date)}, ` : ''}${formatTime(
               r.time,
-            )} Uhr, ${name}, ${r.partySize} Personen, ${where}, ${status}`}
+            )} Uhr, ${name}, ${partyLabel(r.partySize)}, ${where}, ${status}`}
             // The same actions for people who cannot swipe (TalkBack).
             accessibilityActions={[
               ...(forwardOk && forward ? [{ name: 'activate-forward', label: ACTION_LABEL[forward] }] : []),

@@ -16,6 +16,7 @@ import {
   api,
   formatPriceCents,
   guestName,
+  partyLabel,
   priceLabelFor,
   realEmail,
   Resource,
@@ -355,7 +356,7 @@ function BookingList({
             onPress={() => onSelect(b.id)}
             accessibilityRole="button"
             accessibilityState={{ selected: b.id === selectedId }}
-            accessibilityLabel={`${title}, ${when}, ${who}, ${b.partySize} Personen, ${statusLabel(b.status)}`}
+            accessibilityLabel={`${title}, ${when}, ${who}, ${partyLabel(b.partySize)}, ${statusLabel(b.status)}`}
             testID={`booking-${b.id}`}
             style={({ pressed }) => [
               styles.item,
