@@ -4,7 +4,7 @@
     "slug": "platzeo-staff",
     "version": "1.1.0",
     "orientation": "default",
-    "scheme": ["platzeo-staff", "com.platzeo.staff"],
+    "scheme": "platzeo-staff",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
@@ -84,7 +84,8 @@
       ],
       "./plugins/with-back-to-background",
       "./plugins/with-app-background",
-      "./plugins/with-debug-overlay-permission"
+      "./plugins/with-debug-overlay-permission",
+      "./plugins/with-package-scheme"
     ]
   }
 }
