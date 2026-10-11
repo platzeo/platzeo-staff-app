@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { StatusBar } from 'expo-status-bar';
@@ -71,6 +71,14 @@ export default function GuestCheckinScreen() {
   const [seating, setSeating] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [manualCode, setManualCode] = useState('');
+  const manualInput = useRef<TextInput>(null);
+  // "Code eingeben" means typing: the cursor goes into the field once the
+  // sheet stands (S2SF-03). Focusing during the slide-in was ignored.
+  useEffect(() => {
+    if (!manualOpen) return;
+    const timer = setTimeout(() => manualInput.current?.focus(), 400);
+    return () => clearTimeout(timer);
+  }, [manualOpen]);
 
   const back = () => goBack('/(admin)/dashboard');
   const reset = () => {
@@ -196,6 +204,7 @@ export default function GuestCheckinScreen() {
       }
     >
       <Input
+        ref={manualInput}
         label="Code oder Link"
         value={manualCode}
         onChangeText={setManualCode}
@@ -282,15 +291,22 @@ export default function GuestCheckinScreen() {
   // other. The camera is not needed until "Weiterer Code".
   if (outcome?.kind === 'loyalty') {
     return (
-      <View style={styles.noCamera}>
+      // The status bar's height is outside the scrolling area, so a scrolled
+      // card ends below the clock instead of running through it (S2P2-01).
+      <View
+        style={[
+          styles.noCamera,
+          { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right },
+        ]}
+      >
         <ScrollView
           contentContainerStyle={[
             styles.cardScreen,
             {
-              paddingTop: insets.top + spacing.lg,
+              paddingTop: spacing.lg,
               paddingBottom: insets.bottom + spacing.lg,
-              paddingLeft: insets.left + spacing.md,
-              paddingRight: insets.right + spacing.md,
+              paddingLeft: spacing.md,
+              paddingRight: spacing.md,
             },
           ]}
           keyboardShouldPersistTaps="handled"
