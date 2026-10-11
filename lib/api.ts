@@ -1025,6 +1025,11 @@ export interface LoyaltyReward {
  * activity bookings too. The verbs on the buttons match: "Absagen" leads to
  * "Abgesagt", "Besuch abschließen" to "Abgeschlossen".
  */
+/** "1 Person", "4 Personen": for text and for what a screen reader says (S2P2-03). */
+export function partyLabel(n: number): string {
+  return n === 1 ? '1 Person' : `${n} Personen`;
+}
+
 export function statusLabel(s: ReservationStatus | ResourceBookingStatus | string) {
   switch (s) {
     case 'confirmed':
