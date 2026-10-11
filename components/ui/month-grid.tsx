@@ -133,7 +133,9 @@ export function MonthGrid({
                   style={({ pressed }) => [
                     styles.cell,
                     { height: cellHeight, backgroundColor: background },
-                    isToday && !isSelected && { borderColor: colors.accent },
+                    // Today stands out in both themes, also next to the busiest day
+                    // (S2VT-10: a thin outline was faint in dark).
+                    isToday && !isSelected && { borderColor: colors.accent, borderWidth: 3 },
                     disabled && { opacity: 0.35 },
                     pressed && { opacity: 0.75 },
                   ]}

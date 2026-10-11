@@ -129,13 +129,7 @@ export default function CalendarScreen() {
               }}
               testID="day-sheet"
               title={selectedDate ? formatDateFull(selectedDate, true) : ''}
-              subtitle={
-                day.status === 'ready'
-                  ? day.data?.length === 1
-                    ? '1 Reservierung'
-                    : `${day.data?.length ?? 0} Reservierungen`
-                  : undefined
-              }
+              subtitle={day.status === 'ready' ? daySubtitle(day.data ?? []) : undefined}
               footer={
                 selectedDate && selectedDate >= today && mayCreate ? (
                   <Button onPress={() => setNewOpen(true)} variant="primary" fullWidth testID="day-new-reservation">
@@ -240,6 +234,19 @@ export default function CalendarScreen() {
       </TwoPane>
     </Screen>
   );
+}
+
+/**
+ * The number of a day as its cell shows it: without cancelled and no-show
+ * reservations (the server's summary). Those are listed too and named apart,
+ * so the cell and the pane say the same (S2VT-10).
+ */
+function daySubtitle(rows: Reservation[]): string {
+  const ended = rows.filter((r) => r.status === 'cancelled' || r.status === 'no_show').length;
+  const active = rows.length - ended;
+  const main = active === 1 ? '1 Reservierung' : `${active} Reservierungen`;
+  if (!ended) return main;
+  return `${main}, dazu ${ended} abgesagt oder nicht erschienen`;
 }
 
 const makeStyles = (colors: Palette) =>
