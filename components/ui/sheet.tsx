@@ -72,6 +72,9 @@ export function Sheet(props: SheetProps) {
   return inPane ? <PaneSheet {...props} /> : <ModalSheet {...props} />;
 }
 
+/** Below this height (dp) a pane scrolls its buttons with the content. */
+const SHORT_PANE = 560;
+
 function PaneSheet({
   visible,
   onClose,
@@ -94,6 +97,11 @@ function PaneSheet({
   // whatever lies below its top edge.
   const [bottomY, setBottomY] = useState(0);
   const keyboardOverlap = useKeyboardOverlap(bottomY);
+  // A short pane (a small tablet on its side) scrolls its buttons with the
+  // content, as a phone on its side does: fixed, three buttons left four
+  // lines of a reservation (S2VT-09).
+  const [paneHeight, setPaneHeight] = useState(0);
+  const footerScrolls = scrollable && !!footer && paneHeight > 0 && paneHeight < SHORT_PANE;
 
   // Android Back closes what is open in the pane before it leaves the
   // screen, like it closes a sheet on a phone.
@@ -129,6 +137,8 @@ function PaneSheet({
         rootRef.current?.measure((_x, _y, _w, h, _pageX, pageY) => {
           const next = Math.round(pageY + h);
           if (Math.abs(next - bottomY) > 1) setBottomY(next);
+          // The pane's own height; the keyboard's padding does not change it.
+          if (Math.abs(Math.round(h) - paneHeight) > 1) setPaneHeight(Math.round(h));
         });
       }}
     >
@@ -176,11 +186,12 @@ function PaneSheet({
           testID={`${testID}-scroll`}
         >
           {children}
+          {footerScrolls ? <View style={styles.footerInline}>{footer}</View> : null}
         </ScrollView>
       ) : (
         <View style={[styles.bodyPadding, { flex: 1 }]}>{children}</View>
       )}
-      {footer ? (
+      {footer && !footerScrolls ? (
         <View
           style={[
             styles.footer,
