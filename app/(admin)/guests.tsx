@@ -111,7 +111,7 @@ export default function GuestsScreen() {
           <SearchBox
             value={search}
             onChangeText={setSearch}
-            placeholder="Name, E-Mail, Telefon"
+            placeholder={['Name, E-Mail, Telefon', 'Name, Telefon', 'Suchen']}
             label="Gäste durchsuchen"
             testID="guests-search"
           />

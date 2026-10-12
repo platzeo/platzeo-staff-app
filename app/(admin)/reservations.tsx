@@ -219,7 +219,11 @@ export default function ReservationsScreen() {
       <SearchBox
         value={search}
         onChangeText={setSearch}
-        placeholder={seesContacts ? 'Name, E-Mail, Telefon, Tisch' : 'Name oder Tisch'}
+        placeholder={
+          seesContacts
+            ? ['Name, E-Mail, Telefon, Tisch', 'Name, Telefon, Tisch', 'Gast oder Tisch', 'Suchen']
+            : ['Name oder Tisch', 'Suchen']
+        }
         label="Reservierungen durchsuchen"
         testID="reservations-search"
       />
