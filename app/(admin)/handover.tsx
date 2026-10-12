@@ -102,7 +102,10 @@ export default function HandoverScreen() {
       key: 'served',
       label: 'Gäste bewirtet',
       value: String(summary.served),
-      sub: `${summary.completed.length} Besuche abgeschlossen`,
+      sub:
+        summary.completed.length === 1
+          ? '1 Besuch abgeschlossen'
+          : `${summary.completed.length} Besuche abgeschlossen`,
     },
     {
       key: 'seated',
