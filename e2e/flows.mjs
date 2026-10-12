@@ -59,6 +59,8 @@ import { mintToken } from './mint-token.mjs';
 import { applyR2Options, r2Flows, R2_FLOW_NAMES } from './flows-r2.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
+// The same factor as the helpers in adb.mjs, for the flows' own waits.
+const WAIT_FACTOR = Math.max(1, Number(process.env.STAFF_E2E_WAIT_FACTOR) || 1);
 
 // Bottom tab bar: screenshot name -> testID of the tab.
 const TABS = [
@@ -961,13 +963,55 @@ class Run {
       await waitForId(this.serial, 'action-seat');
       const title = await lineText('reservation-sheet-title');
       this.check('detail shows 19:30, 4 guests, status Bestätigt', /Bestätigt/.test(await statusText()), `${title}; ${await statusText()}`);
+
+      // 4. No-show and cancel, each taken back, on this reservation of the
+      // flow's own. Earlier runs took the first confirmed row of the list,
+      // which is a real guest's (S3CS-04): a no-show counted against the
+      // guest and a cancellation mail went out.
+      for (const [action, dialogButton, expected] of [
+        ['action-noshow', 'No-Show', /No-Show/],
+        ['action-cancel', 'Absagen', /Abgesagt/],
+      ]) {
+        await waitForId(this.serial, action);
+        await tapId(this.serial, action);
+        const button = await waitForText(this.serial, new RegExp(`^${dialogButton}$`, 'i'), { timeout: 10000 });
+        const buttons = findAll(await this.nodes(), new RegExp(`^${dialogButton}$`, 'i'));
+        const confirm = buttons[buttons.length - 1] || button;
+        tap(this.serial, confirm.cx, confirm.cy);
+        this.check(`${dialogButton}: status changes`, await lineBecomes('reservation-status', expected), await statusText());
+        const undo = await waitForId(this.serial, 'action-undo', { timeout: 15000 }).catch(() => null);
+        if (undo) await tapId(this.serial, 'action-undo');
+        this.check(`${dialogButton}: taken back, status Bestätigt`, !!undo && (await lineBecomes('reservation-status', /Bestätigt/)), await statusText());
+      }
+
       await tapId(this.serial, 'action-seat');
       // The server refuses when somebody sits at the table right now (a
       // walk-in of an earlier run, say): the check then repeats its sentence
-      // instead of timing out on a button that never comes.
-      const seated = await waitForId(this.serial, 'action-complete', { timeout: 30000 }).catch(() => null);
+      // instead of timing out on a button that never comes. The message is
+      // up for six seconds only, so every look checks for both: waiting for
+      // the button first and reading the message afterwards found it gone
+      // on the slow phone (S3CS-03).
+      let seated = false;
+      let refusal = '';
+      const deadline = Date.now() + 30000 * WAIT_FACTOR;
+      while (Date.now() < deadline) {
+        const n = await this.nodes(2).catch(() => []);
+        if (findById(n, 'action-complete').length) {
+          seated = true;
+          break;
+        }
+        const t = findById(n, 'toast-error')[0];
+        if (t) {
+          refusal = n
+            .filter((x) => x.text && x.bounds.y1 >= t.bounds.y1 && x.bounds.y2 <= t.bounds.y2)
+            .map((x) => x.text)
+            .join(' ') || 'error toast';
+          break;
+        }
+        await sleep(500);
+      }
       if (!seated) {
-        this.check('seat: status is Am Tisch', false, `the server refused: ${(await errorToast()) || '(no message seen)'}`);
+        this.check('seat: status is Am Tisch', false, `the server refused: ${refusal || '(no message seen)'}`);
       } else {
         this.check('seat: status is Am Tisch', await lineBecomes('reservation-status', /Am Tisch/), await statusText());
         this.check('seat: the sheet keeps the guest name', (await lineText('reservation-sheet-title')) === title, await lineText('reservation-sheet-title'));
@@ -978,30 +1022,6 @@ class Run {
       await this.closeSheet('reservation-sheet');
     }
     await tapId(this.serial, 'reservations-search-clear');
-
-    // 4. No-show and cancel on two confirmed reservations of the list.
-    for (const [action, dialogButton, expected] of [
-      ['action-noshow', 'No-Show', /No-Show/],
-      ['action-cancel', 'Absagen', /Abgesagt/],
-    ]) {
-      await tapId(this.serial, 'status-confirmed');
-      await this.settle();
-      const target = findById(await this.nodes(), /^reservation-[0-9a-f-]{36}$/)[0];
-      if (!target) {
-        this.check(`${dialogButton}: a confirmed reservation to use`, false, 'none in the list');
-        continue;
-      }
-      tap(this.serial, target.cx, target.cy);
-      await waitForId(this.serial, action);
-      await tapId(this.serial, action);
-      const button = await waitForText(this.serial, new RegExp(`^${dialogButton}$`, 'i'), { timeout: 10000 });
-      const buttons = findAll(await this.nodes(), new RegExp(`^${dialogButton}$`, 'i'));
-      const confirm = buttons[buttons.length - 1] || button;
-      tap(this.serial, confirm.cx, confirm.cy);
-      this.check(`${dialogButton}: status changes`, await lineBecomes('reservation-status', expected), await statusText());
-      await this.closeSheet('reservation-sheet');
-    }
-    await tapId(this.serial, 'status-all');
 
     // 5. Table status.
     await this.openTab('tab-tische');
@@ -1023,36 +1043,48 @@ class Run {
       await this.closeSheet('table-sheet');
     }
 
-    // 6. Activity booking.
+    // 6. Activity booking: the flow enters one of its own, changes its
+    // status and deletes it again. Earlier runs changed the first booking of
+    // the list, a real guest's (S3CS-04).
     await this.openTab('tab-start');
     await tapId(this.serial, 'open-menu');
     await this.tapIdScrolling('menu-activities', 'menu-scroll');
     await waitForId(this.serial, 'activities-scope-upcoming');
-    let booking = null;
-    for (const scope of ['today', 'upcoming']) {
-      await tapId(this.serial, `activities-scope-${scope}`);
-      await this.settle();
-      booking = findById(await this.nodes(), /^booking-/).find((n) => n.clickable);
-      if (booking) break;
-    }
-    if (booking) {
-      tap(this.serial, booking.cx, booking.cy);
-      await waitForId(this.serial, 'booking-sheet-close');
+    await this.settle();
+    await tapId(this.serial, 'new-booking');
+    await waitForId(this.serial, 'new-booking-sheet-title');
+    await this.fill('new-booking-sheet', 'booking-first-name', 'Testgast');
+    await this.fill('new-booking-sheet', 'booking-last-name', `E2E-${stamp}`);
+    await this.tapSubmit('new-booking-submit', 'new-booking-sheet');
+    // When no unit is free the app asks whether to enter it anyway.
+    const entered = await this.resultAfter(/^Eintragen$/i);
+    const own = await waitForId(this.serial, 'booking-delete', { timeout: 40000 }).catch(() => null);
+    if (!own) {
+      this.check('activity booking: an own booking is entered', false, entered.slice(0, 240));
+    } else {
       await this.shot('schreiben-aktivitaet');
       const n = await this.nodes();
       const before = await lineText('status-line');
       const action = ['booking-confirm', 'booking-complete', 'booking-reopen'].find((id) => findById(n, id).length);
-      await tapId(this.serial, action);
-      let changed = false;
-      for (let i = 0; i < 20 && !changed; i++) {
-        await sleep(1200);
-        changed = (await lineText('status-line')) !== before;
+      if (!action) {
+        this.check('activity booking: a status action is offered', false, before);
+      } else {
+        await tapId(this.serial, action);
+        let changed = false;
+        for (let i = 0; i < 20 && !changed; i++) {
+          await sleep(1200);
+          changed = (await lineText('status-line')) !== before;
+        }
+        this.check(`activity booking: ${action} changes the status`, changed, `${before} -> ${await lineText('status-line')}`);
       }
-      this.check(`activity booking: ${action} changes the status`, changed, `${before} -> ${await lineText('status-line')}`);
-      await this.closeSheet('booking-sheet');
-    } else {
-      this.check('activity booking to change', false, 'no booking today or upcoming');
+      // Leave nothing behind.
+      if (await this.has('booking-delete')) {
+        await tapId(this.serial, 'booking-delete');
+        await this.resultAfter(/^Löschen$/i);
+        await sleep(1500);
+      }
     }
+    if (await this.has('booking-sheet-close')) await this.closeSheet('booking-sheet');
     await tapId(this.serial, 'back');
     await tapId(this.serial, 'back');
 

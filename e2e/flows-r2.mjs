@@ -620,6 +620,50 @@ export const r2Flows = {
   /** Swipe actions on reservation rows. Writes: use a restaurant that may change. */
   async swipe() {
     await this.ensureDashboard();
+    // The flow swipes a reservation of its own: it used to take a real
+    // guest's and seat it (S3CS-04). Entered in the app like a phone call;
+    // when the table the server chose has a party on it now, the flow moves
+    // its own reservation to a free table in the database.
+    const stamp = Date.now().toString(36);
+    const slug = this.opts.slug || 'alte-muehle';
+    await this.tapIdScrolling('quick-reservation', 'dashboard-scroll');
+    await waitForId(this.serial, 'new-reservation-sheet-title');
+    await this.fill('new-reservation-sheet', 'field-first-name', 'Wisch');
+    await this.fill('new-reservation-sheet', 'field-last-name', `E2E-${stamp}`);
+    await this.fill('new-reservation-sheet', 'field-phone', '04012345678');
+    await this.tapSubmit('new-reservation-submit', 'new-reservation-sheet');
+    await this.resultAfter(/^Anlegen$/i);
+    for (let i = 0; i < 20 && (await this.has('new-reservation-sheet-title').catch(() => true)); i++) await sleep(1000);
+    const ownId =
+      sql(
+        `select r.id from reservations r join guests g on g.id = r.guest_id where g.last_name = 'E2E-${stamp}' and r.status = 'confirmed'`,
+      )[0] ?? null;
+    if (!ownId) {
+      this.check('swipe: an own reservation is created', false, `no confirmed reservation of E2E-${stamp}`);
+      return;
+    }
+    if (!this.seatableReservationIds().has(ownId)) {
+      sql(
+        `update reservations set table_id = (
+           select t.id from tables t join restaurants x on x.id = t.restaurant_id
+           where x.slug = '${slug}' and t.status = 'free'
+             and not exists (select 1 from reservations s where s.table_id = t.id and s.status = 'seated')
+             and not exists (select 1 from reservations s where s.status = 'seated' and s.combined_table_ids ? t.id::text)
+           order by t.max_capacity desc limit 1),
+         combined_table_ids = '[]'::jsonb
+         where id = '${ownId}'`,
+      );
+    }
+    try {
+      await this.swipeOwn(ownId);
+    } finally {
+      // Nothing of the flow's stays in the way: its reservation is called off
+      // in the database (no mail goes out from there).
+      sql(`update reservations set status = 'cancelled' where id = '${ownId}' and status in ('confirmed', 'seated')`);
+    }
+  },
+
+  async swipeOwn(ownId) {
     await this.openTab('tab-reservierungen');
     await this.settle();
     if (await this.has('scope-upcoming')) {
@@ -637,7 +681,7 @@ export const r2Flows = {
     // Seating is refused at a table where another party still sits (a
     // seeded party from days ago, or a walk-in of an earlier run), and the
     // first confirmed row is often such one. Take a row whose table is free.
-    const seatable = this.seatableReservationIds();
+    const seatable = new Set([...this.seatableReservationIds()].filter((x) => x === ownId));
     let row = null;
     for (let i = 0; i < 6 && !row; i++) {
       const nodes = await this.nodes();
@@ -656,7 +700,9 @@ export const r2Flows = {
       this.check(
         'swipe: there is a confirmed reservation at a free table',
         false,
-        `${seatable.size} in the database; complete the parties that still sit (Tische, "Frei") or book one`,
+        seatable.size
+          ? 'its row did not come into view'
+          : 'no free table for it; complete the parties that still sit (Tische, "Frei")',
       );
       return;
     }
@@ -1102,19 +1148,36 @@ export const r2Flows = {
     }
     this.check('reservation with a phone number and no e-mail is created', closed && !/toast-error/.test(texts), closed ? '' : texts.slice(0, 240));
 
-    // 2. Confirm a request, then take it back.
+    // 2. Confirm a request, then take it back. The request is the
+    // reservation of step 1, made a request in the database: confirming and
+    // taking back a real guest's request mailed that guest twice (S3CS-04).
+    const ownId = closed
+      ? sql(
+          `update reservations set status = 'pending' where status = 'confirmed' and guest_id in (select id from guests where last_name = 'R2-${stamp}') returning id`,
+        )[0] ?? null
+      : null;
     await this.openTab('tab-reservierungen');
     await this.settle();
-    if (await this.has('scope-upcoming')) await tapId(this.serial, 'scope-upcoming');
+    // Step 1 books the current quarter hour: the request is under "Heute".
+    if (await this.has('scope-today')) await tapId(this.serial, 'scope-today');
     await this.settle();
     await tapId(this.serial, 'status-pending');
-    // Wait until the filter is the selected one and the rows are requests.
     let pending = null;
-    for (let i = 0; i < 12 && !pending; i++) {
-      await sleep(1000);
-      const nodes = await this.nodes().catch(() => []);
-      if (!findById(nodes, 'status-pending')[0]?.selected) continue;
-      pending = findById(nodes, RESERVATION_ROW).find((n) => /Offen$/.test(n.desc) && n.bounds.y2 < nodes[0].bounds.y2 * 0.9) ?? null;
+    if (ownId) {
+      await tapId(this.serial, 'reservations-search');
+      typeText(this.serial, `R2-${stamp}`);
+      await this.hideKeyboard();
+      // The change in the database sends no event: pull to refresh until the
+      // row shows as a request.
+      for (let i = 0; i < 6 && !pending; i++) {
+        await this.pullToRefresh('reservations-scroll');
+        await this.settle();
+        const nodes = await this.nodes().catch(() => []);
+        // Under the "Offen" filter; its line can say "Verspätet" instead of
+        // "Offen" once the booked quarter hour has passed.
+        if (!findById(nodes, 'status-pending')[0]?.selected) continue;
+        pending = findById(nodes, `reservation-${ownId}`)[0] ?? null;
+      }
     }
     const statusLine = async () => {
       const nodes = await this.nodes().catch(() => []);
@@ -1142,8 +1205,21 @@ export const r2Flows = {
         this.check('"Rückgängig" makes it a request again', await statusBecomes(/Offen/), await statusLine());
       }
       await this.shot('schreiben2-rueckgaengig', { settle: false });
+      // Confirmed again for the check-in of step 3b.
+      if (await this.has('action-confirm')) {
+        await tapId(this.serial, 'action-confirm');
+        await statusBecomes(/Bestätigt/);
+      }
       if (await this.has('reservation-sheet-close')) await this.closeSheet('reservation-sheet');
-    } else this.log('no open request: confirming not exercised');
+    } else this.check('the reservation of step 1 shows as a request to confirm', false, ownId ? `${ownId} not found under Offen` : 'step 1 made no reservation');
+    if (ownId && sql(`select status from reservations where id = '${ownId}'`)[0] === 'pending') {
+      // Not confirmed in the app: back as it was made, for step 3.
+      sql(`update reservations set status = 'confirmed' where id = '${ownId}'`);
+    }
+    if (await this.has('reservations-search-clear')) {
+      await tapId(this.serial, 'reservations-search-clear');
+      await this.hideKeyboard();
+    }
 
     // 3. Change the party size and a note of the reservation from step 1.
     await tapId(this.serial, 'status-all');
