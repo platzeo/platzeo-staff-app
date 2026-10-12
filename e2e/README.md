@@ -371,6 +371,13 @@ with an "Einlösen" button). The seeded points card of `hafenkueche` with
 by code books the reservation of its first step for the current quarter
 hour, so the table it gets is free now.
 
+`writes` leaves its walk-in at the table. After a few runs on the same
+restaurant every table has a walk-in on it, and `swipe` (seating by swipe)
+and the seat check of `writes` are refused with "An Tisch … sitzt noch
+Walk-in"; the checks print that sentence. Complete the walk-ins first
+(Tische, the table, "Frei", or "Abschließen" in the reservation) or use
+another restaurant.
+
 Screenshots are named
 `<phone|tablet>-<orientation>-<light|dark>[-fs130]-<screen>.png`. Before
 each one the flow waits until skeletons and spinners are gone, for up to 45
