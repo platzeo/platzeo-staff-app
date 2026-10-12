@@ -92,6 +92,8 @@ three config plugins in `plugins/`, except the release signing:
 | `with-back-to-background.js` | `MainActivity.invokeDefaultOnBackPressed`: Back on the first screen moves the app to the background and keeps the activity |
 | `with-app-background.js` | the colour `app_background` in `values/colors.xml` and `values-night/colors.xml`, and `android:windowBackground` of `AppTheme` |
 | `with-debug-overlay-permission.js` | `tools:node="replace"` on the `SYSTEM_ALERT_WINDOW` line of the debug manifests, so `blockedPermissions` does not take the developer overlay away |
+| `with-package-scheme.js` | the scheme `com.platzeo.staff` in the intent filter of `MainActivity`, next to `platzeo-staff` from `app.json` (one scheme in `app.json` keeps expo-linking from warning about several) |
+| `with-dialog-buttons.js` | `alertDialogTheme` of `AppTheme` and two styles in `values/styles.xml`, so the buttons of `Alert.alert` are not printed in capitals |
 
 `expo-notifications` (push) adds through its plugin entry in `app.json`: the
 icon `drawable-*/notification_icon.png` (made from

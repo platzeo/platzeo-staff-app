@@ -85,7 +85,8 @@
       "./plugins/with-back-to-background",
       "./plugins/with-app-background",
       "./plugins/with-debug-overlay-permission",
-      "./plugins/with-package-scheme"
+      "./plugins/with-package-scheme",
+      "./plugins/with-dialog-buttons"
     ]
   }
 }
