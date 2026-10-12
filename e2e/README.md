@@ -314,12 +314,12 @@ Checks (print PASS or FAIL per check; the exit code is 1 when one fails):
 | `rotation` | stat cards and table cards fit the screen after turning the device both ways |
 | `theme`    | the app follows the system scheme, the choice in Einstellungen overrides it and survives a restart |
 | `states`   | loading, offline and server-error states, recovery by "Erneut versuchen", a slow login and a used login code. Needs the fault proxy (below) |
-| `writes`   | walk-in, new reservation, seat, complete, no-show, cancel, table status, activity booking, loyalty code. Writes data: use a restaurant that may change |
+| `writes`   | walk-in, new reservation, no-show and cancel on that reservation (each taken back), seat, complete, table status, an activity booking of its own (status changed, then deleted), loyalty code. Writes data: use a restaurant that may change |
 | `twopane`  | tablet: on every screen the detail opens in the right-hand pane next to the list, an empty pane says what to pick, the selection survives a rotation and a refresh, the rail is on the left in landscape and the tab bar at the bottom in portrait. Phone: one pane, the detail is a sheet. `--expect-panes one` or `two` states what a custom window size should give |
 | `roles`    | what is offered matches what the device may do: tabs, quick actions, buttons of a reservation, table status, menu rows, the role in German. Expectation from the role name the app shows; `--relogin` logs in as `--slug`/`--email` first; `--device-permissions a,b,c` limits the device to those keys in the local database for the run |
 | `forbidden`| cuts the rights of the device on the server while a reservation is open, presses "Gast an den Tisch setzen": a German sentence names what is not allowed, and the button disappears once the app has read its rights again |
-| `swipe`    | swipe left on a confirmed reservation uncovers "An den Tisch" and "Absagen"; "Absagen" asks first, "An den Tisch" seats, and "Rückgängig" in the message puts it back. Writes data. adb's synthetic drag is not always taken on a loaded emulator; the flow tries three times |
-| `writes2`  | the writes of round 2: a caller with a phone number and no e-mail, confirming a request and "Rückgängig", changing party size and note, check-in by a typed reservation code, redeeming a loyalty reward (`--loyalty-token`), entering and deleting an activity booking. Writes data |
+| `swipe`    | enters a reservation of its own; swipe left on it uncovers "An den Tisch" and "Absagen"; "Absagen" asks first, "An den Tisch" seats, and "Rückgängig" in the message puts it back; at the end its reservation is cancelled in the database. Writes data. adb's synthetic drag is not always taken on a loaded emulator; the flow tries three times |
+| `writes2`  | the writes of round 2: a caller with a phone number and no e-mail, confirming a request (that caller's reservation, made a request in the database) and "Rückgängig", changing party size and note, check-in by a typed reservation code, redeeming a loyalty reward (`--loyalty-token`), entering and deleting an activity booking. Writes data |
 | `deeplink` | `platzeo-staff://reservation/<id>` opens the reservation; logged out it leads to the login and opens after it; an invalid id falls back to a normal screen |
 | `prefs`    | Einstellungen: "Kompakt" lowers the rows, the start screen is used after a restart, vibration and accent can be switched, the dev build has the server address field |
 | `handover` | Schichtübergabe shows the numbers of the day; its print button and the one on Reservierungen reach the system print dialog |
@@ -372,14 +372,20 @@ with an "Einlösen" button). The seeded points card of `hafenkueche` with
 by code books the reservation of its first step for the current quarter
 hour, so the table it gets is free now.
 
+The write flows change only rows they made themselves (guests named
+`E2E-…` or `R2-…`): their own reservations, requests and activity
+bookings. A real guest's reservation is never set to No-Show, cancelled,
+confirmed or seated by a flow. The table status check of `writes` locks a
+free table and frees it again.
+
 `writes` leaves its walk-in at the table. After a few runs on the same
 restaurant every table has a walk-in on it, and the seat check of `writes`
 is refused with "An Tisch … sitzt noch Walk-in"; the check prints that
 sentence. Complete the walk-ins first (Tische, the table, "Frei", or
 "Abschließen" in the reservation) or use another restaurant. `swipe` asks
-the database (`STAFF_E2E_DB`) for confirmed reservations whose table has
-nobody seated and swipes one of those; when there is none it says so
-instead of trying.
+the database (`STAFF_E2E_DB`) whether the table of its own reservation has
+somebody seated, and moves its reservation to a free table when it has;
+when no table is free it says so instead of trying.
 
 Screenshots are named
 `<phone|tablet>-<orientation>-<light|dark>[-fs130]-<screen>.png`. Before
@@ -573,6 +579,14 @@ Things to know:
 
 - `uiautomator dump` fails while something animates and can hang for good.
   The helpers retry, and every adb call gives up after 40 seconds.
+- The phone AVD's accessibility menu
+  (`com.android.systemui.accessibility.accessibilitymenu`) grows with every
+  UI dump, to more than 2 GB after half an hour of flows, until the
+  emulator runs out of memory and adb hangs. `dumpUi` reads its size on
+  its first dump and then every ten dumps, and stops it (`am force-stop`)
+  once it holds more than 300 MB; Android starts it again when needed.
+  Stopping it on every dump made the system hang instead. After a long session by hand:
+  `adb -s emulator-5554 shell am force-stop com.android.systemui.accessibility.accessibilitymenu`.
 - One `uiautomator` per device at a time: a second dump kills the first
   ("uiautomator dump failed: Killed"). Do not read the screen with
   `ui.mjs` while a flow runs on the same device.

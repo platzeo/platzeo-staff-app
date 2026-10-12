@@ -234,6 +234,27 @@ const unescapeXml = (s) =>
     .replace(/&gt;/g, '>')
     .replace(/&amp;/g, '&');
 
+// The phone AVD's accessibility menu (a system app) grows with every
+// `uiautomator dump`, to 2.3 GB after half an hour of flows, until the
+// emulator runs out of memory and adb hangs (S3CS-05). Every few dumps its
+// size is read, and past a limit it is stopped, which gives the memory back
+// at once; Android starts it again when it is needed. Not stopped on every
+// look: stopping it again and again kept the system binding to it and made
+// "Process system isn't responding" come up.
+export const A11Y_MENU = 'com.android.systemui.accessibility.accessibilitymenu';
+const A11Y_EVERY = 10;
+const A11Y_LIMIT_KB = 300 * 1024;
+const dumpsSince = new Map();
+
+/** Stop the accessibility menu when it holds more than `limitKb`. Returns its size in kB. */
+export function freeA11yMenu(serial, limitKb = A11Y_LIMIT_KB) {
+  dumpsSince.set(serial, 0);
+  const out = shell(serial, `pid=$(pidof ${A11Y_MENU}) && grep VmRSS /proc/$pid/status`, { allowFail: true });
+  const kb = Number((out.match(/VmRSS:\s+(\d+)/) || [])[1] || 0);
+  if (kb > limitKb) shell(serial, `am force-stop ${A11Y_MENU}`, { allowFail: true });
+  return kb;
+}
+
 /**
  * Dump the view hierarchy and return a flat list of nodes:
  * { text, desc, cls, clickable, bounds: { x1, y1, x2, y2 }, cx, cy }.
@@ -242,6 +263,9 @@ const unescapeXml = (s) =>
  * example), so this retries for a few seconds.
  */
 export async function dumpUi(serial, { retries = 8 } = {}) {
+  const since = dumpsSince.get(serial);
+  if (since == null || since >= A11Y_EVERY) freeA11yMenu(serial);
+  dumpsSince.set(serial, (dumpsSince.get(serial) ?? 0) + 1);
   let last = '';
   for (let i = 0; i < retries; i++) {
     // Dump to a file and read it back: `dump /dev/tty` is cut short on some
