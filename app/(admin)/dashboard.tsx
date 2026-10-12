@@ -32,6 +32,7 @@ import { hasQuickActions, QuickActions } from '../../components/dashboard/quick-
 import { UpcomingList } from '../../components/dashboard/upcoming-list';
 import { TableInfoSheet } from '../../components/floor-plan/table-info-sheet';
 import { FilterTabs } from '../../components/ui/filter-tabs';
+import { FontScaleRemount } from '../../components/ui/font-scale-remount';
 import { ErrorState, NoAccessState } from '../../components/ui/states';
 import { Button } from '../../components/ui/button';
 import { TwoPane } from '../../components/ui/two-pane';
@@ -253,6 +254,7 @@ export default function DashboardScreen() {
 
   return (
     <View style={styles.root}>
+      <FontScaleRemount>
       <ScreenHeader
         title={`Hallo, ${user?.firstName || 'Team'}`}
         subtitle={`${restaurant?.name ? `${restaurant.name} · ` : ''}${formatDateFull(today)}`}
@@ -423,6 +425,7 @@ export default function DashboardScreen() {
           </View>
         </ScrollView>
       </TwoPane>
+      </FontScaleRemount>
     </View>
   );
 }

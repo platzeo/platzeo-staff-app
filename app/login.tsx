@@ -5,6 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { QrCode, ChevronRight } from 'lucide-react-native';
 import { PlatzeoIcon } from '../components/platzeo-logo';
 import { Button } from '../components/ui/button';
+import { FontScaleRemount } from '../components/ui/font-scale-remount';
 import { Input } from '../components/ui/input';
 import { useAuth } from '../lib/auth-context';
 import { messageFor, MESSAGES } from '../lib/errors';
@@ -208,6 +209,7 @@ export default function LoginScreen() {
       style={[styles.safe, { paddingTop: insets.top }]}
       onLayout={(e) => setRootHeight(e.nativeEvent.layout.height)}
     >
+      <FontScaleRemount>
       <ScrollView
         contentContainerStyle={[
           styles.scroll,
@@ -224,6 +226,7 @@ export default function LoginScreen() {
           {form}
         </View>
       </ScrollView>
+      </FontScaleRemount>
     </View>
   );
 }

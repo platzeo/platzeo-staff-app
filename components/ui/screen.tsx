@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLayout } from '../../lib/layout';
 import { spacing } from '../../lib/theme';
 import { useTheme } from '../../lib/theme-context';
+import { FontScaleRemount } from './font-scale-remount';
 
 /** Left and right padding of screen content: gutter plus display cutouts. */
 export function useContentInsets() {
@@ -19,7 +20,11 @@ export function useContentInsets() {
 /** Full-height screen body on the surface colour. */
 export function Screen({ children }: { children: ReactNode }) {
   const { colors } = useTheme();
-  return <View style={[styles.root, { backgroundColor: colors.surface }]}>{children}</View>;
+  return (
+    <View style={[styles.root, { backgroundColor: colors.surface }]}>
+      <FontScaleRemount>{children}</FontScaleRemount>
+    </View>
+  );
 }
 
 interface ScreenScrollProps {

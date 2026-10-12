@@ -15,6 +15,7 @@ import { toast } from '../lib/toast';
 import { useQuery } from '../lib/use-query';
 import { formatDateRelative, formatTime } from '../lib/dates';
 import { Button } from '../components/ui/button';
+import { FontScaleRemount } from '../components/ui/font-scale-remount';
 import { Input } from '../components/ui/input';
 import { Sheet } from '../components/ui/sheet';
 import { CameraPermission, ScanHint, ScanOverlay } from '../components/scan-overlay';
@@ -344,6 +345,7 @@ export default function GuestCheckinScreen() {
 
   return (
     <View style={styles.container}>
+      <FontScaleRemount>
       {/* The camera picture is dark in both themes: light status bar icons. */}
       <StatusBar style="light" />
       <CameraView
@@ -361,6 +363,7 @@ export default function GuestCheckinScreen() {
         )}
       </ScanOverlay>
       {manualSheet}
+      </FontScaleRemount>
     </View>
   );
 }
