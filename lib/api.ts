@@ -572,7 +572,11 @@ export interface CreateReservationInput {
 }
 
 /** Whether and why the server mailed the guest after a change. */
-export type GuestNotified = 'confirmed' | 'declined' | 'cancelled' | 'changed' | 'reopened' | null;
+/**
+ * What the guest was told by e-mail after a change. `unconfirmed`: a
+ * confirmed reservation went back to an open request (S2CE-1).
+ */
+export type GuestNotified = 'confirmed' | 'declined' | 'cancelled' | 'changed' | 'reopened' | 'unconfirmed' | null;
 
 export interface UpdateReservationInput {
   status?: ReservationStatus;

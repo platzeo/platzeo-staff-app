@@ -6,7 +6,7 @@
  */
 import { useCallback, useState } from 'react';
 import { Alert } from 'react-native';
-import { api, guestName, isDeclined, Reservation, ReservationStatus, statusLabel, UpcomingReservation } from './api';
+import { api, guestName, isDeclined, type GuestNotified, Reservation, ReservationStatus, statusLabel, UpcomingReservation } from './api';
 import { useAuth } from './auth-context';
 import { formatTime } from './dates';
 import { messageFor } from './errors';
@@ -102,6 +102,14 @@ export function wayBack(
 }
 
 const NOTIFIED = ' Der Gast wurde per E-Mail informiert.';
+/** What the guest was told, as a sentence after the result (S2CE-1). */
+function toldSentence(notified: GuestNotified | undefined): string {
+  if (!notified) return '';
+  if (notified === 'unconfirmed') {
+    return ' Der Gast wurde informiert, dass die Reservierung noch nicht bestätigt ist.';
+  }
+  return NOTIFIED;
+}
 /** Cancelling a request that was never confirmed turns it down. */
 const DECLINED_MESSAGE = 'Anfrage abgelehnt.';
 
@@ -124,7 +132,7 @@ export function useReservationActions(onChanged?: (updated: Reservation) => void
       try {
         const updated = await api.updateReservation(r.id, { status });
         haptics.success();
-        const told = updated.guestNotified ? NOTIFIED : '';
+        const told = toldSentence(updated.guestNotified);
         if (isUndo) {
           toast.success(`Zurückgenommen: wieder „${statusLabel(status)}“.${told}`);
         } else {
