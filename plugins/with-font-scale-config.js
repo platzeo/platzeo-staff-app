@@ -6,8 +6,10 @@
 // reservation or loyalty card was gone). With it the activity stays.
 //
 // This holds for the usual way, the system settings, while the app waits in
-// the background: React Native lays the text out at the new size when the
-// app comes back. A change while the app is in front (split screen on a
+// the background. React Native draws the text that was already on screen at
+// the new size but keeps its old boxes; components/ui/font-scale-remount.tsx
+// mounts the screens' content anew so that it is measured again. A change
+// while the app is in front (split screen on a
 // tablet) left larger text cut off in boxes of the old size, so in that case
 // MainActivity recreates itself, as Android did before.
 //
