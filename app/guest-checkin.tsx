@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { formatUnitsDative, unitLabel } from '../lib/units';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -405,10 +406,7 @@ function LoyaltyCard({
   }
   const isStamp = program.mode === 'stamp';
   /** The programme's word for what it counts: "Stempel", "Punkte", "Seemeilen". */
-  const unitWord = (n: number) =>
-    n === 1
-      ? program.unitNameSingular?.trim() || (isStamp ? 'Stempel' : 'Punkt')
-      : program.unitNamePlural?.trim() || (isStamp ? 'Stempel' : 'Punkte');
+  const unitWord = (n: number) => unitLabel(program, n);
   /**
    * What a reward needs and what redeeming does to the balance. The server
    * says it in one line; for an older server the same is put together here.
@@ -421,7 +419,7 @@ function LoyaltyCard({
       ? 'Kostet nichts'
       : r.deducts > 0
         ? `Kostet ${r.deducts} ${unitWord(r.deducts)}`
-        : `Ab ${r.cost} ${unitWord(r.cost)}, das Guthaben bleibt`);
+        : `Ab ${formatUnitsDative(program, r.cost)}, das Guthaben bleibt`);
   // What the main reward costs in points is not part of the scan answer.
   const full = useQuery(() => api.loyaltyProgram(), [program.id], {
     enabled: !isStamp && mayRedeem && can('loyalty.read'),
@@ -513,7 +511,7 @@ function LoyaltyCard({
           {unitWord(balance)}
           {program.rewardTitle
             ? `  ·  ${program.rewardTitle}${
-                !isStamp && cost ? ` ab ${cost} ${program.unitNamePlural?.trim() || 'Punkten'}` : ''
+                !isStamp && cost ? ` ab ${formatUnitsDative(program, cost)}` : ''
               }`
             : ''}
         </Text>

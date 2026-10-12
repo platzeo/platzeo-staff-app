@@ -10,6 +10,7 @@ import { SearchBox } from '../../components/ui/search-box';
 import { Sheet } from '../../components/ui/sheet';
 import { EmptyState, ErrorState, NoAccessState, Skeleton, SkeletonRows } from '../../components/ui/states';
 import { TwoPane } from '../../components/ui/two-pane';
+import { formatUnits, formatUnitsDative } from '../../lib/units';
 import { api, Guest, GuestDetail, guestName, partyLabel, realEmail, statusLabel, tableLabel } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
 import { formatDateRelative, formatTime } from '../../lib/dates';
@@ -319,9 +320,11 @@ function GuestSheet({
                 icon={CreditCard}
                 label="Treuekarte"
                 value={
+                  // The programme's own words and the singular, as on the web
+                  // (S3R2-01): "1 Seemeile", "3 von 10 Stempeln".
                   card.program.mode === 'points'
-                    ? `${card.pointsBalance} Punkte`
-                    : `${card.stampCount} von ${card.program.stampsRequired} Stempeln`
+                    ? formatUnits(card.program, card.pointsBalance)
+                    : `${card.stampCount} von ${formatUnitsDative(card.program, card.program.stampsRequired)}`
                 }
               />
             ) : null}

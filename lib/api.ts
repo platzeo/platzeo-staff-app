@@ -538,6 +538,9 @@ export interface GuestDetail extends Guest {
       mode: 'stamp' | 'points';
       stampsRequired: number;
       rewardTitle: string;
+      /** The programme's own words for what it counts. */
+      unitNameSingular?: string | null;
+      unitNamePlural?: string | null;
     };
   } | null;
 }
