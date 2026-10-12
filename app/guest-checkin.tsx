@@ -314,7 +314,9 @@ export default function GuestCheckinScreen() {
           keyboardShouldPersistTaps="handled"
           testID="checkin-loyalty-scroll"
         >
-          {panel}
+          {/* This branch returns before the camera's FontScaleRemount below,
+              so it needs its own (S3SN-02). */}
+          <FontScaleRemount>{panel}</FontScaleRemount>
         </ScrollView>
       </View>
     );
@@ -328,6 +330,7 @@ export default function GuestCheckinScreen() {
     // Without the camera the screen still works with a typed code.
     return (
       <View style={styles.noCamera}>
+        <FontScaleRemount>
         {panel ? (
           <View style={styles.noCameraPanel}>{panel}</View>
         ) : (
@@ -339,6 +342,7 @@ export default function GuestCheckinScreen() {
           />
         )}
         {manualSheet}
+        </FontScaleRemount>
       </View>
     );
   }
