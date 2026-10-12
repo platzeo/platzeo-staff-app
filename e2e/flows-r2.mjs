@@ -85,6 +85,27 @@ export const r2Flows = {
     return rows[0];
   },
 
+  /**
+   * Confirmed reservations from today on, at the restaurant of the run, that
+   * can be seated now: no other party is seated at their table (or at one of
+   * their combined tables). Ids, from the database.
+   */
+  seatableReservationIds() {
+    const slug = this.opts.slug || 'alte-muehle';
+    const rows = sql(
+      `select r.id from reservations r join restaurants x on x.id = r.restaurant_id
+       where x.slug = '${slug}' and r.status = 'confirmed'
+         and r.date >= (now() at time zone 'Europe/Berlin')::date
+         and not exists (
+           select 1 from reservations s
+           where s.restaurant_id = r.restaurant_id and s.status = 'seated' and s.id <> r.id
+             and (s.table_id = r.table_id
+                  or s.combined_table_ids ? r.table_id::text
+                  or r.combined_table_ids ? s.table_id::text))`,
+    );
+    return new Set(rows);
+  },
+
   async relogin() {
     clearAppData(this.serial);
     await sleep(1500);
@@ -613,9 +634,30 @@ export const r2Flows = {
     }
     await tapId(this.serial, 'status-confirmed');
     await sleep(1200);
-    const row = await this.firstVisible(RESERVATION_ROW, 'reservations-scroll');
+    // Seating is refused at a table where another party still sits (a
+    // seeded party from days ago, or a walk-in of an earlier run), and the
+    // first confirmed row is often such one. Take a row whose table is free.
+    const seatable = this.seatableReservationIds();
+    let row = null;
+    for (let i = 0; i < 6 && !row; i++) {
+      const nodes = await this.nodes();
+      const area = findById(nodes, 'reservations-scroll')[0]?.bounds;
+      row = findById(nodes, RESERVATION_ROW).find(
+        (n) => seatable.has(n.id.replace('reservation-', '')) && (!area || (n.bounds.y1 >= area.y1 && n.bounds.y2 <= area.y2 - 60)),
+      ) ?? null;
+      if (!row && area) {
+        const x = (area.x1 + area.x2) / 2;
+        const h = area.y2 - area.y1;
+        swipe(this.serial, x, area.y1 + h * 0.7, x, area.y1 + h * 0.3, 400);
+        await sleep(1200);
+      }
+    }
     if (!row) {
-      this.check('swipe: there is a confirmed reservation', false);
+      this.check(
+        'swipe: there is a confirmed reservation at a free table',
+        false,
+        `${seatable.size} in the database; complete the parties that still sit (Tische, "Frei") or book one`,
+      );
       return;
     }
     const id = row.id.replace('reservation-', '');
@@ -672,8 +714,23 @@ export const r2Flows = {
         await sleep(2500);
         await tapId(this.serial, 'status-all');
         await this.settle();
-        const back = findById(await this.nodes(), row.id)[0];
-        this.check('"Rückgängig" puts the reservation back to "Bestätigt"', !!back && /Bestätigt/.test(back.desc), back ? back.desc : 'row not on screen');
+        // With every status shown the row can be far down the list.
+        let back = findById(await this.nodes(), row.id)[0];
+        for (let i = 0; i < 8 && !back; i++) {
+          const area = findById(await this.nodes(), 'reservations-scroll')[0]?.bounds;
+          if (!area) break;
+          const x = (area.x1 + area.x2) / 2;
+          const h = area.y2 - area.y1;
+          swipe(this.serial, x, area.y1 + h * 0.7, x, area.y1 + h * 0.3, 400);
+          await sleep(1200);
+          back = findById(await this.nodes(), row.id)[0];
+        }
+        const stored = sql(`select status from reservations where id = '${id}'`)[0];
+        this.check(
+          '"Rückgängig" puts the reservation back to "Bestätigt"',
+          !!back && /Bestätigt/.test(back.desc) && stored === 'confirmed',
+          `${back ? back.desc : 'row not found in the list'}; database: ${stored}`,
+        );
         await this.shot('wischen-rueckgaengig');
       }
     }

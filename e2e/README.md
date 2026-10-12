@@ -373,11 +373,13 @@ by code books the reservation of its first step for the current quarter
 hour, so the table it gets is free now.
 
 `writes` leaves its walk-in at the table. After a few runs on the same
-restaurant every table has a walk-in on it, and `swipe` (seating by swipe)
-and the seat check of `writes` are refused with "An Tisch … sitzt noch
-Walk-in"; the checks print that sentence. Complete the walk-ins first
-(Tische, the table, "Frei", or "Abschließen" in the reservation) or use
-another restaurant.
+restaurant every table has a walk-in on it, and the seat check of `writes`
+is refused with "An Tisch … sitzt noch Walk-in"; the check prints that
+sentence. Complete the walk-ins first (Tische, the table, "Frei", or
+"Abschließen" in the reservation) or use another restaurant. `swipe` asks
+the database (`STAFF_E2E_DB`) for confirmed reservations whose table has
+nobody seated and swipes one of those; when there is none it says so
+instead of trying.
 
 Screenshots are named
 `<phone|tablet>-<orientation>-<light|dark>[-fs130]-<screen>.png`. Before
