@@ -14,7 +14,8 @@ import { useStyles, useTheme } from '../lib/theme-context';
 
 // Both link forms carry the same code. `platzeo-staff://` is what the
 // dashboard shows today and what the old apps also claim; only this app
-// answers to `com.platzeo.staff://` (the two schemes of app.json).
+// answers to `com.platzeo.staff://` (app.json names `platzeo-staff`, the
+// plugin plugins/with-package-scheme.js adds the package name).
 const LOGIN_QR = /^(?:platzeo-staff|com\.platzeo\.staff):\/\/login\?token=([a-f0-9]{64})$/;
 
 /** Scans the login QR code from the web dashboard. */
