@@ -179,7 +179,16 @@ function PaneSheet({
       {scrollable ? (
         <ScrollView
           style={{ flex: 1 }}
-          contentContainerStyle={styles.bodyPadding}
+          contentContainerStyle={[
+            styles.bodyPadding,
+            // With the rail on the left the pane reaches the bottom edge of
+            // the screen, under the system's bar. When nothing fixed stands
+            // below the scroll, its end has to clear that bar, or the last
+            // button lies under it and cannot be tapped (S2VT-09).
+            sideTabs && keyboardOverlap === 0 && (!footer || footerScrolls)
+              ? { paddingBottom: spacing.lg + insets.bottom }
+              : null,
+          ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
