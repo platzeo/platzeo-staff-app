@@ -311,8 +311,8 @@ Checks (print PASS or FAIL per check; the exit code is 1 when one fails):
 | Flow       | What it checks |
 |------------|----------------|
 | `back`     | Android Back returns from each menu screen to Menü, from Menü to the tab it was opened on, from Raumplan to Tische, closes a sheet, and leaves the QR scanner |
-| `rotation` | stat cards and table cards fit the screen after turning the device both ways |
-| `theme`    | the app follows the system scheme, the choice in Einstellungen overrides it and survives a restart |
+| `rotation` | stat cards and table cards fit the screen after turning the device both ways, the stat labels in one size |
+| `theme`    | the stat labels on Start stay in one size through a switch both ways; the app follows the system scheme, the choice in Einstellungen overrides it and survives a restart |
 | `states`   | loading, offline and server-error states, recovery by "Erneut versuchen", a slow login and a used login code. Needs the fault proxy (below) |
 | `writes`   | walk-in, new reservation, no-show and cancel on that reservation (each taken back), seat, complete, table status, an activity booking of its own (status changed, then deleted), loyalty code. Writes data: use a restaurant that may change |
 | `twopane`  | tablet: on every screen the detail opens in the right-hand pane next to the list, an empty pane says what to pick, the selection survives a rotation and a refresh, the rail is on the left in landscape and the tab bar at the bottom in portrait. Phone: one pane, the detail is a sheet. `--expect-panes one` or `two` states what a custom window size should give |

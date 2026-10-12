@@ -619,6 +619,32 @@ class Run {
     this.check('Back from the QR scanner returns to Start', home);
   }
 
+  /**
+   * The labels of the stat cards on Start are drawn in one type size.
+   * Android's shrink to fit once made "Reservierungen" smaller than the
+   * other three, or cut it, at a large system font (S3SL-01). A label on two
+   * lines counts as two lines of the shortest label.
+   */
+  async statLabelsOneSize(when) {
+    const nodes = await this.nodes();
+    const inside = (n, c) =>
+      n.bounds.x1 >= c.bounds.x1 && n.bounds.x2 <= c.bounds.x2 && n.bounds.y1 >= c.bounds.y1 && n.bounds.y2 <= c.bounds.y2;
+    const labels = [];
+    for (const card of findById(nodes, /^stat-/)) {
+      const label = (card.desc || '').split(':')[0];
+      const node = nodes.find((n) => n.text === label && inside(n, card));
+      if (node) labels.push({ label, h: node.bounds.y2 - node.bounds.y1 });
+    }
+    const min = Math.min(...labels.map((l) => l.h));
+    const perLine = labels.map((l) => l.h / Math.max(1, Math.round(l.h / min)));
+    const spread = Math.max(...perLine) - Math.min(...perLine);
+    return this.check(
+      `stat labels in one size ${when}`,
+      labels.length >= 2 && spread <= min * 0.1,
+      labels.map((l) => `${l.label} ${l.h}px`).join(', '),
+    );
+  }
+
   /** Card grids are laid out again after turning the device. */
   async rotation() {
     await this.ensureDashboard();
@@ -640,6 +666,7 @@ class Run {
         stats.length > 0 && inside && equal,
         `${stats.length} cards visible, widths ${[...new Set(widths)].join('/')}, screen ${screen.x2}`,
       );
+      await this.statLabelsOneSize(`after ${first} -> ${second}`);
       await this.shot(`start-nach-drehung-von-${first}`);
 
       await this.setOrientation(first);
@@ -788,6 +815,13 @@ class Run {
   async theme() {
     const before = this.scheme();
     await this.ensureDashboard();
+    // A theme switch while Start is open draws the stat labels again.
+    await this.openTab('tab-start');
+    for (const t of before === 'dark' ? ['light', 'dark'] : ['dark', 'light']) {
+      await this.setTheme(t);
+      await this.settle();
+      await this.statLabelsOneSize(`after the switch to ${t}`);
+    }
     const openSettings = async () => {
       await this.openTab('tab-start');
       await tapId(this.serial, 'open-menu');
