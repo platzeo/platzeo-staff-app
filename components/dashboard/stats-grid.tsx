@@ -6,6 +6,7 @@ import { gridColumns } from '../../lib/layout';
 import { Skeleton } from '../ui/states';
 import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
+import { lineCount } from './quick-actions';
 
 interface Stat {
   key: string;
@@ -113,7 +114,7 @@ export function StatsGrid({
           >
             <View style={styles.headerRow}>
               <Icon size={16} color={color} />
-              <Text style={styles.label} numberOfLines={2}>
+              <Text style={styles.label} numberOfLines={lineCount(label)} adjustsFontSizeToFit minimumFontScale={0.7}>
                 {label}
               </Text>
             </View>

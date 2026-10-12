@@ -109,7 +109,11 @@ export function QuickActions({
                 <Icon size={22} color={primary ? colors.onPrimary : colors.accent} />
                 <Text
                   style={[styles.label, primary && { color: colors.onPrimary }]}
-                  numberOfLines={2}
+                  // One line per word at most, and smaller type rather than a
+                  // word cut in two ("Reservie / rung", S2VT-04).
+                  numberOfLines={lineCount(label)}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.7}
                 >
                   {label}
                 </Text>
@@ -120,6 +124,11 @@ export function QuickActions({
       ))}
     </View>
   );
+}
+
+/** A label of one word stays on one line; longer ones may take two. */
+export function lineCount(label: string): number {
+  return Math.min(2, label.trim().split(/\s+/).length);
 }
 
 const makeStyles = (colors: Palette) =>

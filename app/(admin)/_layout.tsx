@@ -154,12 +154,13 @@ export default function AdminLayout() {
   if (restaurant?.locked) return <RestaurantLockedScreen />;
 
   const bottomInset = Math.max(insets.bottom, 8);
-  const barContentHeight = 56;
   // Four labels share the width of the bar, and "Reservierungen" at 11 px
   // just fits a quarter of a phone. So the labels follow the system font
   // size only where each tab is wide enough for it (tablets).
   const roomy = !sideTabs && width / 4 >= 130;
   const labelSize = roomy ? Math.round(fontSize.tiny * Math.min(fontScale, 1.3)) : fontSize.tiny;
+  // A larger label needs a taller bar, or its lower edge is cut (S2VT-04).
+  const barContentHeight = 56 + Math.ceil((labelSize - fontSize.tiny) * 1.5);
 
   // A banner at the top takes over the status bar inset. Whatever is below
   // it (a second banner, the screen headers) must not add it again.
