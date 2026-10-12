@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { UserPlus, CalendarPlus, Search, QrCode } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
@@ -78,13 +79,43 @@ export function QuickActions({
   ];
   const actions = all.filter((a): a is Action => a !== null);
 
+  // One type size for every label, never below 70 %. Android's own
+  // adjustsFontSizeToFit has no lower limit and shrank "Reservierung" alone
+  // to half the size of its neighbours in the narrow column of a tablet in
+  // portrait (S3CS-02). When two tiles side by side would need smaller type
+  // than that, the tiles go one per row, icon beside the label. Both are
+  // worked out from the width of the grid, which the choice does not change.
+  const [gridWidth, setGridWidth] = useState(0);
+  const [textWidths, setTextWidths] = useState<Record<string, number>>({});
+  const wordsOf = (label: string) => label.trim().split(/\s+/);
+  const probes = [...new Set(actions.flatMap((a) => [a.label, ...wordsOf(a.label)]))];
+  const measured = gridWidth > 0 && probes.every((t) => textWidths[t] != null);
+  let scale = 1;
+  let single = false;
+  if (measured) {
+    const pad = compact ? TILE_PAD_COMPACT : TILE_PAD;
+    const twoWide = (gridWidth - GRID_GAP) / 2 - 2 * pad - LABEL_SLACK;
+    const widestWord = Math.max(...actions.flatMap((a) => wordsOf(a.label).map((w) => textWidths[w])));
+    const two = widestWord > 0 ? twoWide / widestWord : 1;
+    if (two >= MIN_LABEL_SCALE) {
+      scale = Math.min(1, two);
+    } else {
+      single = true;
+      const oneWide = gridWidth - 2 * pad - ICON_SIZE - spacing.md - LABEL_SLACK;
+      const widestLabel = Math.max(...actions.map((a) => textWidths[a.label]));
+      scale = widestLabel > 0 ? Math.max(MIN_LABEL_SCALE, Math.min(1, oneWide / widestLabel)) : 1;
+    }
+  }
+  const labelSize = { fontSize: Math.floor(fontSize.sm * scale * 10) / 10 };
+
+  const perRow = single ? 1 : 2;
   const rows: Action[][] = [];
-  for (let i = 0; i < actions.length; i += 2) {
-    rows.push(actions.slice(i, i + 2));
+  for (let i = 0; i < actions.length; i += perRow) {
+    rows.push(actions.slice(i, i + perRow));
   }
 
   return (
-    <View style={styles.grid}>
+    <View style={styles.grid} onLayout={(e) => setGridWidth(Math.round(e.nativeEvent.layout.width))}>
       {rows.map((row, idx) => (
         <View key={idx} style={styles.row}>
           {row.map(({ key, label, spoken, icon: Icon, onPress, tone }) => {
@@ -102,18 +133,20 @@ export function QuickActions({
                 style={({ pressed }) => [
                   styles.tile,
                   compact && styles.tileCompact,
+                  single && styles.tileSingle,
                   primary && styles.tilePrimary,
                   pressed && { opacity: 0.85 },
                 ]}
               >
-                <Icon size={22} color={primary ? colors.onPrimary : colors.accent} />
+                <Icon size={ICON_SIZE} color={primary ? colors.onPrimary : colors.accent} />
                 <Text
-                  style={[styles.label, primary && { color: colors.onPrimary }]}
+                  style={[styles.label, labelSize, single && { flex: 1 }, primary && { color: colors.onPrimary }]}
                   // One line per word at most, and smaller type rather than a
-                  // word cut in two ("Reservie / rung", S2VT-04).
-                  numberOfLines={lineCount(label)}
+                  // word cut in two ("Reservie / rung", S2VT-04). The shrink
+                  // to fit stays as a last resort.
+                  numberOfLines={single ? 1 : lineCount(label)}
                   adjustsFontSizeToFit
-                  minimumFontScale={0.7}
+                  minimumFontScale={MIN_LABEL_SCALE}
                 >
                   {label}
                 </Text>
@@ -122,9 +155,40 @@ export function QuickActions({
           })}
         </View>
       ))}
+      {/* Measures each label and each word at the full size on a line wide
+          enough for any of them. Not drawn, not read out. */}
+      <View
+        style={styles.probes}
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        {probes.map((text) => (
+          <Text
+            key={text}
+            style={styles.label}
+            numberOfLines={1}
+            onTextLayout={(e) => {
+              const width = e.nativeEvent.lines[0]?.width ?? 0;
+              setTextWidths((prev) => (prev[text] === width ? prev : { ...prev, [text]: width }));
+            }}
+          >
+            {text}
+          </Text>
+        ))}
+      </View>
     </View>
   );
 }
+
+const MIN_LABEL_SCALE = 0.7;
+// Room a label keeps besides its text, so rounding does not trigger the
+// shrink to fit.
+const LABEL_SLACK = 2;
+const ICON_SIZE = 22;
+const GRID_GAP = spacing.sm + 4;
+const TILE_PAD = spacing.md;
+const TILE_PAD_COMPACT = spacing.sm + 4;
 
 /** A label of one word stays on one line; longer ones may take two. */
 export function lineCount(label: string): number {
@@ -134,24 +198,39 @@ export function lineCount(label: string): number {
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
     grid: {
-      gap: spacing.sm + 4,
+      gap: GRID_GAP,
     },
     row: {
       flexDirection: 'row',
-      gap: spacing.sm + 4,
+      gap: GRID_GAP,
     },
     tile: {
       flex: 1,
       minHeight: 84,
       backgroundColor: colors.surfaceContainerLowest,
       borderRadius: borderRadius.md,
-      padding: spacing.md,
+      padding: TILE_PAD,
       gap: spacing.sm,
       justifyContent: 'center',
     },
     tileCompact: {
       minHeight: 68,
-      padding: spacing.sm + 4,
+      padding: TILE_PAD_COMPACT,
+    },
+    // One tile per row: icon and label side by side, lower.
+    tileSingle: {
+      minHeight: 52,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'flex-start',
+      gap: spacing.md,
+    },
+    probes: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      width: 4000,
+      opacity: 0,
     },
     tilePrimary: {
       backgroundColor: colors.primary,
