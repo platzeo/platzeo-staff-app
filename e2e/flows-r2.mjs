@@ -941,6 +941,66 @@ export const r2Flows = {
   },
 
   /**
+   * Set the time picker `prefix` to the current quarter hour of the
+   * restaurant (Europe/Berlin): open it, scroll the hours sideways until the
+   * hour shows, tap hour and minute, close it.
+   */
+  async pickTimeNow(prefix) {
+    const parts = new Intl.DateTimeFormat('de-DE', {
+      timeZone: 'Europe/Berlin',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date());
+    const hh = parts.find((p) => p.type === 'hour').value;
+    const mm = String(Math.floor(Number(parts.find((p) => p.type === 'minute').value) / 15) * 15).padStart(2, '0');
+    await this.tapIdScrolling(prefix, await this.paneScroll('new-reservation-sheet'));
+    await sleep(800);
+    const hourId = `${prefix}-hour-${hh}`;
+    for (let i = 0; i < 8; i++) {
+      const nodes = await this.nodes();
+      const hit = findById(nodes, hourId)[0];
+      const screen = nodes[0].bounds;
+      if (hit && hit.bounds.x1 >= screen.x1 && hit.bounds.x2 <= screen.x2 && hit.bounds.x2 > hit.bounds.x1) {
+        tap(this.serial, hit.cx, hit.cy);
+        break;
+      }
+      // Sideways over the row of hours, towards the one we want.
+      const row = findById(nodes, new RegExp(`^${prefix}-hour-`));
+      if (!row.length) break;
+      const y = row[0].cy;
+      const shown = row.map((n) => Number(n.id.slice(-2)));
+      const back = Number(hh) < Math.min(...shown);
+      const w = screen.x2 - screen.x1;
+      if (back) swipe(this.serial, screen.x1 + w * 0.3, y, screen.x1 + w * 0.8, y, 400);
+      else swipe(this.serial, screen.x1 + w * 0.8, y, screen.x1 + w * 0.3, y, 400);
+      await sleep(700);
+    }
+    await sleep(500);
+    await tapId(this.serial, `${prefix}-minute-${mm}`);
+    await sleep(500);
+    await tapId(this.serial, prefix);
+    await sleep(600);
+  },
+
+  /** The first "Einlösen" button of a loyalty card that is shown, or null. */
+  async firstRedeemButton() {
+    for (let i = 0; i < 6; i++) {
+      const nodes = await this.nodes();
+      const buttons = findById(nodes, /^loyalty-redeem(-\d+)?$/).filter((n) => n.enabled !== false);
+      const screen = nodes[0].bounds;
+      const visible = buttons.find((n) => n.bounds.y2 <= screen.y2 * 0.9 && n.bounds.y1 >= screen.y1);
+      if (visible) return visible;
+      if (!findById(nodes, /^loyalty-reward-\d+$/).length) return null;
+      // Further down the card.
+      const x = (screen.x1 + screen.x2) / 2;
+      swipe(this.serial, x, screen.y1 + (screen.y2 - screen.y1) * 0.7, x, screen.y1 + (screen.y2 - screen.y1) * 0.35, 450);
+      await sleep(900);
+    }
+    return null;
+  },
+
+  /**
    * Close the on-screen keyboard if it is up. Back goes to the keyboard
    * first, so this never closes a sheet or a pane.
    */
@@ -966,6 +1026,10 @@ export const r2Flows = {
     // 1. A caller who leaves a phone number and no e-mail address.
     await this.tapIdScrolling('quick-reservation', 'dashboard-scroll');
     await waitForId(this.serial, 'new-reservation-sheet-title');
+    // For now, not 19:00: the check-in by code in 3b seats it at once, and a
+    // table chosen for 19:00 can have a walk-in of `writes` on it right now,
+    // which the server rightly refuses (S2P2-04).
+    await this.pickTimeNow('new-reservation-time');
     await this.fill('new-reservation-sheet', 'field-first-name', 'Telefon');
     await this.fill('new-reservation-sheet', 'field-last-name', `R2-${stamp}`);
     await this.fill('new-reservation-sheet', 'field-phone', '04012345678');
@@ -1099,8 +1163,11 @@ export const r2Flows = {
         const redeemed = () => (findById(this.lastNodes || [], 'loyalty-redeemed')[0] || {}).text || '';
         this.lastNodes = await this.nodes();
         const before = redeemed();
-        if (findById(this.lastNodes, 'loyalty-redeem').length) {
-          await tapId(this.serial, 'loyalty-redeem');
+        // The first reward that can be redeemed now; on a card whose main
+        // reward is not reached yet that is not the first row (S2P2-04).
+        const redeemButton = await this.firstRedeemButton();
+        if (redeemButton) {
+          tap(this.serial, redeemButton.cx, redeemButton.cy);
           const asked = !!(await waitForText(this.serial, 'Belohnung einlösen?', { timeout: 20000 }).catch(() => null));
           this.check('redeeming asks first', asked);
           await this.resultAfter(/^Einlösen$/i);
@@ -1111,7 +1178,7 @@ export const r2Flows = {
           }
           this.check('the card counts the redemption', redeemed() !== before && /eingelöst/.test(redeemed()), `"${before}" -> "${redeemed()}"`);
           await this.shot('schreiben2-praemie-eingeloest', { settle: false });
-        } else this.check('the card offers a reward to redeem', false, 'no loyalty-redeem button');
+        } else this.check('the card offers a reward to redeem', false, 'no loyalty-redeem button: the card has no reward it can pay for, pass another --loyalty-token');
       }
       pressBack(this.serial);
       await sleep(1500);
@@ -1136,7 +1203,14 @@ export const r2Flows = {
     const opened = await waitForId(this.serial, 'booking-delete', { timeout: 40000 }).catch(() => null);
     this.check('an activity booking is entered and shown with its actions', !!opened, opened ? '' : texts.slice(0, 240));
     if (opened) {
-      const bookingRows = async () => findById(await this.nodes().catch(() => []), /^booking-[0-9a-f-]{36}$/).length;
+      // Counted in the database: on a phone the sheet covers the list, so
+      // rows on screen cannot be counted before the deletion (S2P2-04).
+      const bookingRows = async () =>
+        Number(
+          sql(
+            `select count(*) from resource_bookings b join guests g on g.id = b.guest_id where g.last_name = 'R2-${stamp}'`,
+          )[0] ?? 0,
+        );
       const beforeRows = await bookingRows();
       await this.shot('schreiben2-buchung-angelegt');
       await tapId(this.serial, 'booking-delete');
@@ -1147,7 +1221,7 @@ export const r2Flows = {
         await sleep(1000);
         gone = !(await this.has('booking-delete').catch(() => true)) && (await bookingRows()) < beforeRows;
       }
-      this.check('deleting a booking asks first and removes it', sure && gone, `rows before ${beforeRows}`);
+      this.check('deleting a booking asks first and removes it', sure && gone, `asked ${sure}, bookings of this run before ${beforeRows}, after ${await bookingRows()}`);
     }
     if (await this.has('booking-sheet-close')) await this.closeSheet('booking-sheet');
     await tapId(this.serial, 'back');

@@ -851,11 +851,18 @@ class Run {
     // on these emulators, so the checks look at what the write left behind:
     // the sheet closed, the status line changed. A failed write keeps the
     // sheet open and shows an error toast for six seconds.
+    // Gone means two dumps in a row without it and without a question of
+    // the app on top: the phone's dump can leave out the sheet behind an
+    // open dialog, and the check passed while "Trotzdem anlegen?" still
+    // waited for an answer.
     const gone = async (id, tries = 25) => {
+      let clear = 0;
       for (let i = 0; i < tries; i++) {
         await sleep(1200);
         const n = await this.nodes().catch(() => null);
-        if (n && !findById(n, id).length) return true;
+        const dialog = n && findById(n, /^android:id\/button[123]$/).length > 0;
+        clear = n && !dialog && !findById(n, id).length ? clear + 1 : 0;
+        if (clear >= 2) return true;
       }
       return false;
     };
@@ -902,9 +909,15 @@ class Run {
     await waitForId(this.serial, 'new-reservation-sheet-title');
     await tapId(this.serial, 'new-reservation-date');
     await waitForId(this.serial, /^new-reservation-date-day-/);
-    const days = findById(await this.nodes(), /^new-reservation-date-day-/).filter((n) => n.enabled);
-    const tomorrow = days[1] || days[0];
-    tap(this.serial, tomorrow.cx, tomorrow.cy);
+    // Tomorrow by its date: past days can be picked too now (R2-06), so
+    // "the second day that is enabled" is no longer tomorrow.
+    const next = new Date(Date.now() + 24 * 3600 * 1000);
+    const tomorrowIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(next);
+    if (!findById(await this.nodes(), `new-reservation-date-day-${tomorrowIso}`).length) {
+      await tapId(this.serial, 'new-reservation-date-next');
+      await sleep(600);
+    }
+    await tapId(this.serial, `new-reservation-date-day-${tomorrowIso}`);
     await sleep(600);
     await tapId(this.serial, 'new-reservation-time');
     await tapId(this.serial, 'new-reservation-time-minute-30');
@@ -927,6 +940,9 @@ class Run {
     await sleep(600);
     await this.shot('schreiben-neue-reservierung', { settle: false });
     await this.tapSubmit('new-reservation-submit', 'new-reservation-sheet');
+    // Tomorrow may be a closed day of the restaurant: the app asks, and the
+    // flow says yes, as staff entering a private party would.
+    await this.resultAfter(/^Anlegen$/i);
     ok = await gone('new-reservation-sheet-title');
     this.check('reservation is created (sheet closes, no error)', ok, ok ? '' : await errorToast());
     await sleep(1500);
@@ -946,12 +962,19 @@ class Run {
       const title = await lineText('reservation-sheet-title');
       this.check('detail shows 19:30, 4 guests, status Bestätigt', /Bestätigt/.test(await statusText()), `${title}; ${await statusText()}`);
       await tapId(this.serial, 'action-seat');
-      await waitForId(this.serial, 'action-complete', { timeout: 30000 });
-      this.check('seat: status is Am Tisch', await lineBecomes('reservation-status', /Am Tisch/), await statusText());
-      this.check('seat: the sheet keeps the guest name', (await lineText('reservation-sheet-title')) === title, await lineText('reservation-sheet-title'));
-      await this.shot('schreiben-gast-am-tisch', { settle: false });
-      await tapId(this.serial, 'action-complete');
-      this.check('complete: status is Abgeschlossen', await lineBecomes('reservation-status', /Abgeschlossen/), await statusText());
+      // The server refuses when somebody sits at the table right now (a
+      // walk-in of an earlier run, say): the check then repeats its sentence
+      // instead of timing out on a button that never comes.
+      const seated = await waitForId(this.serial, 'action-complete', { timeout: 30000 }).catch(() => null);
+      if (!seated) {
+        this.check('seat: status is Am Tisch', false, `the server refused: ${(await errorToast()) || '(no message seen)'}`);
+      } else {
+        this.check('seat: status is Am Tisch', await lineBecomes('reservation-status', /Am Tisch/), await statusText());
+        this.check('seat: the sheet keeps the guest name', (await lineText('reservation-sheet-title')) === title, await lineText('reservation-sheet-title'));
+        await this.shot('schreiben-gast-am-tisch', { settle: false });
+        await tapId(this.serial, 'action-complete');
+        this.check('complete: status is Abgeschlossen', await lineBecomes('reservation-status', /Abgeschlossen/), await statusText());
+      }
       await this.closeSheet('reservation-sheet');
     }
     await tapId(this.serial, 'reservations-search-clear');
@@ -1056,11 +1079,24 @@ class Run {
         const beforeBalance = await balance();
         await tapId(this.serial, 'loyalty-earn');
         let afterBalance = beforeBalance;
-        for (let i = 0; i < 20 && afterBalance === beforeBalance; i++) {
+        // The server may refuse (one credit per card and day, a full card):
+        // the app says why in a message, and the check repeats that sentence
+        // instead of only the unchanged balance (S2T2-01).
+        let refusal = '';
+        for (let i = 0; i < 20 && afterBalance === beforeBalance && !refusal; i++) {
           await sleep(1200);
-          afterBalance = await balance();
+          const nodes = await this.nodes();
+          afterBalance = (findById(nodes, 'loyalty-balance')[0] || {}).text;
+          const error = findById(nodes, 'toast-error')[0];
+          refusal = error ? error.desc || error.text || visibleText([error]).join(' ') : '';
         }
-        this.check('loyalty: points or a stamp are added', beforeBalance !== afterBalance, `${beforeBalance} -> ${afterBalance}`);
+        this.check(
+          'loyalty: points or a stamp are added',
+          beforeBalance !== afterBalance,
+          refusal
+            ? `${beforeBalance} -> ${afterBalance}; the server refused: "${refusal}" (use a card that had no credit today, see e2e/README.md)`
+            : `${beforeBalance} -> ${afterBalance}`,
+        );
         await this.shot('schreiben-treuekarte', { settle: false });
         await tapId(this.serial, 'checkin-finish');
       }

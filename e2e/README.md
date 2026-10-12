@@ -358,7 +358,18 @@ Fast Refresh reloads the app and the flow loses its place.
 Options: `--out <dir>` (default `e2e/screenshots/<serial>/`, gitignored),
 `--orientations portrait,landscape`, `--themes light,dark`,
 `--font-scale 1.3` (set for the run, back to 1 afterwards), `--slug`,
-`--email`, `--token`, `--loyalty-token <qr token>` (for `writes`).
+`--email`, `--token`, `--loyalty-token <qr token>` (for `writes` and
+`writes2`).
+
+The card behind `--loyalty-token` decides whether the loyalty checks can
+pass. `writes` adds a stamp or points: the server gives a card one credit
+per day and none to a full stamp card, so use a card that had no credit
+today; when the server refuses, the check prints its sentence. `writes2`
+redeems one reward: the card needs a reward it can pay for now (any row
+with an "Einlösen" button). The seeded points card of `hafenkueche` with
+150 points (LOGINS.md) serves both, once a day for `writes`. Its check-in
+by code books the reservation of its first step for the current quarter
+hour, so the table it gets is free now.
 
 Screenshots are named
 `<phone|tablet>-<orientation>-<light|dark>[-fs130]-<screen>.png`. Before
