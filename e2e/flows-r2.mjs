@@ -35,6 +35,7 @@ import {
 } from './adb.mjs';
 
 const DB = process.env.STAFF_E2E_DB || 'platzeo_local';
+const WAIT_FACTOR = Math.max(1, Number(process.env.STAFF_E2E_WAIT_FACTOR) || 1);
 
 /** Run SQL in the local docker database. Returns the rows as lines. */
 export function sql(statement) {
@@ -1048,42 +1049,84 @@ export const r2Flows = {
    * restaurant (Europe/Berlin): open it, scroll the hours sideways until the
    * hour shows, tap hour and minute, close it.
    */
-  async pickTimeNow(prefix) {
+  async pickTimeNow(prefix, at = null) {
     const parts = new Intl.DateTimeFormat('de-DE', {
       timeZone: 'Europe/Berlin',
       hour: '2-digit',
       minute: '2-digit',
       hourCycle: 'h23',
     }).formatToParts(new Date());
-    const hh = parts.find((p) => p.type === 'hour').value;
-    const mm = String(Math.floor(Number(parts.find((p) => p.type === 'minute').value) / 15) * 15).padStart(2, '0');
+    const hh = at ? at.slice(0, 2) : parts.find((p) => p.type === 'hour').value;
+    const minute = at ? Number(at.slice(3, 5)) : Number(parts.find((p) => p.type === 'minute').value);
+    const mm = String(Math.floor(minute / 15) * 15).padStart(2, '0');
     await this.tapIdScrolling(prefix, await this.paneScroll('new-reservation-sheet'));
     await sleep(800);
     const hourId = `${prefix}-hour-${hh}`;
-    for (let i = 0; i < 8; i++) {
+    // The dump also lists hours scrolled out of view, with bounds turned
+    // inside out (x2 < x1); only the hours with a real width are on screen.
+    // The swipe runs over those: across the whole screen it began in the
+    // list pane of a tablet, the row never moved, and after midnight the
+    // form kept 19:00 instead of 00:00 (S3CT-02).
+    let taps = 0;
+    for (let i = 0; i < 16; i++) {
       const nodes = await this.nodes();
-      const hit = findById(nodes, hourId)[0];
-      const screen = nodes[0].bounds;
-      if (hit && hit.bounds.x1 >= screen.x1 && hit.bounds.x2 <= screen.x2 && hit.bounds.x2 > hit.bounds.x1) {
-        tap(this.serial, hit.cx, hit.cy);
-        break;
-      }
-      // Sideways over the row of hours, towards the one we want.
-      const row = findById(nodes, new RegExp(`^${prefix}-hour-`));
+      const row = findById(nodes, new RegExp(`^${prefix}-hour-`)).filter((n) => n.bounds.x2 > n.bounds.x1);
       if (!row.length) break;
+      const cell = Math.max(...row.map((n) => n.bounds.x2 - n.bounds.x1));
+      const hit = row.find((n) => n.id === hourId && n.bounds.x2 - n.bounds.x1 >= cell * 0.6);
+      if (hit?.selected) break;
+      // A tap while the row still coasts from the last swipe only stops it:
+      // tap, and let the next look confirm the hour is selected.
+      if (hit) {
+        if (++taps > 3) break;
+        tap(this.serial, hit.cx, hit.cy);
+        await sleep(600);
+        continue;
+      }
+      // Sideways over the visible part of the row, towards the hour we want.
       const y = row[0].cy;
-      const shown = row.map((n) => Number(n.id.slice(-2)));
-      const back = Number(hh) < Math.min(...shown);
-      const w = screen.x2 - screen.x1;
-      if (back) swipe(this.serial, screen.x1 + w * 0.3, y, screen.x1 + w * 0.8, y, 400);
-      else swipe(this.serial, screen.x1 + w * 0.8, y, screen.x1 + w * 0.3, y, 400);
+      const x1 = Math.min(...row.map((n) => n.bounds.x1));
+      const x2 = Math.max(...row.map((n) => n.bounds.x2));
+      const w = x2 - x1;
+      const back = Number(hh) < Math.min(...row.map((n) => Number(n.id.slice(-2))));
+      if (back) swipe(this.serial, x1 + w * 0.15, y, x1 + w * 0.85, y, 400);
+      else swipe(this.serial, x1 + w * 0.85, y, x1 + w * 0.15, y, 400);
       await sleep(700);
     }
     await sleep(500);
     await tapId(this.serial, `${prefix}-minute-${mm}`);
     await sleep(500);
+    // The field reads its time out in its description, "Uhrzeit: 19:00 Uhr".
+    const field = findById(await this.nodes(), prefix)[0];
+    const picked = !!field && `${field.desc} ${field.text}`.includes(`${hh}:${mm} Uhr`);
     await tapId(this.serial, prefix);
     await sleep(600);
+    if (!picked) this.log(`time picker: ${hh}:${mm} was not taken`);
+    return picked ? `${hh}:${mm}` : null;
+  },
+
+  /**
+   * Move a reservation of the flow's own to a table nobody sits at, in the
+   * database, when its table has a party on it now. False when no table is
+   * free.
+   */
+  ensureSeatable(ownId) {
+    if (this.seatableReservationIds().has(ownId)) return true;
+    const slug = this.opts.slug || 'alte-muehle';
+    // Only when a table is free: a subquery without a row would clear the
+    // table instead.
+    const moved = sql(
+      `with free as (
+         select t.id, t.name from tables t join restaurants x on x.id = t.restaurant_id
+         where x.slug = '${slug}' and t.status = 'free'
+           and not exists (select 1 from reservations s where s.table_id = t.id and s.status = 'seated')
+           and not exists (select 1 from reservations s where s.status = 'seated' and s.combined_table_ids ? t.id::text)
+         order by t.max_capacity desc limit 1)
+       update reservations r set table_id = free.id, combined_table_ids = '[]'::jsonb
+       from free where r.id = '${ownId}' returning free.name`,
+    ).find((line) => !/^UPDATE \d+$/.test(line));
+    if (moved) this.log(`own reservation moved to the free table ${moved}`);
+    return !!moved && this.seatableReservationIds().has(ownId);
   },
 
   /** The first "Einlösen" button of a loyalty card that is shown, or null. */
@@ -1132,7 +1175,8 @@ export const r2Flows = {
     // For now, not 19:00: the check-in by code in 3b seats it at once, and a
     // table chosen for 19:00 can have a walk-in of `writes` on it right now,
     // which the server rightly refuses (S2P2-04).
-    await this.pickTimeNow('new-reservation-time');
+    // --writes2-time books another time: the flow as it runs at another hour.
+    const booked = await this.pickTimeNow('new-reservation-time', this.opts.writes2Time);
     await this.fill('new-reservation-sheet', 'field-first-name', 'Telefon');
     await this.fill('new-reservation-sheet', 'field-last-name', `R2-${stamp}`);
     await this.fill('new-reservation-sheet', 'field-phone', '04012345678');
@@ -1250,6 +1294,14 @@ export const r2Flows = {
       // 3b. Check-in by code: the id of this reservation, typed in.
       const id = mine.id.replace('reservation-', '');
       if (await this.has('reservation-sheet-close')) await this.closeSheet('reservation-sheet');
+      // "Gast an den Tisch setzen?" is answered with "Setzen", and the server
+      // refuses when the reservation's table has a party on it now. After
+      // midnight the reservation had kept 19:00 (time picker), its table G2
+      // held a walk-in, and the refusal was gone before the flow looked, so
+      // the question seemed unanswered (S3CT-02). The flow's own reservation
+      // goes to a free table first, whatever time it is booked for.
+      this.log(`check-in: own reservation booked for ${booked ?? 'a time the picker did not take'}`);
+      if (!this.ensureSeatable(id)) this.log('check-in: no table is free now, the seating will be refused');
       await this.openTab('tab-start');
       shell(this.serial, 'pm grant com.platzeo.staff android.permission.CAMERA', { allowFail: true });
       await this.tapIdScrolling('quick-scan', 'dashboard-scroll');
@@ -1267,9 +1319,41 @@ export const r2Flows = {
       if (seat) {
         await this.shot('schreiben2-checkin', { settle: false });
         tap(this.serial, seat.cx, seat.cy);
-        const done = await waitForId(this.serial, 'checkin-done', { timeout: 30000 }).catch(() => null);
-        texts = visibleText(await this.nodes()).join(' | ');
-        this.check('check-in by code seats the guest', !!done && /ist am Tisch/.test(texts), texts.slice(0, 200));
+        // Every look checks for the result and for the refusal, which is gone
+        // after a few seconds. A question still open after three looks gets
+        // "Setzen" once more (a tap the busy emulator did not take).
+        let done = false;
+        let refusal = '';
+        let looks = 0;
+        const deadline = Date.now() + 30000 * WAIT_FACTOR;
+        while (Date.now() < deadline) {
+          const n = await this.nodes(2).catch(() => []);
+          if (findById(n, 'checkin-done').length) {
+            done = true;
+            texts = visibleText(n).join(' | ');
+            break;
+          }
+          const t = findById(n, 'toast-error')[0];
+          if (t) {
+            refusal =
+              n
+                .filter((x) => x.text && x.bounds.y1 >= t.bounds.y1 && x.bounds.y2 <= t.bounds.y2)
+                .map((x) => x.text)
+                .join(' ') || 'error toast';
+            break;
+          }
+          const open = findById(n, 'checkin-seat-confirm')[0];
+          if (open && ++looks === 3) {
+            this.log('check-in: the question is still open, "Setzen" once more');
+            tap(this.serial, open.cx, open.cy);
+          }
+          await sleep(500);
+        }
+        this.check(
+          'check-in by code seats the guest',
+          done && /ist am Tisch/.test(texts),
+          refusal ? `the server refused: ${refusal}` : done ? texts.slice(0, 200) : 'no result within 30 s',
+        );
         await this.shot('schreiben2-checkin-fertig', { settle: false });
       }
       pressBack(this.serial);
@@ -1463,6 +1547,7 @@ export function applyR2Options(opts, arg, rest) {
   if (arg === '--device-permissions') opts.devicePermissions = rest.shift();
   else if (arg === '--relogin') opts.relogin = true;
   else if (arg === '--expect-panes') opts.expectPanes = rest.shift();
+  else if (arg === '--writes2-time') opts.writes2Time = rest.shift();
   else return false;
   return true;
 }

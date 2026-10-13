@@ -360,7 +360,7 @@ Options: `--out <dir>` (default `e2e/screenshots/<serial>/`, gitignored),
 `--orientations portrait,landscape`, `--themes light,dark`,
 `--font-scale 1.3` (set for the run, back to 1 afterwards), `--slug`,
 `--email`, `--token`, `--loyalty-token <qr token>` (for `writes` and
-`writes2`).
+`writes2`), `--writes2-time HH:MM` (the time `writes2` books, instead of now).
 
 The card behind `--loyalty-token` decides whether the loyalty checks can
 pass. `writes` adds a stamp or points: the server gives a card one credit
@@ -370,7 +370,12 @@ redeems one reward: the card needs a reward it can pay for now (any row
 with an "Einlösen" button). The seeded points card of `hafenkueche` with
 150 points (LOGINS.md) serves both, once a day for `writes`. Its check-in
 by code books the reservation of its first step for the current quarter
-hour, so the table it gets is free now.
+hour, so the table it gets is free now. When the time picker does not
+take that time, or with `--writes2-time HH:MM` (to try the flow as it
+runs at another hour), the reservation can land on a table that has a party
+on it now; the flow then moves its own reservation to a free table in the
+database before the check-in, and prints the server's sentence when the
+seating is refused.
 
 The write flows change only rows they made themselves (guests named
 `E2E-…` or `R2-…`): their own reservations, requests and activity

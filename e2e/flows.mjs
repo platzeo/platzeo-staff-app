@@ -18,6 +18,7 @@
 //   --email <email>        staff user to log in as (default: the owner)
 //   --token <hex64>        use this login token instead of minting one
 //   --loyalty-token <t>    loyalty card QR token for the `writes` flow
+//   --writes2-time HH:MM   the time `writes2` books (default: now)
 //   --relogin              `roles`: clear the app and log in as --slug/--email first
 //   --device-permissions <keys>  `roles`: limit the device to these permission keys
 //   --expect-panes one|two `twopane`: what the window size should give
