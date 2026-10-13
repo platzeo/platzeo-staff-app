@@ -1,7 +1,7 @@
-import { createContext, ReactNode, useContext, useMemo, useState } from 'react';
+import { createContext, ReactNode, useContext, useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { LucideIcon } from 'lucide-react-native';
-import { PaneWidthContext, paneWidths, useLayout } from '../../lib/layout';
+import { PaneWidthContext, paneWidths, useLayout, useViewWidth } from '../../lib/layout';
 import { fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
 
@@ -47,20 +47,17 @@ export function TwoPane({ children, detail, placeholder, split = 'list' }: TwoPa
   const { twoPane, contentWidth } = useLayout();
   // The row is measured: what is really left next to the rail and inside
   // display cutouts decides the pane widths, not an assumption about them.
-  const [measured, setMeasured] = useState(0);
+  // It is read before the frame is drawn: measured afterwards, the panes of
+  // the first frames after a turn kept the split of the old orientation
+  // (S3CT-01).
+  const { ref: rowRef, width: measured, onLayout } = useViewWidth();
   const widths = paneWidths(measured || contentWidth, split);
   const left = useMemo(() => ({ width: widths.left, side: 'left' as const }), [widths.left]);
   const right = useMemo(() => ({ width: widths.right, side: 'right' as const }), [widths.right]);
   const Icon = placeholder.icon;
 
   return (
-    <View
-      style={styles.row}
-      onLayout={(e) => {
-        const w = Math.round(e.nativeEvent.layout.width);
-        if (w !== measured) setMeasured(w);
-      }}
-    >
+    <View ref={rowRef} style={styles.row} onLayout={onLayout}>
       <View style={twoPane ? { width: widths.left } : styles.single} testID="list-pane">
         <PaneWidthContext.Provider value={twoPane ? left : null}>{children}</PaneWidthContext.Provider>
       </View>

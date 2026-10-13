@@ -33,7 +33,9 @@ import {
   clearAppData,
   currentOrientation,
   deviceKind,
+  dropFrames,
   dumpUi,
+  frameDiff,
   findAll,
   findById,
   forceStop,
@@ -41,6 +43,7 @@ import {
   launch,
   openDeepLink,
   pressBack,
+  readFrame,
   reversePorts,
   rotate,
   screenshot,
@@ -50,10 +53,12 @@ import {
   swipe,
   tap,
   tapId,
+  turnAndRecord,
   typeText,
   visibleText,
   waitForId,
   waitForText,
+  writeFramePng,
 } from './adb.mjs';
 import { mintToken } from './mint-token.mjs';
 import { applyR2Options, r2Flows, R2_FLOW_NAMES } from './flows-r2.mjs';
@@ -88,6 +93,9 @@ const FLOWS = [
 const LOGIN_MARKER = 'Mit QR-Code anmelden';
 const DASHBOARD_MARKER = /^Hallo, /;
 const FAULT_PORT = Number(process.env.STAFF_E2E_FAULT_PORT || 13302);
+// Two frames count as the same inside a rectangle below this mean difference
+// per colour channel. The same layout drawn twice differs by 0.
+const FRAME_SAME = 3;
 
 function parseArgs(argv) {
   const opts = { flows: [], orientations: ['portrait', 'landscape'], themes: null, fontScale: null };
@@ -645,14 +653,84 @@ class Run {
     );
   }
 
+  /**
+   * The first frames the app draws after a turn already have the settled
+   * layout of Start. The quick actions and the stat cards used to keep the
+   * width of the old orientation until their own layout event came back, and
+   * the tablet showed "Reservierung" shrunk to a dash and cut labels for
+   * seconds (S3CT-01).
+   *
+   * Start is settled in `second` and recorded as the reference; then the
+   * device goes to `first` and turns to `second` while the screen is
+   * recorded. A frame counts as drawn by the app in the new orientation once
+   * the Start tab (in the tab bar or the rail) is where it is in the
+   * reference; earlier frames are the system's turn animation and the old
+   * tree stretched by Android before the app has heard of the turn. From
+   * that frame on, every quick action and every visible stat card must look
+   * as in the reference.
+   */
+  async startRightAfterTurn(first, second) {
+    await this.setOrientation(second);
+    await this.openTab('tab-start');
+    await this.settle();
+    await sleep(1500);
+    const nodes = await this.nodes();
+    const screen = nodes[0].bounds;
+    const visible = (n) => n.bounds.y1 >= screen.y1 && n.bounds.y2 <= screen.y2 && n.bounds.y2 > n.bounds.y1;
+    const tab = findById(nodes, 'tab-start')[0];
+    const parts = findById(nodes, /^(quick-(walkin|reservation|guests|scan)|stat-.+)$/).filter(visible);
+    if (!tab || !parts.length) {
+      this.check(`Start right after ${first} -> ${second}`, false, 'no Start tab or nothing of Start to compare');
+      return;
+    }
+    const reference = readFrame(this.serial);
+    await this.setOrientation(first);
+    await this.settle();
+    await sleep(1500);
+
+    const frames = turnAndRecord(this.serial, second);
+    this.orientation = second;
+    let firstDrawn = null;
+    let compared = 0;
+    let bad = null;
+    try {
+      for (const f of frames) {
+        const frame = readFrame(this.serial, f.path);
+        if (frameDiff(frame, reference, tab.bounds) > FRAME_SAME) continue;
+        if (firstDrawn == null) firstDrawn = f.ms;
+        compared++;
+        const off = parts
+          .map((p) => ({ id: p.id, diff: frameDiff(frame, reference, p.bounds) }))
+          .filter((p) => p.diff > FRAME_SAME);
+        if (off.length) {
+          bad = { ms: f.ms, off, file: join(this.out, this.shotName(`start-${f.ms}ms-nach-drehung-von-${first}`)) };
+          writeFramePng(frame, bad.file);
+          writeFramePng(reference, join(this.out, this.shotName(`start-referenz-${second}`)));
+          break;
+        }
+        // Three frames in a row like the reference: settled.
+        if (compared >= 3) break;
+      }
+    } finally {
+      dropFrames(this.serial);
+    }
+    const last = frames.length ? frames[frames.length - 1].ms : 0;
+    this.check(
+      `Start has its settled layout in the first frames after ${first} -> ${second}`,
+      firstDrawn != null && !bad,
+      firstDrawn == null
+        ? `the app had not drawn the new orientation within ${last} ms`
+        : bad
+          ? `frame at ${bad.ms} ms differs from the settled layout: ${bad.off.map((p) => `${p.id} ${p.diff.toFixed(1)}`).join(', ')}; ${bad.file}`
+          : `first frame of the new orientation at ${firstDrawn} ms, ${compared} frames compared, ${parts.length} parts each`,
+    );
+  }
+
   /** Card grids are laid out again after turning the device. */
   async rotation() {
     await this.ensureDashboard();
     for (const [first, second] of [['landscape', 'portrait'], ['portrait', 'landscape']]) {
-      await this.setOrientation(first);
-      await this.openTab('tab-start');
-      await this.settle();
-      await this.setOrientation(second);
+      await this.startRightAfterTurn(first, second);
       await sleep(1500);
       const nodes = await this.nodes();
       const screen = nodes[0].bounds;

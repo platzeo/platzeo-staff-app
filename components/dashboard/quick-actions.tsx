@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { UserPlus, CalendarPlus, Search, QrCode } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { haptics } from '../../lib/haptics';
+import { useViewWidth } from '../../lib/layout';
 import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
 
@@ -85,7 +86,9 @@ export function QuickActions({
   // portrait (S3CS-02). When two tiles side by side would need smaller type
   // than that, the tiles go one per row, icon beside the label. Both are
   // worked out from the width of the grid, which the choice does not change.
-  const [gridWidth, setGridWidth] = useState(0);
+  // The width is read before the frame is drawn, so the first frame after a
+  // turn already has the layout of the new width (S3CT-01).
+  const { ref: gridRef, width: gridWidth, onLayout: onGridLayout } = useViewWidth();
   const [textWidths, setTextWidths] = useState<Record<string, number>>({});
   const wordsOf = (label: string) => label.trim().split(/\s+/);
   const probes = [...new Set(actions.flatMap((a) => [a.label, ...wordsOf(a.label)]))];
@@ -115,7 +118,7 @@ export function QuickActions({
   }
 
   return (
-    <View style={styles.grid} onLayout={(e) => setGridWidth(Math.round(e.nativeEvent.layout.width))}>
+    <View ref={gridRef} style={styles.grid} onLayout={onGridLayout}>
       {rows.map((row, idx) => (
         <View key={idx} style={styles.row}>
           {row.map(({ key, label, spoken, icon: Icon, onPress, tone }) => {

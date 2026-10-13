@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Calendar, Users, Armchair, Clock } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
-import { gridColumns } from '../../lib/layout';
+import { gridColumns, useViewWidth } from '../../lib/layout';
 import { Skeleton } from '../ui/states';
 import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
@@ -47,8 +47,9 @@ export function StatsGrid({
   const styles = useStyles(makeStyles);
   // Card widths are computed from the measured row. Percentage widths were
   // not resolved again after a rotation, so the cards kept the width of the
-  // previous orientation.
-  const [width, setWidth] = useState(0);
+  // previous orientation. The row is read before the frame is drawn, so the
+  // first frame after a turn has the new card widths (S3CT-01).
+  const { ref: gridRef, width, onLayout } = useViewWidth();
   const [textWidths, setTextWidths] = useState<Record<string, number>>({});
 
   const all: (Stat | null)[] = [
@@ -119,13 +120,7 @@ export function StatsGrid({
   const labelSize = { fontSize: Math.floor(fontSize.xs * Math.max(MIN_LABEL_SCALE, scale) * 10) / 10 };
 
   return (
-    <View
-      style={styles.grid}
-      onLayout={(e) => {
-        const w = Math.round(e.nativeEvent.layout.width);
-        if (w !== width) setWidth(w);
-      }}
-    >
+    <View ref={gridRef} style={styles.grid} onLayout={onLayout}>
       {width > 0 &&
         stats.map(({ key, label, value, sub, icon: Icon, color }) => (
           <View

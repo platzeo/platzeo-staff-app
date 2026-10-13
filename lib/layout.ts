@@ -1,5 +1,5 @@
-import { createContext, useContext } from 'react';
-import { useWindowDimensions } from 'react-native';
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { useWindowDimensions, type LayoutChangeEvent, type View } from 'react-native';
 
 /**
  * Width of the navigation rail on the left edge. Wide enough for the
@@ -100,4 +100,37 @@ export function gridColumns(available: number, minWidth: number, gap: number, ma
   const columns = Math.max(1, Math.min(maxColumns, Math.floor((available + gap) / (minWidth + gap))));
   const itemWidth = Math.floor((available - gap * (columns - 1)) / columns);
   return { columns, itemWidth };
+}
+
+/**
+ * The width of a view, for layouts that are computed from it (grids, panes).
+ *
+ * `onLayout` alone came back only after the frame had been drawn: after a
+ * turn the first frames of the new orientation used the width of the old
+ * one, and on a slow tablet the quick actions on Start stood two by two with
+ * "Reservierung" shrunk to a dash for seconds (S3CT-01). Here the width is
+ * read in a layout effect, which the new architecture runs after layout and
+ * before the frame is shown, so a state change there is drawn in the same
+ * frame. The component re-renders on a turn (window size) and when the pane
+ * it sits in changes; `onLayout` still catches a change of the parent alone.
+ *
+ * Put `ref` and `onLayout` on the view whose width counts.
+ */
+export function useViewWidth() {
+  const ref = useRef<View>(null);
+  const [width, setWidth] = useState(0);
+  const update = useCallback((w: number) => {
+    const rounded = Math.round(w);
+    if (rounded > 0) setWidth((prev) => (prev === rounded ? prev : rounded));
+  }, []);
+  // Subscribed only to render again, and so run the layout effect again,
+  // after a turn and after a change of the pane width.
+  useWindowDimensions();
+  useContext(PaneWidthContext);
+  useLayoutEffect(() => {
+    const w = ref.current?.getBoundingClientRect?.().width;
+    if (w != null) update(w);
+  });
+  const onLayout = useCallback((e: LayoutChangeEvent) => update(e.nativeEvent.layout.width), [update]);
+  return { ref, width, onLayout };
 }

@@ -7,6 +7,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deflateSync } from 'node:zlib';
 
 export const APP_ID = 'com.platzeo.staff';
 export const SCHEME = 'platzeo-staff';
@@ -139,6 +140,120 @@ export async function rotate(serial, orientation) {
   shell(serial, 'settings put system accelerometer_rotation 0');
   shell(serial, `settings put system user_rotation ${rotation}`);
   await sleep(1500);
+}
+
+/**
+ * Turn the device and record the screen while it turns: `count` raw frames,
+ * taken on the device one after the other (about 130 ms apart on the
+ * emulators), with the time of each since the turn was asked for. A UI
+ * dump cannot do this: it waits until the screen is idle, so it only ever
+ * sees the settled layout. Read the frames with `readFrame`, then
+ * `dropFrames`.
+ */
+export function turnAndRecord(serial, orientation, count = 40) {
+  const { width, height } = physicalSize(serial);
+  const natural = width > height ? 'landscape' : 'portrait';
+  const rotation = orientation === natural ? 0 : 1;
+  shell(serial, 'settings put system accelerometer_rotation 0');
+  shell(
+    serial,
+    `d=${FRAME_DIR}; rm -rf $d; mkdir -p $d; date +%s.%N > $d/t0; ` +
+      `settings put system user_rotation ${rotation}; ` +
+      `for i in $(seq 1 ${count}); do date +%s.%N > $d/$i.t; screencap $d/$i.raw; done`,
+  );
+  const seconds = (s) => Number(s.trim());
+  const t0 = seconds(shell(serial, `cat ${FRAME_DIR}/t0`));
+  const frames = [];
+  for (let i = 1; i <= count; i++) {
+    const t = seconds(shell(serial, `cat ${FRAME_DIR}/${i}.t`, { allowFail: true }));
+    if (Number.isFinite(t)) frames.push({ path: `${FRAME_DIR}/${i}.raw`, ms: Math.round((t - t0) * 1000) });
+  }
+  return frames;
+}
+
+const FRAME_DIR = '/data/local/tmp/staff-e2e-turn';
+
+/**
+ * One raw frame of `screencap` (on the device at `path`, or taken now when
+ * no path is given): width, height and the RGBA pixels.
+ */
+export function readFrame(serial, path) {
+  const buf = execFileSync(ADB, ['-s', serial, 'exec-out', ...(path ? ['cat', path] : ['screencap'])], {
+    maxBuffer: 64 * 1024 * 1024,
+    timeout: 40000,
+    killSignal: 'SIGKILL',
+  });
+  const width = buf.readUInt32LE(0);
+  const height = buf.readUInt32LE(4);
+  // The header is 12 or 16 bytes depending on the Android version.
+  return { width, height, pixels: buf.subarray(buf.length - width * height * 4) };
+}
+
+/** Save a frame of `readFrame` as a PNG (no compression tricks, no library). */
+export function writeFramePng(frame, file) {
+  const { width, height, pixels } = frame;
+  const raw = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0; y < height; y++) {
+    pixels.copy(raw, y * (width * 4 + 1) + 1, y * width * 4, (y + 1) * width * 4);
+  }
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (buf) => {
+    let c = 0xffffffff;
+    for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const sum = Buffer.alloc(4);
+    sum.writeUInt32BE(crc(body));
+    return Buffer.concat([len, body, sum]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8; // bits per channel
+  header[9] = 6; // RGBA
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(
+    file,
+    Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      chunk('IHDR', header),
+      chunk('IDAT', deflateSync(raw)),
+      chunk('IEND', Buffer.alloc(0)),
+    ]),
+  );
+}
+
+export function dropFrames(serial) {
+  shell(serial, `rm -rf ${FRAME_DIR}`, { allowFail: true });
+}
+
+/**
+ * Mean difference per colour channel (0 to 255) of two frames inside a
+ * rectangle, every second pixel in both directions.
+ */
+export function frameDiff(a, b, r) {
+  if (a.width !== b.width || a.height !== b.height) return 255;
+  let sum = 0;
+  let n = 0;
+  for (let y = Math.max(0, r.y1); y < Math.min(a.height, r.y2); y += 2) {
+    for (let x = Math.max(0, r.x1); x < Math.min(a.width, r.x2); x += 2) {
+      const o = (y * a.width + x) * 4;
+      sum +=
+        Math.abs(a.pixels[o] - b.pixels[o]) +
+        Math.abs(a.pixels[o + 1] - b.pixels[o + 1]) +
+        Math.abs(a.pixels[o + 2] - b.pixels[o + 2]);
+      n += 3;
+    }
+  }
+  return n ? sum / n : 0;
 }
 
 /** "portrait" or "landscape": how the device is turned right now. */
