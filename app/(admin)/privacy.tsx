@@ -16,7 +16,7 @@ const sections: Section[] = [
     paragraphs: [
       'Verantwortlicher für die Datenverarbeitung innerhalb der App „platzeo Staff" im Sinne der DSGVO ist:',
       'Rath & Blume GbR\nWeingärten 22\n31134 Hildesheim\nDeutschland',
-      'Telefon: +49 5121 9570704\nE-Mail: datenschutz@platzeo.de',
+      'Telefon: +49 5121 9570705\nE-Mail: datenschutz@platzeo.de',
     ],
   },
   {
