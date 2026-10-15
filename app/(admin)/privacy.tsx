@@ -73,8 +73,8 @@ const sections: Section[] = [
   {
     title: '8. Push-Benachrichtigungen',
     paragraphs: [
-      'Sofern Push-Benachrichtigungen für die Staff-App eingerichtet sind, speichern wir je Gerät ein Push-Token und senden Benachrichtigungen über den Dienst Firebase Cloud Messaging von Google an das Gerät. Eine Benachrichtigung über eine neue, stornierte oder eingetroffene Reservierung enthält den abgekürzten Namen des Gastes (z. B. „A. Müller"), Datum, Uhrzeit und Personenzahl. Google verarbeitet diese Daten auch außerhalb des EWR, insbesondere in den USA. Sind keine Push-Benachrichtigungen eingerichtet, werden keine Daten an Google übermittelt.',
-      'Welche Benachrichtigungen ein Gerät erhält, wählen Sie unter „Einstellungen"; diese Auswahl speichern wir je Gerät. Beim Abmelden und wenn Sie Benachrichtigungen ausschalten, löscht die App das Push-Token auf unserem Server. Warteschlange und Versandprotokoll der Benachrichtigungen bewahren wir 7 Tage auf.',
+      'Die Staff-App kann Push-Benachrichtigungen empfangen. Nach der Anmeldung erhält die App vom Dienst Firebase Cloud Messaging von Google ein Push-Token für das Gerät, auch wenn Benachrichtigungen auf dem Gerät nicht erlaubt sind. Wir speichern dieses Push-Token je Gerät und senden Benachrichtigungen über Firebase Cloud Messaging an das Gerät; ob das Gerät sie anzeigt, hängt von seinen Einstellungen ab. Eine Benachrichtigung über eine neue, stornierte oder eingetroffene Reservierung enthält den abgekürzten Namen des Gastes (z. B. „A. Müller"), Datum, Uhrzeit und Personenzahl. Google verarbeitet diese Daten auch außerhalb des EWR, insbesondere in den USA. Melden Sie sich in der App ab oder schalten Sie die Benachrichtigungen in der App aus, löschen wir das Push-Token. Ohne Push-Token übermitteln wir keine Benachrichtigungen an Google.',
+      'Welche Benachrichtigungen ein Gerät erhält, wählen Sie unter „Einstellungen"; diese Auswahl speichern wir je Gerät. Warteschlange und Versandprotokoll der Benachrichtigungen bewahren wir 7 Tage auf.',
       'Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO sowie unser berechtigtes Interesse an einer schnellen Information des Teams (Art. 6 Abs. 1 lit. f DSGVO).',
     ],
   },
@@ -105,7 +105,7 @@ const sections: Section[] = [
   {
     title: '12. Empfänger und Auftragsverarbeiter',
     paragraphs: [
-      'Daten werden innerhalb der App an unsere eigene Infrastruktur übermittelt. Als Auftragsverarbeiter setzen wir den Hosting-Dienstleister unserer Server ein; Verträge nach Art. 28 DSGVO liegen vor. Hinzu kommt, nur wenn Push-Benachrichtigungen eingerichtet sind, Google für deren Zustellung (Abschnitt 8).',
+      'Daten werden innerhalb der App an unsere eigene Infrastruktur übermittelt. Als Auftragsverarbeiter setzen wir den Hosting-Dienstleister unserer Server ein; Verträge nach Art. 28 DSGVO liegen vor. Hinzu kommt Google für die Zustellung von Push-Benachrichtigungen (Abschnitt 8).',
     ],
   },
   {

@@ -86,6 +86,21 @@ const rules = [
     what: `push queue and log are kept ${pushDays} days`,
     holds: () => text.includes(`bewahren wir ${pushDays} Tage auf`),
   },
+  {
+    what: 'the push paragraph says what /datenschutz section 10 says, sentence by sentence',
+    holds: () => {
+      const page = web('app/datenschutz/page.tsx');
+      const start = page.indexOf('Die Staff-App kann Push-Benachrichtigungen');
+      if (start === -1) return text.includes('Firebase Cloud Messaging');
+      const end = page.indexOf('</p>', start);
+      const plain = (t) => t.replace(/&nbsp;/g, ' ').replace(/[„“”"]/g, '').replace(/\s+/g, ' ').trim();
+      const sentences = plain(page.slice(start, end)).split(/(?<=[a-z]\.)\s+(?=[A-ZÄÖÜ])/);
+      const app = plain(text);
+      const missing = sentences.filter((x) => !app.includes(x));
+      if (missing.length) console.log(`     missing: ${missing.join(' | ')}`);
+      return missing.length === 0;
+    },
+  },
   // Realtime updates.
   {
     what: `realtime events are kept ${realtimeHours} hours and carry no names`,
