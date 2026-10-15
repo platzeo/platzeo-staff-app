@@ -8,7 +8,8 @@ import { useInPane } from '../ui/two-pane';
 import { ChoiceRow } from '../reservations/form-parts';
 import type { Area, Reservation, Table, TableStatus, Tag as TagRow } from '../../lib/api';
 import { guestName, tableLabel, tableStatusLabel } from '../../lib/api';
-import { formatSince, formatTime, nowHHMM, todayISO } from '../../lib/dates';
+import { formatSince, formatTime, todayISO } from '../../lib/dates';
+import { partiesAtTable } from '../../lib/table-party';
 import { spacing, tableStatusColor } from '../../lib/theme';
 import { useTheme } from '../../lib/theme-context';
 import { useAuth } from '../../lib/auth-context';
@@ -69,26 +70,7 @@ export function TableInfoSheet({
 
   const partition = useMemo(() => {
     if (!table) return { current: null as Reservation | null, next: null as Reservation | null };
-    const now = nowHHMM();
-    const today = todayISO();
-    const forTable = reservations
-      .filter(
-        (r) =>
-          r.table?.id === table.id ||
-          r.tableId === table.id ||
-          r.combinedTableIds?.includes(table.id),
-      )
-      .sort((a, b) => (a.date === b.date ? a.time.localeCompare(b.time) : a.date.localeCompare(b.date)));
-    // The party that has been sitting longest, also one of the evening before.
-    const current = forTable.find((r) => r.status === 'seated') ?? null;
-    const next =
-      forTable.find(
-        (r) =>
-          r.date === today &&
-          (r.status === 'confirmed' || r.status === 'pending') &&
-          formatTime(r.time) >= now,
-      ) ?? null;
-    return { current, next };
+    return partiesAtTable(table.id, reservations);
   }, [table, reservations]);
 
   const combinablePartners = useMemo(() => {

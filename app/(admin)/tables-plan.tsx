@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LayoutGrid, RefreshCw } from 'lucide-react-native';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
-import { FloorPlanView } from '../../components/floor-plan/floor-plan-view';
+import { FloorPlanView, type PartyDrag } from '../../components/floor-plan/floor-plan-view';
 import { TableInfoSheet } from '../../components/floor-plan/table-info-sheet';
 import { ActivityInfoSheet } from '../../components/floor-plan/activity-info-sheet';
 import { FilterTabs } from '../../components/ui/filter-tabs';
@@ -31,6 +31,8 @@ import { useAppEvent } from '../../lib/events';
 import { useLayout } from '../../lib/layout';
 import { PERMISSION } from '../../lib/permissions';
 import { useTableStatus } from '../../lib/table-actions';
+import { movableParty } from '../../lib/table-party';
+import { usePartyMove } from '../../lib/party-move';
 import { useQuery } from '../../lib/use-query';
 import { borderRadius, fonts, fontSize, spacing, tableStatusColor, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
@@ -129,6 +131,22 @@ export default function TablesPlanScreen() {
     ),
   );
 
+  // Dragging a party to another table changes the reservation's tables,
+  // which "Zeit, Tisch oder Notizen ändern" needs the same right for.
+  const mayMove = can(PERMISSION.reservationsUpdate);
+  const { move } = usePartyMove(tables, reload);
+  const reservations = data?.reservations;
+  const partyDrag = useMemo<PartyDrag | undefined>(
+    () =>
+      mayMove
+        ? {
+            partyFor: (t) => movableParty(t.id, reservations ?? []),
+            onDrop: move,
+          }
+        : undefined,
+    [mayMove, reservations, move],
+  );
+
   const counts = useMemo(() => countTableStatuses(tables), [tables]);
   const ready = query.status === 'ready';
 
@@ -222,6 +240,9 @@ export default function TablesPlanScreen() {
               </Text>
             </View>
           ))}
+          {partyDrag ? (
+            <Text style={styles.legendHint}>Zum Umsetzen eine Gruppe gedrückt halten und auf einen anderen Tisch ziehen.</Text>
+          ) : null}
         </View>
       ) : null}
 
@@ -246,6 +267,7 @@ export default function TablesPlanScreen() {
             areas={data?.areas ?? []}
             activities={placedActivities}
             activeAreaId={activeAreaId}
+            partyDrag={partyDrag}
             selectedTableId={selectedId}
             selectedActivityId={selectedActivityId}
             onSelectTable={(t) => {
@@ -288,6 +310,12 @@ const makeStyles = (colors: Palette) =>
       borderRadius: 4,
     },
     legendText: {
+      fontFamily: fonts.sans,
+      fontSize: fontSize.xs,
+      color: colors.onSurfaceVariant,
+    },
+    legendHint: {
+      flexBasis: '100%',
       fontFamily: fonts.sans,
       fontSize: fontSize.xs,
       color: colors.onSurfaceVariant,

@@ -3,17 +3,19 @@ import { LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-nati
 import Svg, { Circle, G, Line, Path, Polygon, Polyline, Rect, Text as SvgText } from 'react-native-svg';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import { Armchair, Gamepad2, Maximize, Minus, Plus } from 'lucide-react-native';
+import { Armchair, Gamepad2, Maximize, Minus, Plus, Users } from 'lucide-react-native';
 import type {
   Area,
   FloorPlanElement,
   FloorPoint,
+  Reservation,
   Resource,
   Table,
   TableShape,
   TableSize,
 } from '../../lib/api';
-import { tableLabel, tableStatusLabel } from '../../lib/api';
+import { guestName, tableLabel, tableStatusLabel } from '../../lib/api';
+import { haptics } from '../../lib/haptics';
 import { IconButton } from '../ui/icon-button';
 import {
   borderRadius,
@@ -207,6 +209,22 @@ const MAX_ZOOM = 5;
 // World units of air around the content when it is fitted to the screen.
 const FIT_PADDING = 3;
 
+/**
+ * Moving a party by dragging it (SB-03): a long press on a table lifts the
+ * party that belongs to it, and letting go over another table asks to move
+ * it there. A short touch still selects the table, and a swipe that starts
+ * at once still moves the plan.
+ */
+export interface PartyDrag {
+  /** The party a drag from this table moves, or null: the table cannot be dragged. */
+  partyFor: (table: Table) => Reservation | null;
+  /** The party was let go over another table. */
+  onDrop: (party: Reservation, from: Table, to: Table) => void;
+}
+
+/** How long a finger rests on a table before its party lifts. */
+const LIFT_MS = 400;
+
 interface FloorPlanViewProps {
   tables: Table[];
   elements: FloorPlanElement[];
@@ -218,6 +236,8 @@ interface FloorPlanViewProps {
   onSelectActivity?: (resource: Resource) => void;
   showSeats?: boolean;
   activeAreaId?: string;
+  /** Lets a party be dragged to another table. */
+  partyDrag?: PartyDrag;
 }
 
 /**
@@ -237,6 +257,7 @@ export function FloorPlanView({
   onSelectActivity,
   showSeats = true,
   activeAreaId = 'all',
+  partyDrag,
 }: FloorPlanViewProps) {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
@@ -468,6 +489,88 @@ export function FloorPlanView({
     transform: [{ translateX: tx.value }, { translateY: ty.value }, { scale: scale.value }],
   }));
 
+  // ── Dragging a party to another table ────────────────────────────
+  // The way of the lifted party since the lift and the point it started
+  // from, in the plan's pixels.
+  const dragX = useSharedValue(0);
+  const dragY = useSharedValue(0);
+  const dragFromX = useSharedValue(0);
+  const dragFromY = useSharedValue(0);
+  const [lifted, setLifted] = useState<{ tableId: string; party: Reservation } | null>(null);
+  const [overId, setOverId] = useState<string | null>(null);
+
+  /** The placed table under a point of the plan (pixels), with a little slack. */
+  const tableAt = (x: number, y: number): Table | null => {
+    const slack = 4;
+    for (const t of placed) {
+      const d = getTableDims(t);
+      const left = px(t.posX!);
+      const top = py(t.posY!);
+      const isRound = (t.shape ?? 'rect') === 'round';
+      const w = isRound ? Math.min(d.w, d.h) * unit : d.w * unit;
+      const h = isRound ? w : d.h * unit;
+      if (x >= left - slack && x <= left + w + slack && y >= top - slack && y <= top + h + slack) return t;
+    }
+    return null;
+  };
+
+  // Where the finger came down, on the screen. The way from there is read
+  // from the finger's place on the screen, divided by the zoom: the
+  // translation a gesture inside the zoomed plan reports is not reliable.
+  const downX = useSharedValue(0);
+  const downY = useSharedValue(0);
+  const dropPoint = (absoluteX: number, absoluteY: number) => ({
+    x: dragFromX.value + (absoluteX - downX.value) / scale.value,
+    y: dragFromY.value + (absoluteY - downY.value) / scale.value,
+  });
+
+  const liftGesture = (t: Table, party: Reservation, cx: number, cy: number) =>
+    Gesture.Pan()
+      .activateAfterLongPress(LIFT_MS)
+      .runOnJS(true)
+      .onStart((e) => {
+        dragFromX.value = cx;
+        dragFromY.value = cy;
+        downX.value = e.absoluteX;
+        downY.value = e.absoluteY;
+        dragX.value = 0;
+        dragY.value = 0;
+        setLifted({ tableId: t.id, party });
+        setOverId(null);
+        haptics.nudge();
+      })
+      .onUpdate((e) => {
+        const p = dropPoint(e.absoluteX, e.absoluteY);
+        dragX.value = p.x - cx;
+        dragY.value = p.y - cy;
+        const over = tableAt(p.x, p.y);
+        const id = over && over.id !== t.id ? over.id : null;
+        setOverId((prev) => {
+          if (prev !== id && id) haptics.selection();
+          return id;
+        });
+      })
+      .onEnd((e) => {
+        const p = dropPoint(e.absoluteX, e.absoluteY);
+        const over = tableAt(p.x, p.y);
+        if (over && over.id !== t.id) partyDrag?.onDrop(party, t, over);
+      })
+      .onFinalize(() => {
+        setLifted(null);
+        setOverId(null);
+      });
+
+  // The lifted party follows the finger at the same size whatever the zoom,
+  // a little above it, so the finger does not hide the name and the table
+  // under it stays visible.
+  const ghostStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: dragFromX.value + dragX.value },
+      { translateY: dragFromY.value + dragY.value },
+      { scale: 1 / scale.value },
+    ],
+  }));
+
   const comboLines = useMemo(() => {
     const lines: { x1: number; y1: number; x2: number; y2: number }[] = [];
     if (!unit) return lines;
@@ -683,57 +786,38 @@ export function FloorPlanView({
                 const showCapacity = heightPx >= nameSize * 2.6;
                 const seats = showSeats ? getSeatPositions(t, widthPx, heightPx, seatSize * 0.9) : [];
                 const dim = activeAreaId !== 'all' && (t.areaId ?? null) !== activeAreaId;
-
-                return (
-                  <View
-                    key={t.id}
-                    pointerEvents="box-none"
-                    style={{
-                      position: 'absolute',
-                      left: px(t.posX!),
-                      top: py(t.posY!),
-                      width: widthPx,
-                      height: heightPx,
-                      transform: [{ rotate: `${t.rotation ?? 0}deg` }],
-                      zIndex: isSelected ? 10 : 2,
-                      opacity: dim ? 0.35 : 1,
-                    }}
-                  >
-                    {seats.map((s, i) => (
-                      <View
-                        key={`seat-${i}`}
-                        style={{
-                          position: 'absolute',
-                          width: seatSize,
-                          height: seatSize,
-                          borderRadius: seatSize / 2,
-                          backgroundColor: colors.planSeat,
-                          left: s.x - seatSize / 2,
-                          top: s.y - seatSize / 2,
-                        }}
-                      />
-                    ))}
+                const party = partyDrag ? partyDrag.partyFor(t) : null;
+                const isLifted = lifted?.tableId === t.id;
+                const isTarget = overId === t.id;
+                const token = (
                     <Pressable
                       onPress={() => onSelectTable(t)}
                       accessibilityRole="button"
-                      accessibilityLabel={`${tableLabel(t.name)}, ${t.minCapacity} bis ${t.maxCapacity} Personen, ${tableStatusLabel(t.status)}`}
+                      accessibilityLabel={`${tableLabel(t.name)}, ${t.minCapacity} bis ${t.maxCapacity} Personen, ${tableStatusLabel(t.status)}${
+                        party ? `, ${guestName(party.guest)}` : ''
+                      }`}
+                      accessibilityHint={party ? 'Gedrückt halten und auf einen anderen Tisch ziehen, um umzusetzen' : undefined}
                       accessibilityState={{ selected: isSelected }}
                       testID={`plan-table-${t.name}`}
                       style={({ pressed }) => [
                         styles.token,
                         {
                           backgroundColor: colors.planTable,
-                          borderColor: accent,
-                          borderWidth: isSelected ? 3 : 2,
+                          borderColor: isTarget ? colors.primary : accent,
+                          borderWidth: isSelected || isTarget ? 3 : 2,
                           borderRadius: isRound ? 9999 : borderRadius.sm,
-                          opacity: pressed ? 0.8 : 1,
+                          opacity: isLifted ? 0.5 : pressed ? 0.8 : 1,
                         },
                       ]}
                     >
                       <View
                         style={[
                           StyleSheet.absoluteFill,
-                          { backgroundColor: withAlpha(accent, isSelected ? 0.3 : 0.16) },
+                          {
+                            backgroundColor: isTarget
+                              ? withAlpha(colors.primary, 0.3)
+                              : withAlpha(accent, isSelected ? 0.3 : 0.16),
+                          },
                         ]}
                       />
                       <Text
@@ -764,6 +848,46 @@ export function FloorPlanView({
                         </Text>
                       ) : null}
                     </Pressable>
+                );
+
+                return (
+                  <View
+                    key={t.id}
+                    pointerEvents="box-none"
+                    style={{
+                      position: 'absolute',
+                      left: px(t.posX!),
+                      top: py(t.posY!),
+                      width: widthPx,
+                      height: heightPx,
+                      transform: [{ rotate: `${t.rotation ?? 0}deg` }],
+                      zIndex: isSelected || isTarget ? 10 : 2,
+                      opacity: dim ? 0.35 : 1,
+                    }}
+                  >
+                    {seats.map((s, i) => (
+                      <View
+                        key={`seat-${i}`}
+                        style={{
+                          position: 'absolute',
+                          width: seatSize,
+                          height: seatSize,
+                          borderRadius: seatSize / 2,
+                          backgroundColor: colors.planSeat,
+                          left: s.x - seatSize / 2,
+                          top: s.y - seatSize / 2,
+                        }}
+                      />
+                    ))}
+                    {party ? (
+                      <GestureDetector
+                        gesture={liftGesture(t, party, px(t.posX!) + widthPx / 2, py(t.posY!) + heightPx / 2)}
+                      >
+                        {token}
+                      </GestureDetector>
+                    ) : (
+                      token
+                    )}
                   </View>
                 );
               })}
@@ -839,6 +963,15 @@ export function FloorPlanView({
                   </View>
                 );
               })}
+
+              {lifted ? (
+                <Animated.View pointerEvents="none" style={[styles.ghost, ghostStyle]} testID="plan-drag-ghost">
+                  <Users size={14} color={colors.onPrimary} />
+                  <Text style={styles.ghostText} numberOfLines={1}>
+                    {guestName(lifted.party.guest)} · {lifted.party.partySize}
+                  </Text>
+                </Animated.View>
+              ) : null}
             </Animated.View>
           </View>
         </GestureDetector>
@@ -879,6 +1012,28 @@ const makeStyles = (colors: Palette) =>
       justifyContent: 'center',
       paddingHorizontal: 2,
       overflow: 'hidden',
+    },
+    ghost: {
+      position: 'absolute',
+      left: -80,
+      top: -84,
+      width: 160,
+      height: 40,
+      zIndex: 20,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      paddingHorizontal: spacing.sm,
+      borderRadius: borderRadius.md,
+      backgroundColor: colors.primary,
+      opacity: 0.92,
+    },
+    ghostText: {
+      flexShrink: 1,
+      fontFamily: fonts.sansSemibold,
+      fontSize: fontSize.sm,
+      color: colors.onPrimary,
     },
     controls: {
       position: 'absolute',
