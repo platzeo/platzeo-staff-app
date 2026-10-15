@@ -22,87 +22,111 @@ const sections: Section[] = [
   {
     title: '2. Zweck und Nutzerkreis',
     paragraphs: [
-      'Die App richtet sich ausschließlich an Mitarbeiterinnen und Mitarbeiter von Restaurantbetrieben, die die platzeo.de Plattform einsetzen. Sie dient der Einsicht und Verwaltung von Reservierungen, Gästen, Tischen sowie dem Check-in.',
+      'Die App richtet sich ausschließlich an Mitarbeiterinnen und Mitarbeiter von Restaurantbetrieben, die die platzeo.de Plattform einsetzen. Sie dient der Einsicht und Verwaltung von Reservierungen, Walk-ins, Gästen, Tischen und Aktivitäten sowie dem Check-in von Reservierungen und Treuekarten.',
       'Für das auf der Plattform betriebene Restaurant handelt der jeweilige Restaurantbetreiber als Verantwortlicher; wir verarbeiten die in der App sichtbaren Gäste- und Reservierungsdaten als Auftragsverarbeiter nach Art. 28 DSGVO.',
     ],
   },
   {
-    title: '3. Anmeldung und Sitzung',
+    title: '3. Anmeldung und Gerät',
     paragraphs: [
-      'Zur Nutzung der App ist eine Anmeldung per QR-Code-Login erforderlich: Ihr Arbeitgeber erzeugt im platzeo Dashboard einen einmalig gültigen Login-Code, den Sie mit der App scannen (alternativ kann der Login-Link bzw. das Token manuell eingegeben werden). Dabei wird das Gerät dem Restaurant zugeordnet; der Betreiber kann es jederzeit im Dashboard sperren.',
-      'Nach erfolgreicher Anmeldung speichern wir ein Sitzungs-Token sowie Basisinformationen zu Ihrem Konto (Vor- und Nachname, E-Mail, zugeordnete Rolle, Restaurant-ID) verschlüsselt auf Ihrem Gerät über das Betriebssystem-eigene sichere Speichersystem (iOS Keychain bzw. Android Keystore via expo-secure-store).',
-      'Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO (Durchführung des Arbeits- bzw. Nutzungsverhältnisses) sowie Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse an sicherer Authentifizierung).',
+      'Zur Nutzung der App ist eine Anmeldung per QR-Code-Login erforderlich: Ihr Arbeitgeber erzeugt im platzeo Dashboard einen einmalig gültigen Login-Code, den Sie mit der App scannen (alternativ kann der Login-Link bzw. das Token manuell eingegeben werden). Dabei wird das Gerät dem Restaurant zugeordnet; der Betreiber kann es jederzeit im Dashboard sperren. Login-Codes löschen wir 30 Tage nach ihrem Ablauf oder ihrer Verwendung.',
+      'Meldet sich ein Mitglied des Restaurant-Teams mit der App an, speichern wir zu dem Gerät: eine von der App erzeugte zufällige Kennung, den Gerätenamen, das Betriebssystem, die App-Version, die erteilten Berechtigungen, den Zeitpunkt der ersten und der letzten Nutzung sowie gegebenenfalls eine Sperre des Geräts. Die Anmeldung eines Geräts gilt bis zu 365 Tage. Diesen Eintrag behalten wir, solange das Gerät mit dem Restaurant gekoppelt ist; er wird gelöscht, wenn der Betreiber das Gerät im Dashboard entfernt oder die angemeldete Person aus dem Team nimmt.',
+      'Auf Ihrem Gerät speichert die App das Sitzungs-Token, die Gerätekennung sowie Basisinformationen zu Ihrem Konto (Vor- und Nachname, E-Mail, zugeordnete Rolle und Berechtigungen, Restaurant) im sicheren Speicher des Betriebssystems (Android Keystore über expo-secure-store).',
+      'Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO (Durchführung des Arbeits- bzw. Nutzungsverhältnisses) sowie unser berechtigtes Interesse an der Sicherheit der Konten (Art. 6 Abs. 1 lit. f DSGVO).',
     ],
   },
   {
     title: '4. Verarbeitete Daten im Betrieb',
     paragraphs: [
-      'In der App werden im Auftrag des Restaurantbetreibers folgende Daten angezeigt und verwaltet:',
+      'In der App werden im Auftrag des Restaurantbetreibers folgende Daten angezeigt und verwaltet, soweit die Berechtigungen des Geräts es zulassen:',
     ],
     bullets: [
-      'Reservierungsdaten (Name, Kontaktdaten, Personenzahl, Datum, Wünsche)',
-      'Tisch- und Saalpläne des Betriebs',
-      'Gästeprofile (Historie, Notizen, ggf. Allergien)',
-      'Interne Statusangaben (Check-in, No-Show, etc.)',
+      'Reservierungsdaten (Name, Kontaktdaten, Personenzahl, Datum und Uhrzeit, Tisch, Anlass und Anmerkungen)',
+      'Walk-ins: Gäste ohne Reservierung, die das Team direkt an einen Tisch setzt, legt die App ohne Namen und Kontaktdaten an',
+      'Tisch- und Raumpläne des Betriebs, Aktivitäten und deren Buchungen',
+      'Gästeprofile (Besuche, No-Shows, Treuekarte und die Notizen, die das Restaurant selbst zu einem Gast schreibt)',
+      'Interne Statusangaben (Check-in, No-Show usw.)',
     ],
   },
   {
-    title: '5. Kameranutzung (QR-Code-Scan)',
+    title: '5. Einwilligungen von Gästen',
     paragraphs: [
-      'Für den QR-Code-Login sowie den Check-in von Gästen über einen Reservierungs-QR-Code benötigt die App Zugriff auf die Kamera Ihres Gerätes. Die Kamera wird ausschließlich lokal auf dem Gerät zur Erkennung des QR-Codes verwendet; es findet keine Aufzeichnung, keine Speicherung und keine Übertragung von Bild- oder Videodaten an uns oder Dritte statt.',
-      'Sie können die Kamera-Berechtigung jederzeit in den Systemeinstellungen Ihres Gerätes widerrufen. In diesem Fall stehen die Funktionen „QR-Login" und „QR-Check-in" nicht mehr zur Verfügung.',
+      'Gibt ein Gast auf der Buchungsseite eine Einwilligung, etwa in den Newsletter des Restaurants oder für eine Treuekarte, speichert der Server sie mit Zeitpunkt und Wortlaut. In der App werden keine Einwilligungen erfasst; eine Reservierung, die das Team in der App anlegt, enthält keine Einwilligung des Gastes.',
+    ],
+  },
+  {
+    title: '6. Kameranutzung (QR-Code-Scan)',
+    paragraphs: [
+      'Für den QR-Code-Login sowie den Check-in von Gästen über einen Reservierungs- oder Treuekarten-QR-Code benötigt die App Zugriff auf die Kamera Ihres Gerätes. Die Kamera wird ausschließlich lokal auf dem Gerät zur Erkennung des QR-Codes verwendet; es findet keine Aufzeichnung, keine Speicherung und keine Übertragung von Bild- oder Videodaten an uns oder Dritte statt.',
+      'Sie können die Kamera-Berechtigung jederzeit in den Systemeinstellungen Ihres Gerätes widerrufen. In diesem Fall stehen die Funktionen „QR-Login" und „QR-Check-in" nicht mehr zur Verfügung; der Code kann dann eingetippt werden.',
       'Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO.',
     ],
   },
   {
-    title: '6. Datenübertragung an unsere Server',
+    title: '7. Datenübertragung und Echtzeit-Aktualisierung',
     paragraphs: [
-      'Die App kommuniziert ausschließlich TLS-verschlüsselt mit unserer API unter www.platzeo.de. Unsere Server werden in einem Rechenzentrum in Deutschland (Frankfurt am Main) betrieben. Eine Übermittlung in Drittländer außerhalb des EWR findet nicht statt.',
-      'Bei jeder Anfrage werden technische Metadaten verarbeitet (IP-Adresse, Zeitstempel, App-Version, Betriebssystem) und nach 30 Tagen gelöscht. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO (Betriebssicherheit, Missbrauchs­abwehr).',
+      'Die App kommuniziert ausschließlich TLS-verschlüsselt mit unserer API unter www.platzeo.de. Unsere Server werden in einem Rechenzentrum in Deutschland betrieben (Abschnitt 5 der Datenschutzerklärung unter www.platzeo.de/datenschutz). Bei jeder Anfrage verarbeitet der Server technisch notwendige Daten wie IP-Adresse und Zeitpunkt in Server-Logfiles; dafür gilt Abschnitt 4 jener Datenschutzerklärung.',
+      'Solange die App geöffnet ist, hält sie eine Verbindung zu unserem Server offen, über die der Server meldet, dass sich eine Reservierung, ein Tisch oder eine Buchung geändert hat. Eine solche Meldung enthält nur die Art der Änderung, die Kennung des Eintrags und gegebenenfalls das Datum, keine Namen oder Kontaktdaten; die App lädt den geänderten Eintrag danach selbst. Die Meldungen speichert der Server 24 Stunden, damit eine unterbrochene Verbindung fortgesetzt werden kann.',
+      'Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO sowie Art. 6 Abs. 1 lit. f DSGVO (Betriebssicherheit, Missbrauchsabwehr).',
     ],
   },
   {
-    title: '7. Berechtigungen der App',
+    title: '8. Push-Benachrichtigungen',
+    paragraphs: [
+      'Sofern Push-Benachrichtigungen für die Staff-App eingerichtet sind, speichern wir je Gerät ein Push-Token und senden Benachrichtigungen über den Dienst Firebase Cloud Messaging von Google an das Gerät. Eine Benachrichtigung über eine neue, stornierte oder eingetroffene Reservierung enthält den abgekürzten Namen des Gastes (z. B. „A. Müller"), Datum, Uhrzeit und Personenzahl. Google verarbeitet diese Daten auch außerhalb des EWR, insbesondere in den USA. Sind keine Push-Benachrichtigungen eingerichtet, werden keine Daten an Google übermittelt.',
+      'Welche Benachrichtigungen ein Gerät erhält, wählen Sie unter „Einstellungen"; diese Auswahl speichern wir je Gerät. Beim Abmelden und wenn Sie Benachrichtigungen ausschalten, löscht die App das Push-Token auf unserem Server. Warteschlange und Versandprotokoll der Benachrichtigungen bewahren wir 7 Tage auf.',
+      'Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO sowie unser berechtigtes Interesse an einer schnellen Information des Teams (Art. 6 Abs. 1 lit. f DSGVO).',
+    ],
+  },
+  {
+    title: '9. Drucken',
+    paragraphs: [
+      'Druckt das Team die Reservierungen eines Tages oder die Übergabe an die nächste Schicht, übergibt die App Namen, Uhrzeiten, Personenzahlen, Tische, Anmerkungen und gegebenenfalls Telefonnummern an den Druckdienst des Android-Systems und an den Drucker, den Sie dort auswählen. Wir erhalten dabei keine Daten.',
+    ],
+  },
+  {
+    title: '10. Berechtigungen der App',
     paragraphs: [
       'Die App fordert folgende Berechtigungen an:',
     ],
     bullets: [
-      'Kamera: für QR-Code-Login und Check-in (siehe Abschnitt 5)',
+      'Kamera: für QR-Code-Login und Check-in (siehe Abschnitt 6)',
+      'Benachrichtigungen: für Push-Benachrichtigungen (siehe Abschnitt 8)',
       'Netzwerk: für die Kommunikation mit der platzeo-API',
-      'Sicherer Speicher (Keychain / Keystore): für das Sitzungs-Token',
+      'Vibration: als Rückmeldung bei Aktionen, abschaltbar unter „Einstellungen"',
     ],
   },
   {
-    title: '8. Tracking und Analyse',
+    title: '11. Tracking und Analyse',
     paragraphs: [
-      'Wir setzen in der App keine Dienste zur Analyse, Werbung oder zum geräteübergreifenden Tracking ein. Es werden weder Crash- und Nutzungsdaten an Dritte übermittelt noch Werbe-IDs verarbeitet.',
+      'Wir setzen in der App keine Dienste zur Analyse, Werbung oder zum geräteübergreifenden Tracking ein. Es werden weder Crash- und Nutzungsdaten an Dritte übermittelt noch Werbe-IDs verarbeitet. Ein Fehlerprotokoll für den Support führt die App nur im Arbeitsspeicher des Geräts; es wird nicht versendet, außer Sie teilen es unter „Einstellungen" selbst.',
     ],
   },
   {
-    title: '9. Empfänger und Auftragsverarbeiter',
+    title: '12. Empfänger und Auftragsverarbeiter',
     paragraphs: [
-      'Daten werden innerhalb der App ausschließlich an unsere eigene Infrastruktur übermittelt. Als Auftragsverarbeiter setzen wir lediglich den Hosting-Dienstleister unserer Server ein. Verträge nach Art. 28 DSGVO liegen vor.',
+      'Daten werden innerhalb der App an unsere eigene Infrastruktur übermittelt. Als Auftragsverarbeiter setzen wir den Hosting-Dienstleister unserer Server ein; Verträge nach Art. 28 DSGVO liegen vor. Hinzu kommt, nur wenn Push-Benachrichtigungen eingerichtet sind, Google für deren Zustellung (Abschnitt 8).',
     ],
   },
   {
-    title: '10. Speicherdauer',
+    title: '13. Speicherdauer',
     paragraphs: [
       'Das Sitzungs-Token bleibt bis zum manuellen Abmelden oder bis zur Sperrung des Gerätes durch den Betreiber, maximal jedoch 365 Tage ab Anmeldung, auf Ihrem Gerät gespeichert. Kann die App den Server länger als 24 Stunden nicht erreichen, wird die zwischengespeicherte Sitzung verworfen und eine erneute Anmeldung ist erforderlich. Eine automatische Abmeldung bei Inaktivität findet nicht statt. Beim Abmelden werden das Token und alle zugehörigen Profildaten aus dem sicheren Speicher entfernt.',
-      'Reservierungs- und Gästedaten werden serverseitig entsprechend den Einstellungen des jeweiligen Restaurants aufbewahrt; die App selbst speichert keine dauerhaften Kopien.',
+      'Wie lange wir den Eintrag des Geräts, Login-Codes, Meldungen der Echtzeit-Aktualisierung und Push-Benachrichtigungen aufbewahren, steht in den Abschnitten 3, 7 und 8. Reservierungs- und Gästedaten werden serverseitig entsprechend den Einstellungen des jeweiligen Restaurants aufbewahrt; die App selbst speichert keine dauerhaften Kopien.',
     ],
   },
   {
-    title: '11. Ihre Rechte',
+    title: '14. Ihre Rechte',
     paragraphs: [
       'Als betroffene Person haben Sie das Recht auf Auskunft (Art. 15 DSGVO), Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung der Verarbeitung (Art. 18), Datenübertragbarkeit (Art. 20) und Widerspruch (Art. 21). Einwilligungen können Sie jederzeit mit Wirkung für die Zukunft widerrufen (Art. 7 Abs. 3 DSGVO).',
       'Richten Sie Ihre Anfrage bitte an datenschutz@platzeo.de. Zusätzlich steht Ihnen ein Beschwerderecht bei einer Aufsichtsbehörde zu; für uns zuständig ist die Landesbeauftragte für den Datenschutz Niedersachsen.',
     ],
   },
   {
-    title: '12. Änderungen',
+    title: '15. Änderungen',
     paragraphs: [
-      'Diese Datenschutzerklärung wird bei Änderungen unserer Verarbeitung oder der rechtlichen Rahmenbedingungen aktualisiert. Die jeweils aktuelle Fassung ist in der App unter „Menü → Datenschutz" sowie unter www.platzeo.de/datenschutz abrufbar.',
-      'Stand: 26. August 2026',
+      'Diese Datenschutzerklärung wird bei Änderungen unserer Verarbeitung oder der rechtlichen Rahmenbedingungen aktualisiert. Die jeweils aktuelle Fassung ist in der App unter „Mehr → Datenschutz" sowie unter www.platzeo.de/datenschutz (Abschnitt 10) abrufbar.',
+      'Stand: 15. Oktober 2026',
     ],
   },
 ];
