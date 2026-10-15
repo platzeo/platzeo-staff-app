@@ -210,10 +210,20 @@ async function dragFlow() {
   await tapId(serial, 'plan-fit');
 }
 
+/** Back until a screen with the menu button is in front, then open the menu. */
+async function openMenu() {
+  for (let i = 0; i < 4; i++) {
+    if (findById(await dumpUi(serial), 'open-menu').length) break;
+    pressBack(serial);
+    await sleep(1200);
+  }
+  await tapId(serial, 'open-menu');
+}
+
 async function openActivities() {
   const nodes = await dumpUi(serial);
   if (findById(nodes, 'activities-tab-resources').length) return;
-  await tapId(serial, 'open-menu');
+  await openMenu();
   await sleep(1500);
   for (let i = 0; i < 4; i++) {
     if (findById(await dumpUi(serial), 'menu-activities').length) break;
@@ -308,9 +318,7 @@ async function resourceFlow() {
 async function privacyFlow() {
   const nodes = await dumpUi(serial);
   if (!findById(nodes, 'privacy-scroll').length) {
-    if (!findById(nodes, 'open-menu').length) pressBack(serial);
-    await sleep(1200);
-    await tapId(serial, 'open-menu');
+    await openMenu();
     await sleep(1500);
     for (let i = 0; i < 4; i++) {
       if (findById(await dumpUi(serial), 'menu-privacy').length) break;
@@ -322,14 +330,19 @@ async function privacyFlow() {
     await waitForId(serial, 'privacy-scroll', { timeout: 20000 });
   }
   await sleep(1000);
-  shot('datenschutz-1');
   const scroll = findById(await dumpUi(serial), 'privacy-scroll')[0];
+  // The screen may come back where it was left: start at the top.
+  for (let i = 0; i < 8; i++) swipe(serial, scroll.cx, scroll.cy - 300, scroll.cx, scroll.cy + 300, 150);
+  await sleep(1500);
+  shot('datenschutz-1');
   let sawPush = false;
-  for (let i = 2; i <= 12; i++) {
-    swipe(serial, scroll.cx, scroll.bounds.y2 - 60, scroll.cx, scroll.bounds.y1 + 60, 600);
+  for (let i = 2; i <= 20; i++) {
+    const h = scroll.bounds.y2 - scroll.bounds.y1;
+    // Slow, so the list does not fling past a section between two looks.
+    swipe(serial, scroll.cx, scroll.cy + h * 0.25, scroll.cx, scroll.cy - h * 0.25, 1500);
     await sleep(900);
     const texts = (await dumpUi(serial)).map((n) => n.text).join(' ');
-    if (!sawPush && texts.includes('8. Push-Benachrichtigungen')) {
+    if (!sawPush && /8\. Push-Benachrichtigungen|Die Staff-App kann Push-Benachrichtigungen/.test(texts)) {
       sawPush = true;
       shot('datenschutz-push');
     }
