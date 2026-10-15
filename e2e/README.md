@@ -503,10 +503,26 @@ node e2e/check-api.mjs                         # against ../web
 node e2e/check-api.mjs --web ../.full-pass/snapshot/web
 ```
 
-reads every path and method out of `lib/api.ts` and `lib/auth.ts`, looks up
-the route file in `web/app/api` and fails when the file or the method is
-missing. It prints the permission each handler asks for. Response shapes
-are not compared: the types in `lib/api.ts` are written by hand.
+reads every path and method out of `lib/api.ts`, `lib/auth.ts`,
+`lib/push.ts` and `lib/stream.ts`, looks up the route file in `web/app/api`
+and fails when the file or the method is missing. It prints the permission
+each handler asks for.
+
+Shapes are checked too. `lib/api-generated.ts` holds what each route sends
+and accepts; `web/scripts/staff-api-types.mjs` writes it from the route
+handlers (the objects they pass to `Response.json()` and the zod schemas
+they parse the body with). `lib/api-contract.ts` holds the app's own types
+against it, so `npx tsc --noEmit` fails and names the field when a route
+renames or drops something the app reads. `check-api.mjs` fails when a call
+has no generated type or the file is out of step with the route handlers.
+After changing a route the app calls, run in web:
+
+```sh
+node scripts/staff-api-types.mjs              # writes ../staff/lib/api-generated.ts
+```
+
+`node e2e/privacy-text.mjs` holds the privacy screen against the code in the
+same way: retention periods, the device record, push and walk-ins.
 
 ### Contrast
 

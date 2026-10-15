@@ -170,7 +170,7 @@ export function WalkinModal({ visible, onClose, onCreated, stacked }: WalkinModa
         guestFirstName: 'Walk-in',
         status: 'seated',
         source: 'walkin',
-        tableId: selectedComboIds ? undefined : selectedTableId,
+        tableId: selectedComboIds ? undefined : (selectedTableId ?? undefined),
         combinedTableIds: selectedComboIds ?? undefined,
         requiredTagIds: requiredTagIds.length > 0 ? requiredTagIds : undefined,
       });

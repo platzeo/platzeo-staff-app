@@ -6,7 +6,7 @@
  */
 import { useCallback, useState } from 'react';
 import { Alert } from 'react-native';
-import { api, guestName, isDeclined, type GuestNotified, Reservation, ReservationStatus, statusLabel, UpcomingReservation } from './api';
+import { api, guestName, isDeclined, type GuestNotified, ReservationStatus, statusLabel, UpcomingReservation, type UpdatedReservation } from './api';
 import { useAuth } from './auth-context';
 import { formatTime } from './dates';
 import { messageFor } from './errors';
@@ -122,12 +122,12 @@ type Row = Pick<UpcomingReservation, 'id' | 'time' | 'partySize' | 'guest' | 'st
  * message where the server allows the way back. Resolves to the updated
  * row, or null when the user said no or the request failed.
  */
-export function useReservationActions(onChanged?: (updated: Reservation) => void) {
+export function useReservationActions(onChanged?: (updated: UpdatedReservation) => void) {
   const { can } = useAuth();
   const [working, setWorking] = useState<{ id: string; status: ReservationStatus } | null>(null);
 
   const apply = useCallback(
-    async (r: Row, status: ReservationStatus, isUndo = false): Promise<Reservation | null> => {
+    async (r: Row, status: ReservationStatus, isUndo = false): Promise<UpdatedReservation | null> => {
       setWorking({ id: r.id, status });
       try {
         const updated = await api.updateReservation(r.id, { status });
@@ -166,7 +166,7 @@ export function useReservationActions(onChanged?: (updated: Reservation) => void
   );
 
   const change = useCallback(
-    (r: Row, status: ReservationStatus): Promise<Reservation | null> => {
+    (r: Row, status: ReservationStatus): Promise<UpdatedReservation | null> => {
       const who = `${guestName(r.guest)}, ${formatTime(r.time)} Uhr, ${r.partySize} Pers.`;
       if (status !== 'cancelled' && status !== 'no_show') return apply(r, status);
       return new Promise((resolve) => {

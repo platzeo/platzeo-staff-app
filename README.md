@@ -50,7 +50,10 @@ Part of Platzeo. The overview of all repositories is in
   `reservations`. A build without `google-services.json` gets no push.
 
 `e2e/check-api.mjs` compares every request the app makes with the routes in
-platzeo-web, so a renamed route fails before a release.
+platzeo-web, so a renamed route fails before a release. The API types in
+`lib/api-generated.ts` are generated from web's route handlers
+(`node scripts/staff-api-types.mjs` in web), and `lib/api-contract.ts` makes
+the type check fail when a route and the app disagree on a field.
 
 ## Running it
 

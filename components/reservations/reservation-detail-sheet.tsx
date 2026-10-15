@@ -57,6 +57,8 @@ export function ReservationDetailSheet({
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
   const [reservation, setReservation] = useState<Reservation | null>(null);
+  // The name of the table's area: the reservation carries the area's id only.
+  const [areaName, setAreaName] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<{ message: string; offline: boolean } | null>(null);
   const actions = useReservationActions();
@@ -76,6 +78,10 @@ export function ReservationDetailSheet({
     try {
       const r = await api.reservation(id);
       if (isCurrent()) setReservation(r);
+      const areaId = r.table?.areaId;
+      // The plan is useful without the name; a failure leaves it out.
+      const areas = areaId ? await api.areas().catch(() => []) : [];
+      if (isCurrent()) setAreaName(areas.find((a) => a.id === areaId)?.name ?? null);
     } catch (e) {
       if (isCurrent()) {
         setLoadError({
@@ -220,7 +226,7 @@ export function ReservationDetailSheet({
             icon={MapPin}
             label="Tisch"
             value={reservation.table ? tableLabel(reservation.table.name) : 'Nicht zugewiesen'}
-            hint={reservation.table?.area ?? undefined}
+            hint={reservation.table ? (areaName ?? undefined) : undefined}
           />
           {realEmail(reservation.guest?.email) ? (
             <InfoRow icon={Mail} label="E-Mail" value={realEmail(reservation.guest?.email) ?? ''} />

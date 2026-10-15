@@ -4,6 +4,7 @@ import { noteServerTime } from './clock';
 import { debugLog, noteRequest } from './debug-log';
 import { ApiError, errorFromFailure, errorFromResponse, MESSAGES, sessionEndMessage } from './errors';
 import { netStatus } from './net-status';
+import type { BodyOf, Elem, ResponseOf } from './api-generated';
 
 export { ApiError } from './errors';
 
@@ -317,7 +318,8 @@ export interface UpcomingReservation {
   table: {
     id: string;
     name: string;
-    area?: string | null;
+    /** The table's area; its name is in GET /api/admin/areas. */
+    areaId?: string | null;
   } | null;
 }
 
@@ -336,7 +338,6 @@ export interface Reservation extends UpcomingReservation {
   tableId?: string | null;
   combinedTableIds?: string[] | null;
   durationMinutes?: number | null;
-  bufferMinutes?: number | null;
   createdAt?: string;
   updatedAt?: string;
   /** Cancelled out of a request: the restaurant turned it down. */
@@ -381,7 +382,7 @@ export interface Table {
   status: TableStatus;
   isCombinable?: boolean;
   isOnlineBookable?: boolean;
-  tags?: string[];
+  tags?: string[] | null;
   posX?: number | null;
   posY?: number | null;
   rotation?: number | null;
@@ -443,14 +444,8 @@ export type FloorPlanElement =
 
 export type FloorPlanElementType = FloorPlanElement['type'];
 
-export interface Area {
-  id: string;
-  restaurantId: string;
-  name: string;
-  isActive: boolean;
-  isOnlineBookable: boolean;
-  color: string | null;
-}
+/** An area of the restaurant, as GET /api/admin/areas sends it. */
+export type Area = Elem<ResponseOf<'GET /api/admin/areas'>>;
 
 export interface Restaurant {
   id: string;
@@ -460,63 +455,25 @@ export interface Restaurant {
   floorPlanElements: FloorPlanElement[] | null;
 }
 
-export interface AvailabilityTable extends Table {
-  tags: string[];
-  isBooked: boolean;
-  bookedTime?: string | null;
-  bookedPartySize?: number | null;
-  hasWarning: boolean;
-  warningTime?: string | null;
-  warningPartySize?: number | null;
-  fitsPartySize: boolean;
-}
+/** Which tables are free for a slot (GET /api/admin/tables/availability). */
+export type AvailabilityResponse = ResponseOf<'GET /api/admin/tables/availability'>;
+export type AvailabilityTable = Elem<AvailabilityResponse['tables']>;
+export type AvailabilityCombination = Elem<AvailabilityResponse['combinations']>;
 
-export interface AvailabilityCombination {
-  tableIds: string[];
-  names: string[];
-  areas: (string | null)[];
-  tags: string[];
-  combinedMinCapacity: number;
-  combinedMaxCapacity: number;
-  fitsPartySize: boolean;
-  isBooked: boolean;
-  hasWarning: boolean;
-  warningTime?: string | null;
-}
+export type Tag = Elem<ResponseOf<'GET /api/admin/tags'>>;
 
-export interface Tag {
-  id: string;
-  restaurantId: string;
-  name: string;
-  sortOrder: number;
-}
-
-export interface Shift {
-  /** 0 = Monday … 6 = Sunday. */
-  dayOfWeek: number;
-  /** "HH:MM"; the end may pass midnight ("26:00"). */
-  startTime: string;
-  endTime: string;
-  isActive: boolean;
-}
-
-export interface AvailabilityResponse {
-  tables: AvailabilityTable[];
-  combinations: AvailabilityCombination[];
-  warningMinutes: number;
-  durationMinutes: number;
-  bufferMinutes: number;
-  nextAvailableTime: string | null;
-}
+/** One shift of the opening hours; dayOfWeek 0 is Monday, the end may pass midnight ("26:00"). */
+export type Shift = Elem<ResponseOf<'GET /api/admin/shifts'>>;
 
 export interface Guest {
   id: string;
-  restaurantId: string;
+  restaurantId?: string;
   firstName: string | null;
   lastName: string | null;
   email: string | null;
   phone: string | null;
-  notes: string | null;
+  /** Missing from the answer to a lookup by address (`?email=`). */
+  notes?: string | null;
   noShowCount: number;
   reservationCount: number;
   createdAt?: string;
@@ -524,8 +481,11 @@ export interface Guest {
 }
 
 /** One guest with their visits and loyalty card (GET /api/admin/guests/:id). */
-export interface GuestDetail extends Guest {
-  reservations: (Reservation & { table: { id: string; name: string } | null })[];
+export interface GuestDetail extends Omit<Guest, 'reservationCount'> {
+  /** The guest's visits; without guest, request flags and table area. */
+  reservations: (Omit<Reservation, 'guest' | 'declined' | 'withdrawn' | 'table'> & {
+    table: { id: string; name: string } | null;
+  })[];
   loyaltyCard: {
     id: string;
     cardNumber: string;
@@ -545,53 +505,38 @@ export interface GuestDetail extends Guest {
   } | null;
 }
 
-export interface CreateReservationInput {
-  date: string;
-  time: string;
-  partySize: number;
-  /**
-   * A caller needs a name and an e-mail address or a phone number. A
-   * walk-in (`source: 'walkin'`) is anonymous: no address, the server books
-   * it on the restaurant's shared walk-in guest.
-   */
-  guestEmail?: string;
-  guestFirstName: string;
-  guestLastName?: string;
-  guestPhone?: string;
-  /** false: no confirmation mail to the guest. */
-  notifyGuest?: boolean;
-  tableId?: string | null;
-  combinedTableIds?: string[];
-  requiredTagIds?: string[];
-  durationMinutes?: number;
-  bufferMinutes?: number;
-  status?: ReservationStatus;
-  occasion?: string;
-  notes?: string;
-  source?: 'online' | 'phone' | 'walkin' | 'google' | 'api';
-}
+/**
+ * A new reservation (POST /api/admin/reservations). A caller needs a name and
+ * an e-mail address or a phone number. A walk-in (`source: 'walkin'`) is
+ * anonymous: no address, the server books it on the restaurant's shared
+ * walk-in guest. `notifyGuest: false`: no confirmation mail to the guest.
+ */
+export type CreateReservationInput = BodyOf<'POST /api/admin/reservations'>;
 
-/** Whether and why the server mailed the guest after a change. */
+/** The answer to a new reservation: the row with its guest, no table object. */
+export type CreatedReservation = Omit<Reservation, 'table' | 'declined' | 'withdrawn'> & {
+  /** The same entry came twice within seconds; this is the first one. */
+  duplicate?: boolean;
+};
+
+/** The answer to a change: the row without guest and table objects. */
+export type UpdatedReservation = Omit<Reservation, 'table' | 'guest'> & {
+  guestNotified?: GuestNotified;
+  declined?: boolean;
+};
+
 /**
  * What the guest was told by e-mail after a change. `unconfirmed`: a
  * confirmed reservation went back to an open request (S2CE-1).
  */
 export type GuestNotified = 'confirmed' | 'declined' | 'cancelled' | 'changed' | 'reopened' | 'unconfirmed' | null;
 
-export interface UpdateReservationInput {
-  status?: ReservationStatus;
-  /** false: do not mail the guest about this change. */
-  notifyGuest?: boolean;
-  tableId?: string | null;
-  /** With `tableId`: every table of a combination, `tableId` included. */
-  combinedTableIds?: string[];
-  notes?: string | null;
-  time?: string;
-  date?: string;
-  partySize?: number;
-  durationMinutes?: number;
-  occasion?: string | null;
-}
+/**
+ * A change of a reservation (PATCH /api/admin/reservations/:id). With
+ * `tableId`, `combinedTableIds` names every table of a combination.
+ * `notifyGuest: false`: do not mail the guest about this change.
+ */
+export type UpdateReservationInput = BodyOf<'PATCH /api/admin/reservations/[id]'>;
 
 function normalizeTable(raw: any): Table {
   const area = raw?.area;
@@ -666,57 +611,23 @@ export type ResourceBookingStatus =
   | 'completed'
   | 'no_show';
 
-export interface ResourceCategory {
-  id: string;
-  restaurantId: string;
-  name: string;
-  slug: string;
-  description: string | null;
-  icon: string | null;
-  sortOrder: number;
-  isActive: boolean;
-}
+export type ResourceCategory = Elem<ResponseOf<'GET /api/admin/resource-categories'>>;
 
-export interface Resource {
-  id: string;
-  restaurantId: string;
-  categoryId: string | null;
-  name: string;
-  description: string | null;
-  imageUrl: string | null;
-  quantity: number;
-  maxPartySize: number;
-  minDurationMinutes: number;
-  maxDurationMinutes: number;
-  slotIntervalMinutes: number;
-  minAdvanceHours: number;
-  maxAdvanceDays: number;
-  bufferMinutes: number;
-  priceMode: ResourcePriceMode;
-  priceCents: number;
-  taxRate: number;
-  cancellationHours: number;
-  confirmationMode: 'instant' | 'request';
-  isOnlineBookable: boolean;
-  isActive: boolean;
-  useRestaurantHours: boolean;
-  sortOrder: number;
-  // Floor plan placement (null = not placed) + server-derived live status.
-  posX?: number | null;
-  posY?: number | null;
-  rotation?: number;
-  floorShape?: TableShape;
-  floorWidth?: number | null;
-  floorHeight?: number | null;
-  floorStatus?: TableStatus;
-}
+/** An activity with its live status on the floor plan (GET /api/admin/resources). */
+export type Resource = Elem<ResponseOf<'GET /api/admin/resources'>>;
+
+/** A new activity (POST /api/admin/resources): the fields of the web admin's form. */
+export type ResourceInput = BodyOf<'POST /api/admin/resources'>;
+/** A change of an activity (PUT /api/admin/resources/:id); a missing key stays as it is. */
+export type ResourceUpdate = BodyOf<'PUT /api/admin/resources/[id]'>;
 
 export interface ResourceBookingGuest {
   id: string;
   firstName: string | null;
   lastName: string | null;
-  email: string | null;
-  phone: string | null;
+  /** Only for a device that may see contact data (`guests.read`). */
+  email?: string | null;
+  phone?: string | null;
 }
 
 export interface ResourceBooking {
@@ -739,22 +650,12 @@ export interface ResourceBooking {
   guestHasEmail?: boolean;
 }
 
-export interface CreateResourceBookingInput {
-  resourceId: string;
-  /** "YYYY-MM-DDTHH:MM" in restaurant time, or an instant with a zone. */
-  startsAt: string;
-  durationMinutes: number;
-  partySize: number;
-  firstName: string;
-  lastName: string;
-  email?: string;
-  phone?: string;
-  notes?: string;
-  /** false: no confirmation mail although the guest has an address. */
-  notifyGuest?: boolean;
-  /** true: enter the booking although no unit is free in that time. */
-  force?: boolean;
-}
+/**
+ * Staff enter an activity booking (POST /api/admin/resource-bookings).
+ * `startsAt` is "YYYY-MM-DDTHH:MM" in restaurant time; `force: true`
+ * enters it although no unit is free.
+ */
+export type CreateResourceBookingInput = BodyOf<'POST /api/admin/resource-bookings'>;
 
 export function resourceBookingStatusLabel(s: ResourceBookingStatus | string) {
   return statusLabel(s);
@@ -844,12 +745,12 @@ export const api = {
   reservation: (id: string) =>
     request<Reservation>(`/api/admin/reservations/${id}`),
   createReservation: (input: CreateReservationInput) =>
-    request<Reservation>('/api/admin/reservations', {
+    request<CreatedReservation>('/api/admin/reservations', {
       method: 'POST',
       body: JSON.stringify(input),
     }),
   updateReservation: (id: string, input: UpdateReservationInput) =>
-    request<Reservation & { guestNotified?: GuestNotified; declined?: boolean }>(`/api/admin/reservations/${id}`, {
+    request<UpdatedReservation>(`/api/admin/reservations/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(input),
     }),

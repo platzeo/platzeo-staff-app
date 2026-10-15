@@ -11,6 +11,7 @@ import {
   guestName,
   realEmail,
   Reservation,
+  type UpdatedReservation,
   Shift,
   UpdateReservationInput,
 } from '../../lib/api';
@@ -29,7 +30,7 @@ interface EditReservationModalProps {
   reservation: Reservation | null;
   visible: boolean;
   onClose: () => void;
-  onSaved?: (updated: Reservation) => void;
+  onSaved?: (updated: UpdatedReservation) => void;
   /** Lies on top of another sheet in the tablet's detail pane. */
   stacked?: boolean;
 }
