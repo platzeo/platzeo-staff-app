@@ -859,6 +859,18 @@ export const api = {
   /** The restaurant's loyalty programme. Needs `loyalty.read`. */
   loyaltyProgram: () => request<LoyaltyProgram>('/api/admin/loyalty/program'),
   resources: () => request<Resource[]>('/api/admin/resources'),
+  /** A new activity. Needs `resources.manage`. */
+  createResource: (input: ResourceInput) =>
+    request<ResponseOf<'POST /api/admin/resources'>>('/api/admin/resources', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }),
+  /** Changes the keys sent, leaves the others. Needs `resources.manage`. */
+  updateResource: (id: string, input: ResourceUpdate) =>
+    request<ResponseOf<'PUT /api/admin/resources/[id]'>>(`/api/admin/resources/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    }),
   resourceCategories: () =>
     request<ResourceCategory[]>('/api/admin/resource-categories'),
   resourceBookings: async (opts: { from?: string; limit?: number } = {}) => {

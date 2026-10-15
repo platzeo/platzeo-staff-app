@@ -28,6 +28,8 @@ export const PERMISSION = {
   guestsRead: 'guests.read',
   guestsUpdate: 'guests.update',
   resourcesRead: 'resources.read',
+  /** Create and edit activities (SB-04), as in the web admin. */
+  resourcesManage: 'resources.manage',
   resourceBookingsRead: 'resources.bookings.read',
   resourceBookingsUpdate: 'resources.bookings.update',
   resourceBookingsDelete: 'resources.bookings.delete',
@@ -63,6 +65,7 @@ const REFUSED: Record<string, string> = {
   'guests.read': 'Dieses Gerät darf keine Gästedaten ansehen.',
   'guests.update': 'Dieses Gerät darf Gästedaten nicht ändern.',
   'resources.read': 'Dieses Gerät darf die Aktivitäten nicht ansehen.',
+  'resources.manage': 'Dieses Gerät darf keine Aktivitäten anlegen oder bearbeiten.',
   'resources.bookings.read': 'Dieses Gerät darf die Buchungen von Aktivitäten nicht ansehen.',
   'resources.bookings.update': 'Dieses Gerät darf Buchungen von Aktivitäten nicht ändern.',
   'resources.bookings.delete': 'Dieses Gerät darf Buchungen von Aktivitäten nicht löschen.',
@@ -127,6 +130,7 @@ export function describePermissions(granted: readonly string[] | null | undefine
         can(PERMISSION.resourceBookingsRead) && 'Buchungen ansehen',
         can(PERMISSION.resourceBookingsUpdate) && 'Status ändern',
         can(PERMISSION.resourceBookingsDelete) && 'löschen',
+        can(PERMISSION.resourcesManage) && 'Angebot anlegen und bearbeiten',
       ]),
     },
   ];

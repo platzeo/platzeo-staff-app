@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { CalendarClock, Clock, Gamepad2, Mail, Phone, Plus, SearchX, Users, Wallet, FileText } from 'lucide-react-native';
 import { NewBookingModal } from '../../components/activities/new-booking-modal';
+import { ResourceForm } from '../../components/activities/resource-form';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
 import { formatBookingRange } from '../../components/floor-plan/activity-info-sheet';
 import { DetailRow, StatusLine } from '../../components/floor-plan/sheet-parts';
@@ -64,6 +65,15 @@ export default function ActivitiesScreen() {
   const [newOpen, setNewOpen] = useState(false);
   // Entering a booking is a change to the bookings and needs the activities.
   const mayCreate = can(PERMISSION.resourceBookingsUpdate) && seesBookings && seesResources;
+  // Creating and editing an activity: the right the web admin asks for (SB-04).
+  const mayManage = can(PERMISSION.resourcesManage) && seesResources;
+  // The activity in the form; null inside: a new one.
+  const [editing, setEditing] = useState<{ resource: Resource | null } | null>(null);
+  const openForm = (resource: Resource | null) => {
+    setSelectedId(null);
+    setNewOpen(false);
+    setEditing({ resource });
+  };
 
   const query = useQuery<ActivitiesData>(
     async () => {
@@ -161,7 +171,15 @@ export default function ActivitiesScreen() {
         backFallback="/(admin)/more"
         showAvatar={false}
         action={
-          mayCreate && resources.some((r) => r.isActive) ? (
+          tab === 'resources' && mayManage ? (
+            <IconButton
+              icon={Plus}
+              tone="primary"
+              label="Aktivität anlegen"
+              testID="new-resource"
+              onPress={() => openForm(null)}
+            />
+          ) : mayCreate && resources.some((r) => r.isActive) ? (
             <IconButton
               icon={Plus}
               tone="primary"
@@ -169,6 +187,7 @@ export default function ActivitiesScreen() {
               testID="new-booking"
               onPress={() => {
                 setSelectedId(null);
+                setEditing(null);
                 setNewOpen(true);
               }}
             />
@@ -192,6 +211,13 @@ export default function ActivitiesScreen() {
                 setSelectedId(null);
                 removeBooking(id);
               }}
+            />
+            <ResourceForm
+              visible={!!editing}
+              resource={editing?.resource ?? null}
+              categories={query.data?.categories ?? []}
+              onClose={() => setEditing(null)}
+              onSaved={() => void reload()}
             />
             <NewBookingModal
               visible={newOpen}
@@ -261,6 +287,7 @@ export default function ActivitiesScreen() {
               onSelect={(id) => {
                 haptics.selection();
                 setNewOpen(false);
+                setEditing(null);
                 setSelectedId(id);
               }}
             />
@@ -308,16 +335,31 @@ export default function ActivitiesScreen() {
 
         {ready && tab === 'resources' ? (
           sortedResources.length ? (
-            <ResourceList resources={sortedResources} categories={query.data?.categories ?? []} />
+            <ResourceList
+              resources={sortedResources}
+              categories={query.data?.categories ?? []}
+              selectedId={twoPane ? (editing?.resource?.id ?? null) : null}
+              onSelect={mayManage ? (r) => openForm(r) : undefined}
+            />
           ) : (
             <EmptyState
               icon={Gamepad2}
               title="Noch keine Aktivitäten angelegt"
-              hint="Aktivitäten richten Sie im Platzeo-Dashboard im Browser ein. Danach erscheinen sie hier."
+              hint={
+                mayManage
+                  ? 'Legen Sie hier oder im Platzeo-Dashboard an, was Gäste buchen können, etwa einen Billardtisch.'
+                  : 'Aktivitäten richten Sie im Platzeo-Dashboard im Browser ein. Danach erscheinen sie hier.'
+              }
               action={
-                <Button variant="secondary" onPress={query.refresh} testID="empty-refresh">
-                  Erneut laden
-                </Button>
+                mayManage ? (
+                  <Button variant="secondary" onPress={() => openForm(null)} testID="empty-new-resource">
+                    Aktivität anlegen
+                  </Button>
+                ) : (
+                  <Button variant="secondary" onPress={query.refresh} testID="empty-refresh">
+                    Erneut laden
+                  </Button>
+                )
               }
             />
           )
@@ -588,9 +630,14 @@ function BookingSheet({
 function ResourceList({
   resources,
   categories,
+  selectedId,
+  onSelect,
 }: {
   resources: Resource[];
   categories: ResourceCategory[];
+  selectedId: string | null;
+  /** Opens the activity for editing; absent: the list is read-only. */
+  onSelect?: (r: Resource) => void;
 }) {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
@@ -611,10 +658,22 @@ function ResourceList({
           r.confirmationMode === 'request' ? 'auf Anfrage' : 'sofort bestätigt',
         ];
         return (
-          <View
+          <Pressable
             key={r.id}
-            style={[styles.item, !r.isActive && { opacity: 0.6 }]}
-            accessible
+            disabled={!onSelect}
+            onPress={() => {
+              haptics.selection();
+              onSelect?.(r);
+            }}
+            style={({ pressed }) => [
+              styles.item,
+              !r.isActive && { opacity: 0.6 },
+              r.id === selectedId && { backgroundColor: colors.surfaceContainerHigh },
+              pressed && { backgroundColor: colors.surfaceContainerLow },
+            ]}
+            accessibilityRole={onSelect ? 'button' : undefined}
+            accessibilityState={onSelect ? { selected: r.id === selectedId } : undefined}
+            accessibilityHint={onSelect ? 'Öffnet die Aktivität zum Bearbeiten' : undefined}
             accessibilityLabel={`${r.name}${r.isActive ? '' : ', nicht aktiv'}, ${facts.join(', ')}`}
             testID={`resource-${r.id}`}
           >
@@ -634,7 +693,7 @@ function ResourceList({
               <Text style={styles.itemMeta}>{facts.join('  ·  ')}</Text>
               <Text style={styles.itemMeta}>{booking.join(', ')}</Text>
             </View>
-          </View>
+          </Pressable>
         );
       })}
     </View>
