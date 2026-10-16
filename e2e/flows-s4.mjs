@@ -27,6 +27,7 @@ import { fileURLToPath } from 'node:url';
 import {
   adb,
   dumpUi,
+  keyboardTop,
   findAll,
   findById,
   pressBack,
@@ -195,12 +196,18 @@ async function dragFlow() {
   if (hasClose) await tapId(serial, 'table-sheet-close');
   await sleep(1200);
   const plan = findById(await dumpUi(serial), 'floor-plan')[0];
-  await tapId(serial, 'plan-zoom-in');
-  await sleep(800);
-  const before = planTables(await dumpUi(serial)).find((t) => t.name === source.name);
+  // Zoomed in far enough that the plan is larger than its window, also
+  // on a phone turned sideways, where it is only as wide as it is high.
+  for (let i = 0; i < 3; i++) {
+    await tapId(serial, 'plan-zoom-in');
+    await sleep(500);
+  }
+  await sleep(500);
+  // Any table in view; after the swipe it has moved or left the view.
+  const before = planTables(await dumpUi(serial))[0];
   swipe(serial, plan.cx, plan.cy, plan.cx - 150, plan.cy - 100, 250);
   await sleep(1000);
-  const after = planTables(await dumpUi(serial)).find((t) => t.name === source.name);
+  const after = planTables(await dumpUi(serial)).find((t) => t.name === before?.name);
   check(
     !!before && (!after || Math.abs(after.cx - before.cx) > 50 || Math.abs(after.cy - before.cy) > 50),
     'a quick swipe moves the plan',
@@ -236,8 +243,13 @@ async function openActivities() {
 }
 
 async function setField(id, text) {
-  for (let i = 0; i < 6; i++) {
-    const node = findById(await dumpUi(serial), id)[0];
+  for (let i = 0; i < 8; i++) {
+    // The phone's dump now and then leaves out the sheet's fields: look twice before scrolling.
+    let node = findById(await dumpUi(serial), id)[0];
+    if (!node) {
+      await sleep(800);
+      node = findById(await dumpUi(serial), id)[0];
+    }
     if (node) {
       tap(serial, node.cx, node.cy);
       await sleep(600);
@@ -246,7 +258,8 @@ async function setField(id, text) {
       shell(serial, `input keyevent ${Array(40).fill('KEYCODE_DEL').join(' ')}`);
       typeText(serial, text);
       await sleep(400);
-      pressBack(serial);
+      // Back closes the keyboard; without one it would close the sheet.
+      if (keyboardTop(serial) != null) pressBack(serial);
       await sleep(600);
       return;
     }
@@ -255,6 +268,21 @@ async function setField(id, text) {
     await sleep(700);
   }
   throw new Error(`field ${id} not found`);
+}
+
+/** Tap a control of the form, scrolling down to it: on a phone turned sideways the button scrolls with the fields. */
+async function tapInSheet(id) {
+  for (let i = 0; i < 10; i++) {
+    const node = findById(await dumpUi(serial), id)[0];
+    if (node) {
+      tap(serial, node.cx, node.cy);
+      return;
+    }
+    const sheet = findById(await dumpUi(serial), 'resource-form-sheet')[0];
+    if (sheet) swipe(serial, sheet.cx, sheet.cy + 250, sheet.cx, sheet.cy - 250, 400);
+    await sleep(700);
+  }
+  throw new Error(`${id} not found in the form`);
 }
 
 async function resourceFlow() {
@@ -269,7 +297,7 @@ async function resourceFlow() {
   await setField('resource-name', name);
   await setField('resource-maxPartySize', '5');
   shot('sb04-neu-ausgefuellt');
-  await tapId(serial, 'resource-form-save');
+  await tapInSheet('resource-form-save');
   await waitForId(serial, 'toast-success', { timeout: 20000 }).catch(() => null);
   let row = '';
   for (let i = 0; i < 10 && !row; i++) {
@@ -290,7 +318,7 @@ async function resourceFlow() {
   await waitForId(serial, 'resource-name', { timeout: 20000 });
   shot('sb04-bearbeiten');
   await setField('resource-maxPartySize', '7');
-  await tapId(serial, 'resource-form-save');
+  await tapInSheet('resource-form-save');
   let edited = '';
   for (let i = 0; i < 10 && edited !== '7'; i++) {
     await sleep(800);
@@ -301,7 +329,7 @@ async function resourceFlow() {
   await tapId(serial, `resource-${id}`);
   await waitForId(serial, 'resource-name', { timeout: 20000 });
   await setField('resource-maxPartySize', '0');
-  await tapId(serial, 'resource-form-save');
+  await tapInSheet('resource-form-save');
   await sleep(1500);
   const refused = findAll(await dumpUi(serial), 'Bitte eine ganze Zahl von 1 bis 200.').length > 0;
   check(refused, 'a party size of 0 is refused with the limits of the web form');
