@@ -616,10 +616,36 @@ export type ResourceCategory = Elem<ResponseOf<'GET /api/admin/resource-categori
 /** An activity with its live status on the floor plan (GET /api/admin/resources). */
 export type Resource = Elem<ResponseOf<'GET /api/admin/resources'>>;
 
-/** A new activity (POST /api/admin/resources): the fields of the web admin's form. */
-export type ResourceInput = BodyOf<'POST /api/admin/resources'>;
+/**
+ * What the app's activity form sends for a new activity
+ * (POST /api/admin/resources): the fields of the web admin's form, every one
+ * of them always. Written by hand, not taken from the route, so that
+ * `api-contract.ts` can hold it against the route's schema: a key the
+ * schema renames or drops fails the type check there (S4VST-01), where the
+ * schema itself, with all keys optional, would accept the old key silently.
+ */
+export interface ResourceInput {
+  name: string;
+  categoryId: string | null;
+  description: string;
+  quantity: number;
+  maxPartySize: number;
+  minDurationMinutes: number;
+  maxDurationMinutes: number;
+  slotIntervalMinutes: number;
+  bufferMinutes: number;
+  minAdvanceHours: number;
+  maxAdvanceDays: number;
+  cancellationHours: number;
+  taxRate: number;
+  priceMode: ResourcePriceMode;
+  priceCents: number;
+  confirmationMode: 'instant' | 'request';
+  isActive: boolean;
+  isOnlineBookable: boolean;
+}
 /** A change of an activity (PUT /api/admin/resources/:id); a missing key stays as it is. */
-export type ResourceUpdate = BodyOf<'PUT /api/admin/resources/[id]'>;
+export type ResourceUpdate = Partial<ResourceInput>;
 
 export interface ResourceBookingGuest {
   id: string;

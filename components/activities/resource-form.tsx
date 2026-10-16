@@ -28,7 +28,14 @@ import { useStyles } from '../../lib/theme-context';
  * dashboard: an activity made here takes the restaurant's hours.
  */
 
-type NumberKey =
+/**
+ * The number fields. `Pick` fails the type check when one of them is not a
+ * key of what the app sends (`ResourceInput`), which `api-contract.ts` holds
+ * against the route's schema; a spread of these numbers would not be checked
+ * for unknown keys otherwise (S4VST-01).
+ */
+type NumberKey = keyof Pick<
+  ResourceInput,
   | 'quantity'
   | 'maxPartySize'
   | 'minDurationMinutes'
@@ -38,7 +45,8 @@ type NumberKey =
   | 'minAdvanceHours'
   | 'maxAdvanceDays'
   | 'cancellationHours'
-  | 'taxRate';
+  | 'taxRate'
+>;
 
 /** Label and limits of each number, as in the web admin's form. */
 const NUMBERS: { key: NumberKey; label: string; min: number; max: number }[] = [
@@ -160,13 +168,14 @@ export function readResourceForm(
 
 /** Only what differs from the activity as it is: a missing key stays as it is. */
 function changesOf(values: ResourceInput, r: Resource): ResourceUpdate {
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(values)) {
+  const out: ResourceUpdate = {};
+  for (const key of Object.keys(values) as (keyof ResourceInput)[]) {
+    const value = values[key];
     if ((r as Record<string, unknown>)[key] !== value && !(key === 'description' && (r.description ?? '') === value)) {
-      out[key] = value;
+      (out as Record<keyof ResourceInput, unknown>)[key] = value;
     }
   }
-  return out as ResourceUpdate;
+  return out;
 }
 
 interface ResourceFormProps {

@@ -112,6 +112,10 @@ export interface Contract {
   >;
   loyaltyProgram: None<Reads<'GET /api/admin/loyalty/program', A.LoyaltyProgram>>;
   resources: None<Reads<'GET /api/admin/resources', A.Resource[]>>;
+  createResource: None<Reads<'POST /api/admin/resources', Omit<A.Resource, 'floorStatus' | 'comingBookings'>>>;
+  updateResource: None<Reads<'PUT /api/admin/resources/[id]', Omit<A.Resource, 'floorStatus' | 'comingBookings'>>>;
+  createResourceBody: None<Sends<'POST /api/admin/resources', A.ResourceInput>>;
+  updateResourceBody: None<Sends<'PUT /api/admin/resources/[id]', A.ResourceUpdate>>;
   resourceCategories: None<Reads<'GET /api/admin/resource-categories', A.ResourceCategory[]>>;
   resourceBookings: None<Reads<'GET /api/admin/resource-bookings', { bookings?: A.ResourceBooking[] }>>;
   createResourceBooking: None<
