@@ -311,13 +311,41 @@ export function swipe(serial, x1, y1, x2, y2, ms = 300) {
   shell(serial, `input swipe ${Math.round(x1)} ${Math.round(y1)} ${Math.round(x2)} ${Math.round(y2)} ${ms}`);
 }
 
+// A debug build reloads its JavaScript when it sees R twice within 200 ms
+// (React Native's double-R reload), also while a text field has the focus:
+// "Dart phone-portrait" sent in one `input text` restarted the app in the
+// middle of a form (S4VST-02). So no piece holds two r's, and the next r
+// waits this long after the last one.
+const R_GAP_MS = 400;
+const pauseSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** The text in pieces of at most ten characters, cut before every r after the first. */
+export function textPieces(text) {
+  const pieces = [];
+  let piece = '';
+  let hasR = false;
+  for (const ch of text) {
+    const r = ch === 'r' || ch === 'R';
+    if (piece.length === 10 || (r && hasR)) {
+      pieces.push(piece);
+      piece = '';
+      hasR = false;
+    }
+    piece += ch;
+    hasR ||= r;
+  }
+  if (piece) pieces.push(piece);
+  return pieces;
+}
+
 /**
  * Type plain ASCII text into the focused field. Long strings are sent in
  * pieces: the emulator's keyboard drops the end of one long `input text`.
  */
 export function typeText(serial, text) {
-  for (let i = 0; i < text.length; i += 10) {
-    let piece = text.slice(i, i + 10);
+  let lastR = 0;
+  for (let piece of textPieces(text)) {
+    if (lastR && /[rR]/.test(piece)) pauseSync(Math.max(0, R_GAP_MS - (Date.now() - lastR)));
     // `input text -abc` takes the piece for an option and types nothing (a
     // loyalty code may begin with "-"): send leading dashes as key presses.
     while (piece.startsWith('-')) {
@@ -325,6 +353,7 @@ export function typeText(serial, text) {
       piece = piece.slice(1);
     }
     if (piece) shell(serial, `input text '${piece.replace(/ /g, '%s').replace(/'/g, '')}'`);
+    if (/[rR]/.test(piece)) lastR = Date.now();
   }
 }
 
