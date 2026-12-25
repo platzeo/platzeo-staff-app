@@ -206,9 +206,46 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+  # The emulator runs use a debug app. This is the package itself: does it come
+  # up to its login screen, or does it crash without the development setup?
+  start:
+    name: Start the package
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: platzeo-staff-${{ needs.build.outputs.version_code }}
+          path: package
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          # Runs ARM code on the runner's x86 processor.
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          cores: 3
+          ram-size: 4096M
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated
+          script: bash e2e/start-release.sh package/apk/release/app-release.apk
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: start-${{ needs.build.outputs.version_code }}
+          path: start/
+          retention-days: 30
+
   play:
     name: Upload to Google Play
-    needs: build
+    needs: [build, start]
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.track != 'none' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
