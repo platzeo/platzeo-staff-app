@@ -12,6 +12,8 @@ mkdir -p "$out"
 adb -s "$serial" install -r ../app-debug.apk || exit 1
 adb -s "$serial" shell "su 0 cmd time_zone_detector suggest_manual_time_zone --zone_id Europe/Berlin" || true
 adb -s "$serial" shell settings put secure show_ime_with_hard_keyboard 1
+# The launcher is slow right after the boot, and "isn't responding" would cover the app.
+adb -s "$serial" shell settings put global hide_error_dialogs 1
 adb -s "$serial" logcat -c || true
 adb -s "$serial" logcat -s ReactNativeJS:V AndroidRuntime:E > "$RUNNER_TEMP/logcat.txt" 2>&1 &
 node e2e/fault-proxy.mjs > "$RUNNER_TEMP/fault-proxy.log" 2>&1 &
