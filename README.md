@@ -118,7 +118,8 @@ word. The colours are in `lib/theme.ts`, the shared pieces in `components/ui`
   3. checks the signing certificate against `ANDROID_CERT_SHA256`, the version
      against `app.json` and that no development strings are in the bundle
   4. keeps AAB and APK as the artifact `platzeo-staff-<code>` for 30 days
-  5. installs the APK on an emulator and waits for its login screen
+  5. next to it, builds the release variant for an emulator and waits for its
+     login screen
   6. for a manual run with a track: uploads the AAB to Google Play **as a
      draft**, to be released in the Play Console, with the "What's new" texts
      of `whatsnew/` (at most 500 characters per language)

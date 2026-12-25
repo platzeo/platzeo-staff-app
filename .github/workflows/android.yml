@@ -206,19 +206,37 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
-  # The emulator runs use a debug app. This is the package itself: does it come
-  # up to its login screen, or does it crash without the development setup?
+  # The emulator runs use a debug app. Does the release variant come up to its
+  # login screen, without the development setup? Built for the runner's
+  # processor: the package for the shops only holds ARM code.
   start:
-    name: Start the package
-    needs: build
+    name: Start the release variant
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/setup-node@v4
         with:
-          name: platzeo-staff-${{ needs.build.outputs.version_code }}
-          path: package
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Add the Firebase file, if there is one
+        run: |
+          [ -z "$GOOGLE_SERVICES_JSON" ] && exit 0
+          printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json
+          jq '.expo.android.googleServicesFile = "./google-services.json"' app.json > app.tmp && mv app.tmp app.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+      - name: Build it, signed with the debug key
+        run: |
+          npm ci --legacy-peer-deps
+          CI=1 npx expo prebuild --platform android --no-install
+          cd android
+          NODE_ENV=production ./gradlew --no-daemon assembleRelease -PreactNativeArchitectures=x86_64
       - name: Allow hardware acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -226,7 +244,6 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          # Runs ARM code on the runner's x86 processor.
           api-level: 34
           target: google_apis
           arch: x86_64
@@ -235,11 +252,11 @@ jobs:
           ram-size: 4096M
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated
-          script: bash e2e/start-release.sh package/apk/release/app-release.apk
+          script: bash e2e/start-release.sh android/app/build/outputs/apk/release/app-release.apk
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: start-${{ needs.build.outputs.version_code }}
+          name: start
           path: start/
           retention-days: 30
 
