@@ -4,6 +4,27 @@ Plain `adb` plus `uiautomator dump`, driven from Node. Nothing extra to
 install. Every script takes the device serial, so two people can use one
 emulator each.
 
+## In GitHub Actions
+
+The normal way. `.github/workflows/emulator.yml` builds the debug app, starts
+platzeo-web's local stack with the seed world, boots a phone (Pixel 7) and a
+tablet (Pixel Tablet, both Android 14) and runs flows on them:
+
+```sh
+gh workflow run emulator.yml --ref <branch>                               # the flow `host`
+gh workflow run emulator.yml --ref <branch> -f flows="world offline" -f devices=phone
+gh workflow run emulator.yml --ref <branch> -f flows="tabs plan" -f commands="flows-s4.mjs drag"
+git push origin HEAD:emulator/<name>                                      # the same as the first line
+gh run download <id> -n screenshots-tablet
+```
+
+The debug app is cached until a dependency, `app.json`, a plugin or an asset
+changes, the web app until platzeo-web's master moves. With both in the cache
+a run takes as long as its flows and about five minutes. The logs of the app
+(`logcat.txt`), Metro and the server are in the artifact `logs-<device>`.
+
+The rest of this file is about running the same by hand.
+
 All commands run from `staff/` in Git Bash. They never touch the global
 `JAVA_HOME`.
 
@@ -324,6 +345,7 @@ Checks (print PASS or FAIL per check; the exit code is 1 when one fails):
 | `prefs`    | Einstellungen: "Kompakt" lowers the rows, the start screen is used after a restart, vibration and accent can be switched, the dev build has the server address field |
 | `handover` | Schichtübergabe shows the numbers of the day; its print button and the one on Reservierungen reach the system print dialog |
 | `session`  | the banner of the last 30 days of a session, a device locked in the dashboard, a session ended in the dashboard: each leads to the right screen with a sentence why. Changes rows of the local database and puts them back |
+| `host`     | the host's evening, on data of its own: `world` writes it (guests at `host-flow.example`), then `conflict`, `waiting`, `waitlist`, `phoneform`, `deposit`, `dayfacts`, `offline` and `evening` run. Each also runs alone after `world`; what it checks is at the top of `flows-host.mjs`. `offline` needs the fault proxy |
 | `signout`  | "Abmelden" ends the session on the server too (needs `DELETE /api/admin/staff-app/session`) |
 
 `roles`, `forbidden`, `session` and `signout` read and change rows of the
@@ -499,7 +521,7 @@ Never build a release this way.
 ### The requests of the app against the routes of the server
 
 ```sh
-node e2e/check-api.mjs                         # against ../web
+node e2e/check-api.mjs                         # against ../web (needs its node_modules)
 node e2e/check-api.mjs --web ../.full-pass/snapshot/web
 ```
 
@@ -509,16 +531,16 @@ and fails when the file or the method is missing. It prints the permission
 each handler asks for.
 
 Shapes are checked too. `lib/api-generated.ts` holds what each route sends
-and accepts; `web/scripts/staff-api-types.mjs` writes it from the route
-handlers (the objects they pass to `Response.json()` and the zod schemas
+and accepts; `e2e/api-types.mjs` writes it from the route handlers with
+`scripts/staff-api-types.mjs` of web (the objects they pass to `Response.json()` and the zod schemas
 they parse the body with). `lib/api-contract.ts` holds the app's own types
 against it, so `npx tsc --noEmit` fails and names the field when a route
 renames or drops something the app reads. `check-api.mjs` fails when a call
 has no generated type or the file is out of step with the route handlers.
-After changing a route the app calls, run in web:
+After changing a route the app calls:
 
 ```sh
-node scripts/staff-api-types.mjs              # writes ../staff/lib/api-generated.ts
+node e2e/api-types.mjs --web ../web           # writes lib/api-generated.ts
 ```
 
 `node e2e/privacy-text.mjs` holds the privacy screen against the code in the
