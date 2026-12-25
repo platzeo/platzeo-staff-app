@@ -21,6 +21,10 @@ gh run download <id> -p 'screenshots-*'
 A semicolon between flows starts another emulator next to the first, so long
 lists finish sooner. Every part begins with a fresh database.
 
+A run always plays in the evening: the restaurant, the app and the device get
+a time zone where it is about six o'clock at that moment, so the pictures look
+the same in the morning and at night.
+
 The debug app is cached until a dependency, `app.json`, a plugin or an asset
 changes, the web app until platzeo-web's master moves. With both in the cache
 a run takes as long as its flows and about five minutes. The logs of the app
