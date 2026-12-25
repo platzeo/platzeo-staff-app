@@ -402,15 +402,22 @@ export const hostFlows = {
     this.check('waitlist: a day with a free table', !!day, day ?? 'none in ten days');
     if (!day) return;
     const jan = join(day, 'Jan', '18:00', '20:00', 60);
-    // A party no table and no combination is large enough for, but the seats of the house are.
-    const largest = Number(sql(`select max(max_capacity) from tables where restaurant_id = '${restaurantId}'`)[0]);
-    let nina = null;
-    let seats = [];
-    for (let party = largest + 1; party <= largest * 5 && !seats.length; party += 3) {
-      if (nina) sql(`delete from waitlist_entries where id = '${nina}'`);
-      nina = join(day, 'Nina', '18:00', '20:00', party);
-      seats = (await this.colleague(`/api/admin/waitlist?date=${day}`)).entries.find((e) => e.id === nina)?.seatsOnly ?? [];
-    }
+    // A party no table is large enough for, in a house that answers such parties itself and
+    // joins no tables: the server offers seats and wants to know which tables to hold.
+    const [largest, above] = sql(
+      `select max(t.max_capacity) || ' ' || coalesce(min(x.request_mode_above_party_size)::text, 'null') from tables t
+       join restaurants x on x.id = t.restaurant_id where x.id = '${restaurantId}'`,
+    )[0].split(' ');
+    const joined = sql(`select id from tables where restaurant_id = '${restaurantId}' and is_combinable`);
+    const houseBack = () => {
+      sql(`update restaurants set request_mode_above_party_size = ${above} where id = '${restaurantId}'`);
+      if (joined.length) sql(`update tables set is_combinable = true where id in (${joined.map(quote)})`);
+    };
+    sql(`update restaurants set request_mode_above_party_size = 4 where id = '${restaurantId}'`);
+    sql(`update tables set is_combinable = false where restaurant_id = '${restaurantId}'`);
+    const nina = join(day, 'Nina', '18:00', '20:00', Number(largest) + 1);
+    const seats = (await this.colleague(`/api/admin/waitlist?date=${day}`)).entries.find((e) => e.id === nina)?.seatsOnly ?? [];
+    this.check('waitlist: the server offers a large party seats without a table', seats.length > 0, seats.join(', '));
     if (!seats.length) sql(`delete from waitlist_entries where id = '${nina}'`);
 
     await this.openTab('tab-kalender');
@@ -441,7 +448,8 @@ export const hostFlows = {
         (v) => v === '1',
       );
       this.check('waitlist: a large party is offered the picked table', held.ok, held.value);
-    } else this.log('no time with seats but no table for a large party: picking tables is not tried');
+    }
+    houseBack();
 
     const id = sql(`select reservation_id from waitlist_entries where id = '${mia}'`)[0];
     await this.open(id);
