@@ -468,7 +468,8 @@ class Run {
       await sleep(1200);
       await this.shot(name);
       await tapId(this.serial, 'back');
-      await waitForId(this.serial, 'menu-guests');
+      // Not its first row: on a phone on its side the menu is still scrolled down.
+      await waitForId(this.serial, 'menu-scroll');
     }
     await tapId(this.serial, 'back');
     await sleep(800);
