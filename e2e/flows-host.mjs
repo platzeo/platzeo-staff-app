@@ -183,7 +183,7 @@ export const hostFlows = {
     sql(`delete from restaurant_closures where restaurant_id = '${restaurantId}' and note in ('Weihnachtsmenü', 'Betriebsferien Test')`);
     sql(
       `insert into restaurant_closures (restaurant_id, start_date, end_date, hours, note) values
-       ('${restaurantId}', '${isoDay()}', '${isoDay()}', '[{"startTime":"17:00","endTime":"25:00"}]'::jsonb, 'Weihnachtsmenü'),
+       ('${restaurantId}', '${isoDay()}', '${isoDay()}', '[{"startTime":"17:00","endTime":"25:00","guestsPerStart":2}]'::jsonb, 'Weihnachtsmenü'),
        ('${restaurantId}', '${isoDay(4)}', '${isoDay(5)}', null, 'Betriebsferien Test')`,
     );
     // A group above the online limit: after the yes it has to pay a deposit (lib/payments/after-yes.ts in web).
@@ -316,6 +316,8 @@ export const hostFlows = {
     await this.open(this.own('Rosa'));
     nodes = await this.nodes();
     this.check('request: can be confirmed and declined', findById(nodes, 'action-confirm').length > 0 && findById(nodes, 'action-cancel').length > 0);
+    const full = await this.textOf('start-is-full');
+    this.check('request: says that the start time is full', /kommen damit \d+ Gäste\. Online sind höchstens 2 je Startzeit/.test(full), full);
     await this.shot('wartet-anfrage');
 
     const gerda = this.own('Gerda');
@@ -400,10 +402,15 @@ export const hostFlows = {
     this.check('waitlist: a day with a free table', !!day, day ?? 'none in ten days');
     if (!day) return;
     const jan = join(day, 'Jan', '18:00', '20:00', 60);
-    // A party no single table is large enough for: the seats of several are.
+    // A party no table and no combination is large enough for, but the seats of the house are.
     const largest = Number(sql(`select max(max_capacity) from tables where restaurant_id = '${restaurantId}'`)[0]);
-    const nina = join(day, 'Nina', '18:00', '20:00', largest + 1);
-    const seats = (await this.colleague(`/api/admin/waitlist?date=${day}`)).entries.find((e) => e.id === nina)?.seatsOnly ?? [];
+    let nina = null;
+    let seats = [];
+    for (let party = largest + 1; party <= largest * 5 && !seats.length; party += 3) {
+      if (nina) sql(`delete from waitlist_entries where id = '${nina}'`);
+      nina = join(day, 'Nina', '18:00', '20:00', party);
+      seats = (await this.colleague(`/api/admin/waitlist?date=${day}`)).entries.find((e) => e.id === nina)?.seatsOnly ?? [];
+    }
     if (!seats.length) sql(`delete from waitlist_entries where id = '${nina}'`);
 
     await this.openTab('tab-kalender');
