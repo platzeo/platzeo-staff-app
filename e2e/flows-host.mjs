@@ -22,6 +22,7 @@ import { createHmac, randomInt } from 'node:crypto';
 import { adb, findAll, findById, forceStop, keyboardTop, launch, openDeepLink, SCHEME, shell, sleep, swipe, tap, tapId, typeText, visibleText, waitForId, waitForText } from './adb.mjs';
 import { mintToken } from './mint-token.mjs';
 import { sql } from './flows-r2.mjs';
+import { fileURLToPath } from 'node:url';
 
 const SERVER = `http://localhost:${process.env.STAFF_E2E_TARGET_PORT || 3000}`;
 const FAULT_PORT = Number(process.env.STAFF_E2E_FAULT_PORT || 13302);
@@ -526,11 +527,20 @@ export const hostFlows = {
   /** Type a code instead of showing it to a camera the emulator does not have. */
   async enterCode(code) {
     await tapId(this.serial, 'checkin-manual', { timeout: 30000 });
-    await tapId(this.serial, 'checkin-manual-input');
-    await sleep(500);
-    typeText(this.serial, code);
-    await this.hideKeyboard();
-    await tapId(this.serial, 'checkin-manual-submit');
+    await waitForId(this.serial, 'checkin-manual-input', { timeout: 30000 });
+    // The field takes the focus by itself once the sheet stands; what is typed before is lost.
+    await sleep(1500);
+    for (let i = 0; i < 3; i++) {
+      typeText(this.serial, code);
+      await sleep(600);
+      const text = findById(await this.nodes(), 'checkin-manual-input')[0]?.text ?? '';
+      if (text === code) break;
+      this.log(`typed ${text.length} of ${code.length} characters, once more`);
+      shell(this.serial, 'input keyevent KEYCODE_MOVE_END');
+      shell(this.serial, `input keyevent ${Array(90).fill('KEYCODE_DEL').join(' ')}`);
+    }
+    // The key "Los" of the keyboard.
+    shell(this.serial, 'input keyevent KEYCODE_ENTER');
   },
 
   async voucher() {
@@ -619,7 +629,11 @@ export const hostFlows = {
          values ('${event}', '${first}', '${last}', '${first.toLowerCase()}@${DOMAIN}', ${party}, 'confirmed') returning id`,
       )[0];
     // lib/tickets/code.ts in web, with the key of its test server.
+    // Its tools want to be started in their own folder.
+    const here = process.cwd();
+    process.chdir(fileURLToPath(new URL('../../web/', import.meta.url)));
     const { testServerEnv } = await import('../../web/scripts/test-env.mjs');
+    process.chdir(here);
     const key = createHmac('sha256', testServerEnv().AUTH_SECRET).update('platzeo:ticket:v1').digest();
     const codeOf = (signup) => {
       const id = Buffer.from(signup.replace(/-/g, ''), 'hex');
