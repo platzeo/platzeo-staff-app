@@ -113,18 +113,25 @@ export function VoucherTill({ voucher: scanned, onDone, onAgain }: { voucher: Vo
           </Text>
         </View>
         {problem}
-        <Button
-          size="lg"
-          fullWidth
-          variant="secondary"
-          onPress={() => void undo(done.entry)}
-          loading={working === done.entry}
-          disabled={working !== null}
-          testID="voucher-undo"
-        >
-          Zurücknehmen
+        {/* The large button is not the one that takes the money back. */}
+        <Button size="lg" fullWidth onPress={onDone} disabled={working !== null} testID="checkin-finish">
+          Fertig
         </Button>
-        {footer}
+        <View style={styles.buttons}>
+          <Button
+            variant="ghost"
+            style={{ flex: 1 }}
+            onPress={() => void undo(done.entry)}
+            loading={working === done.entry}
+            disabled={working !== null}
+            testID="voucher-undo"
+          >
+            Zurücknehmen
+          </Button>
+          <Button variant="ghost" style={{ flex: 1 }} onPress={onAgain} disabled={working !== null} testID="checkin-again">
+            Weiterer Code
+          </Button>
+        </View>
       </View>
     );
   }
