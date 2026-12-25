@@ -275,6 +275,12 @@ class Run {
         const nodes = await dumpUi(this.serial, { retries: 2 });
         if (findAll(nodes, LOGIN_MARKER).length) return 'login';
         if (findById(nodes, 'screen-title').length) return 'dashboard';
+        // A dev build that does not reach Metro in its first second gives up: start it again.
+        if (findAll(nodes, 'loadJSBundleFromAssets').length) {
+          this.log('the app did not find Metro, starting it again');
+          forceStop(this.serial);
+          launch(this.serial);
+        }
       } catch {
         // UI not idle yet (splash, spinner)
       }
@@ -788,8 +794,10 @@ class Run {
       await sleep(2500);
       let nodes = await this.nodes();
       let texts = visibleText(nodes);
-      this.check('hanging server: Start shows loading, not "Heute keine Reservierungen"',
-        findById(nodes, 'loading').length > 0 && !texts.includes('Heute keine Reservierungen'));
+      // Loading at first, then the day as it was stored, with the banner above it.
+      this.check('hanging server: Start does not say "Heute keine Reservierungen"',
+        (findById(nodes, 'loading').length > 0 || findById(nodes, 'offline-banner').length > 0) &&
+          !texts.includes('Heute keine Reservierungen'));
       await this.shot('zustand-laedt', { settle: false });
 
       // 2. After the timeouts and retries: an error state and the banner.
