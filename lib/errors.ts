@@ -190,6 +190,10 @@ const CODES: Record<string, { kind: ErrorKind; message: string }> = {
     message: 'Die Zeit zum Annehmen ist abgelaufen. Der Gast steht wieder auf der Warteliste.',
   },
   WAITLIST_NO_TABLE: { kind: 'conflict', message: 'Inzwischen ist in dieser Zeit kein Tisch mehr frei.' },
+  WAITLIST_PICK_TABLES: {
+    kind: 'conflict',
+    message: 'Es sind genug Plätze frei, aber kein Tisch, der für diese Gruppe passt. Bitte wählen Sie die Tische aus.',
+  },
   WAITLIST_NO_QUOTA: { kind: 'conflict', message: 'Der Tarif lässt gerade keine weitere Online-Reservierung zu.' },
   CHANGE_REQUEST_GONE: {
     kind: 'conflict',

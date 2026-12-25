@@ -30,6 +30,15 @@ function weekday(date: string): number {
   return js === 0 ? 6 : js - 1;
 }
 
+/** More guests at one start time than the restaurant takes online: the kitchen gets them all at once. */
+export function startLimitWarning(
+  limit: { time: string; limit: number; guests: number } | null | undefined,
+  partySize: number,
+): string | null {
+  if (!limit || limit.guests + partySize <= limit.limit) return null;
+  return `Um ${limit.time} Uhr kommen damit ${limit.guests + partySize} Gäste. Online sind höchstens ${limit.limit} je Startzeit möglich.`;
+}
+
 export function entryWarnings(input: {
   date: string;
   time: string;

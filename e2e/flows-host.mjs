@@ -400,6 +400,11 @@ export const hostFlows = {
     this.check('waitlist: a day with a free table', !!day, day ?? 'none in ten days');
     if (!day) return;
     const jan = join(day, 'Jan', '18:00', '20:00', 60);
+    // A party no single table is large enough for: the seats of several are.
+    const largest = Number(sql(`select max(max_capacity) from tables where restaurant_id = '${restaurantId}'`)[0]);
+    const nina = join(day, 'Nina', '18:00', '20:00', largest + 1);
+    const seats = (await this.colleague(`/api/admin/waitlist?date=${day}`)).entries.find((e) => e.id === nina)?.seatsOnly ?? [];
+    if (!seats.length) sql(`delete from waitlist_entries where id = '${nina}'`);
 
     await this.openTab('tab-kalender');
     await this.settle();
@@ -416,6 +421,20 @@ export const hostFlows = {
     this.check('waitlist: offered, and the row says until when the guest can answer', /wartet auf den Gast bis/.test(offered?.text ?? ''), offered?.text ?? '');
     await this.settle();
     await this.shot('warteliste-angeboten');
+    if (seats.length) {
+      await this.tapIdScrolling(`waitlist-offer-${nina}`, await this.paneScroll('day-sheet'));
+      await waitForId(this.serial, 'waitlist-pick', { timeout: 30000 });
+      const pane = await this.paneScroll('day-sheet');
+      await this.tapIdScrolling(/^tag-/, pane);
+      await sleep(600);
+      await this.shot('warteliste-tische-waehlen', { settle: false });
+      await this.tapIdScrolling('waitlist-offer-picked', pane);
+      const held = await this.becomes(
+        () => sql(`select count(r.table_id) from waitlist_entries w join reservations r on r.id = w.reservation_id where w.id = '${nina}'`)[0],
+        (v) => v === '1',
+      );
+      this.check('waitlist: a large party is offered the picked table', held.ok, held.value);
+    } else this.log('no time with seats but no table for a large party: picking tables is not tried');
 
     const id = sql(`select reservation_id from waitlist_entries where id = '${mia}'`)[0];
     await this.open(id);

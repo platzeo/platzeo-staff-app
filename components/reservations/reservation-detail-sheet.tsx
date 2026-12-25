@@ -39,7 +39,9 @@ import { PERMISSION } from '../../lib/permissions';
 import { useReservationActions, waitsForPayment, wayBack } from '../../lib/reservation-actions';
 import { colorStatus, stateLabel, waitingFor, waitingSentence } from '../../lib/reservation-state';
 import { toast } from '../../lib/toast';
-import { formatDateFull, formatDateRelative, formatTime } from '../../lib/dates';
+import { formatDateFull, formatDateRelative, formatTime, todayISO } from '../../lib/dates';
+import { startLimitWarning } from '../../lib/entry-warnings';
+import { useQuery } from '../../lib/use-query';
 import { fonts, fontSize, reservationStatusColor, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
 import { GuestFacts, useRestaurantRules } from './guest-facts';
@@ -195,6 +197,16 @@ export function ReservationDetailSheet({
     (!payment || payment.state === 'missing' || payment.state === 'released');
   const waiting = reservation ? waitingSentence(reservation) : null;
 
+  // A request is taken above the limit per start time, because somebody
+  // answers it: whoever does reads here that the time is full.
+  const answerable = !!reservation && waitingFor(reservation) === 'request' && reservation.date >= todayISO();
+  const arrivals = useQuery(
+    () => api.tableAvailability(reservation!.date, formatTime(reservation!.time), reservation!.partySize, reservation!.id),
+    [reservation?.id, reservation?.date, reservation?.time, reservation?.partySize],
+    { enabled: visible && answerable && can(PERMISSION.tablesRead) },
+  );
+  const startIsFull = answerable ? startLimitWarning(arrivals.data?.startLimit, reservation.partySize) : null;
+
   const name = reservation
     ? guestName(reservation.guest, reservation.guest ? 'Ohne Namen' : 'Gast unbekannt')
     : '';
@@ -280,6 +292,12 @@ export function ReservationDetailSheet({
           {waiting ? (
             <Text style={styles.waiting} testID="reservation-waiting">
               {`${waiting}.`}
+            </Text>
+          ) : null}
+
+          {startIsFull ? (
+            <Text style={styles.waiting} testID="start-is-full">
+              {startIsFull}
             </Text>
           ) : null}
 

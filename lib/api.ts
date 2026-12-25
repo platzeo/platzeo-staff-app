@@ -442,6 +442,8 @@ export interface WaitlistEntry {
   /** The free start that fits best, and all that can be offered. */
   fitsAt: string | null;
   freeTimes: string[];
+  /** Of the free times those with enough seats and no table for the party: staff pick the tables. */
+  seatsOnly: string[];
   offer: { time: string; until: string } | null;
 }
 
@@ -972,11 +974,14 @@ export const api = {
   /** Who waits for a table that day. */
   waitlist: (date: string) =>
     request<{ enabled: boolean; entries: WaitlistEntry[] }>(`/api/admin/waitlist?date=${date}`),
-  /** Offer a free table at `time`; the guest gets a mail. Needs `reservations.create`. */
-  offerWaitlistTable: (id: string, time: string) =>
+  /**
+   * Offer a free table at `time`; the guest gets a mail. `tableIds` for a time
+   * of `seatsOnly`: the tables to hold, empty for none. Needs `reservations.create`.
+   */
+  offerWaitlistTable: (id: string, time: string, tableIds?: string[]) =>
     request<{ time: string; until: string | null }>(`/api/admin/waitlist/${id}/offer`, {
       method: 'POST',
-      body: JSON.stringify({ time }),
+      body: JSON.stringify({ time, tableIds }),
     }),
   /** Take the offer back; the guest waits again. Needs `reservations.cancel`. */
   endWaitlistOffer: (id: string) =>

@@ -16,7 +16,7 @@ import {
   Tag,
 } from '../../lib/api';
 import { useSpecialDays } from '../../lib/day-facts';
-import { entryWarnings } from '../../lib/entry-warnings';
+import { entryWarnings, startLimitWarning } from '../../lib/entry-warnings';
 import { ApiError, messageFor } from '../../lib/errors';
 import { toast } from '../../lib/toast';
 import { appEvents } from '../../lib/events';
@@ -155,9 +155,10 @@ export function NewReservationModal({
   // A closed day, a time outside the opening hours, a time that has passed:
   // the server takes these from staff, so they are shown and confirmed.
   const specialDays = useSpecialDays(addDays(date, -1), date, visible);
+  const startIsFull = loadingTables ? null : startLimitWarning(slot?.startLimit, partySize);
   const warnings = useMemo(
-    () => entryWarnings({ date, time, shifts, specialDays }),
-    [date, time, shifts, specialDays],
+    () => [...entryWarnings({ date, time, shifts, specialDays }), ...(startIsFull ? [startIsFull] : [])],
+    [date, time, shifts, specialDays, startIsFull],
   );
 
   useEffect(() => {

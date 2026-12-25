@@ -1457,7 +1457,6 @@ export interface ServerRoutes {
       heroImageUrl?: string | null;
       status?: "active" | "archived" | "setup" | "suspended" | "trial";
       ownerEmail?: string | null;
-      customDomain?: string | null;
       minAdvanceHours?: number;
       maxAdvanceDays?: number;
       slotIntervalMinutes?: number;
@@ -1478,7 +1477,6 @@ export interface ServerRoutes {
       requestModeAbovePartySize?: number | null;
       confirmationMode?: "instant" | "request";
       requireEmailVerification?: boolean;
-      capacityUnit?: "covers" | "tables";
       guaranteeMode?: "card" | "deposit" | "off";
       guaranteeCentsPerPerson?: number;
       guaranteeFromPartySize?: number;
@@ -1488,6 +1486,7 @@ export interface ServerRoutes {
       noShowWarnAfter?: number;
       noShowAsksFirst?: boolean;
       autoNoShowMinutes?: number | null;
+      reminderSendAt?: "day_before" | "morning" | "two_days";
       autoNoShowSince?: string | null;
       floorPlanElements?: ({
         id: string;
@@ -1584,6 +1583,7 @@ export interface ServerRoutes {
       footerText?: string | null;
       bookingLanguage?: string | null;
       phoneVisible?: boolean;
+      phoneRequired?: boolean;
       notesVisible?: boolean;
       occasionVisible?: boolean;
       occasionOptions?: string[] | null;
@@ -1649,7 +1649,6 @@ export interface ServerRoutes {
       restaurantId: string;
       dayOfWeek: number;
       name: string;
-      capacity: number;
       guestsPerStart: number | null;
       isActive: boolean;
       createdAt: string;

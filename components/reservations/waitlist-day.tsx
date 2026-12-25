@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronDown, X } from 'lucide-react-native';
-import { api, type WaitlistEntry } from '../../lib/api';
+import { api, partyLabel, tableLabel, type WaitlistEntry } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
 import { messageFor } from '../../lib/errors';
 import { appEvents, useAppEvent } from '../../lib/events';
@@ -14,7 +14,9 @@ import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/use-query';
 import { Button } from '../ui/button';
 import { IconButton } from '../ui/icon-button';
+import { Skeleton } from '../ui/states';
 import { ChoiceRow } from './form-parts';
+import { TagFilter } from './tag-filter';
 
 const fullName = (e: WaitlistEntry) => `${e.firstName} ${e.lastName}`.trim();
 
@@ -38,6 +40,9 @@ export function WaitlistDay({ date }: { date: string }) {
   /** Another free time than the one that fits best, by entry. */
   const [picked, setPicked] = useState<Record<string, string>>({});
 
+  /** The entry whose tables are being picked, with the time they are for. */
+  const [picking, setPicking] = useState<{ id: string; time: string } | null>(null);
+
   const entries = query.data?.entries ?? [];
   if (!entries.length) return null;
   const folded = (e: WaitlistEntry) => !e.fitsAt && !e.offer;
@@ -48,6 +53,7 @@ export function WaitlistDay({ date }: { date: string }) {
     setBusy(entry.id);
     try {
       await action();
+      setPicking(null);
       haptics.success();
       toast.success(done);
     } catch (e) {
@@ -97,6 +103,14 @@ export function WaitlistDay({ date }: { date: string }) {
         const name = fullName(entry);
         const chosen = picked[entry.id];
         const time = chosen && entry.freeTimes.includes(chosen) ? chosen : entry.fitsAt;
+        // Enough seats, but no table for the whole party: somebody decides.
+        const seatsOnly = !!time && (entry.seatsOnly ?? []).includes(time);
+        const offer = (at: string, tableIds?: string[]) =>
+          void run(
+            entry,
+            () => api.offerWaitlistTable(entry.id, at, tableIds),
+            `${tableIds?.length === 0 ? 'Plätze' : 'Tisch'} um ${at} Uhr angeboten. ${name} hat eine E-Mail erhalten.`,
+          );
         const window = entry.timeFrom === entry.timeTo ? entry.timeFrom : `${entry.timeFrom} bis ${entry.timeTo}`;
         return (
           <View key={entry.id} style={styles.entry} testID={`waitlist-${entry.id}`}>
@@ -159,19 +173,21 @@ export function WaitlistDay({ date }: { date: string }) {
                       options={entry.freeTimes.map((t) => ({ value: t, label: t }))}
                     />
                   ) : null}
-                  <Button
-                    size="lg"
-                    loading={working}
-                    testID={`waitlist-offer-${entry.id}`}
-                    onPress={() =>
-                      void run(entry, () => api.offerWaitlistTable(entry.id, time), `Tisch um ${time} Uhr angeboten. ${name} hat eine E-Mail erhalten.`)
-                    }
-                  >
-                    {`Tisch um ${time} anbieten`}
-                  </Button>
+                  {seatsOnly && picking?.id === entry.id && picking.time === time ? (
+                    <PickTables entry={entry} time={time} working={working} onOffer={(ids) => offer(time, ids)} onCancel={() => setPicking(null)} />
+                  ) : (
+                    <Button
+                      size="lg"
+                      loading={working}
+                      testID={`waitlist-offer-${entry.id}`}
+                      onPress={() => (seatsOnly ? setPicking({ id: entry.id, time }) : offer(time))}
+                    >
+                      {`${seatsOnly ? 'Plätze' : 'Tisch'} um ${time} anbieten`}
+                    </Button>
+                  )}
                 </View>
               ) : (
-                <Text style={styles.state}>{`Tisch frei um ${time}`}</Text>
+                <Text style={styles.state}>{`${seatsOnly ? 'Plätze' : 'Tisch'} frei um ${time}`}</Text>
               )
             ) : (
               <Text style={styles.state}>Kein Tisch frei</Text>
@@ -179,6 +195,53 @@ export function WaitlistDay({ date }: { date: string }) {
           </View>
         );
       })}
+    </View>
+  );
+}
+
+/** The tables to hold for an offer where none fits the whole party, or none. */
+function PickTables({
+  entry,
+  time,
+  working,
+  onOffer,
+  onCancel,
+}: {
+  entry: WaitlistEntry;
+  time: string;
+  working: boolean;
+  onOffer: (tableIds: string[]) => void;
+  onCancel: () => void;
+}) {
+  const styles = useStyles(makeStyles);
+  const [picked, setPicked] = useState<string[]>([]);
+  const query = useQuery(
+    () => api.tableAvailability(entry.date, time, entry.partySize),
+    [entry.date, time, entry.partySize],
+  );
+  const free = (query.data?.tables ?? []).filter((t) => !t.isBooked && t.status !== 'maintenance');
+  const chosen = free.filter((t) => picked.includes(t.id)).map((t) => t.id);
+  if (query.status === 'loading') return <Skeleton height={44} />;
+  return (
+    <View style={styles.actions} testID="waitlist-pick">
+      <Text style={styles.state}>
+        {`Kein Tisch passt für ${partyLabel(entry.partySize)}. Welche Tische sollen um ${time} Uhr gehalten werden?`}
+      </Text>
+      {query.error ? <Text style={styles.state}>{query.error}</Text> : null}
+      <TagFilter
+        label="Freie Tische"
+        tags={free.map((t) => ({ id: t.id, name: `${tableLabel(t.name)}, ${t.maxCapacity === 1 ? '1 Platz' : `${t.maxCapacity} Plätze`}` }))}
+        selectedTagIds={chosen}
+        onChange={setPicked}
+      />
+      <View style={styles.pickButtons}>
+        <Button size="lg" loading={working} onPress={() => onOffer(chosen)} testID="waitlist-offer-picked">
+          {chosen.length === 0 ? 'Ohne Tisch anbieten' : chosen.length === 1 ? 'Mit 1 Tisch anbieten' : `Mit ${chosen.length} Tischen anbieten`}
+        </Button>
+        <Button size="lg" variant="ghost" disabled={working} onPress={onCancel}>
+          Abbrechen
+        </Button>
+      </View>
     </View>
   );
 }
@@ -236,6 +299,11 @@ const makeStyles = (colors: Palette) =>
       color: colors.accent,
       paddingVertical: spacing.sm,
       alignSelf: 'flex-start',
+    },
+    pickButtons: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: spacing.sm,
     },
     actions: {
       gap: spacing.sm,
