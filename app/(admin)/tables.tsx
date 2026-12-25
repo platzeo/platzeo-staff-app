@@ -40,6 +40,8 @@ type Filter = 'all' | TableStatus;
 
 const FILTERS: Filter[] = ['all', 'free', 'reserved', 'occupied', 'maintenance'];
 const GAP = spacing.sm + 4;
+/** How far a selected table reaches out beside its text. */
+const REACH = GAP / 2;
 
 interface TablesData {
   tables: Table[];
@@ -248,11 +250,12 @@ export default function TablesScreen() {
                       testID={`table-card-${t.name}`}
                       style={({ pressed }) => [
                         styles.table,
-                        { width: itemWidth },
+                        { width: itemWidth + 2 * REACH },
                         twoPane && t.id === selectedId && { backgroundColor: colors.surfaceContainer },
                         pressed && { backgroundColor: colors.surfaceContainerLow },
                       ]}
                     >
+                      <View style={styles.line} />
                       <Text style={styles.name} numberOfLines={1}>
                         {t.name}
                       </Text>
@@ -288,13 +291,16 @@ const makeStyles = (colors: Palette) =>
       flexWrap: 'wrap',
       gap: GAP,
     },
-    // The line above the names is the grid's: one per table, as wide as its column.
     table: {
       gap: 2,
-      paddingVertical: spacing.sm + 4,
-      paddingRight: spacing.sm,
-      borderTopWidth: 1,
-      borderTopColor: colors.surfaceContainer,
+      marginHorizontal: -REACH,
+      paddingHorizontal: REACH,
+      paddingBottom: spacing.sm + 4,
+    },
+    line: {
+      height: 1,
+      marginBottom: spacing.sm + 2,
+      backgroundColor: colors.surfaceContainer,
     },
     name: {
       fontFamily: fonts.displaySemibold,
