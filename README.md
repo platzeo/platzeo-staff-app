@@ -140,3 +140,7 @@ assets/       icons, splash
 e2e/          emulator scripts and their guide
 TODO.md       what is still open
 ```
+
+## Licence
+
+[AGPL-3.0](LICENSE). The name and logo of platzeo are not part of it.
