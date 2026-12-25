@@ -496,8 +496,9 @@ export const hostFlows = {
     tap(this.serial, found.cx, found.cy);
     await waitForId(this.serial, 'guest-picked');
     this.check('phone form: allergies and visits of the guest', /Haselnuss.*3 Besuche/s.test(await this.readSheet('new-reservation-sheet')));
-    // In a full house the form names the next time with a table.
-    if (await this.has('take-next-time')) await this.inForm('take-next-time');
+    // In a full house the form names the next time with a table. For a table that is
+    // occupied right now that time moves on with the clock, so it may name another one.
+    for (let i = 0; i < 4 && (await this.has('take-next-time')); i++) await this.inForm('take-next-time');
     await this.shot('telefon-gast');
     const count = () => sql(`select count(*) from reservations r join guests g on g.id = r.guest_id where g.email = 'vera@${DOMAIN}' and r.source = 'phone' and r.party_size = 3`)[0];
     const before = Number(count());
