@@ -9,19 +9,23 @@ interface IconButtonProps {
   label: string;
   testID: string;
   onPress: () => void;
-  tone?: 'neutral' | 'primary' | 'plain';
+  /** `floating`: over a picture or the floor plan. */
+  tone?: 'plain' | 'primary' | 'floating';
   disabled?: boolean;
   selected?: boolean;
   style?: ViewStyle;
 }
 
-/** A 44 dp round button that shows only an icon. */
+/** Pulls a plain icon button out by its padding, so the icon stands on the line of the text. */
+export const ICON_EDGE = -12;
+
+/** A 44 dp button that shows only an icon. */
 export function IconButton({
   icon: Icon,
   label,
   testID,
   onPress,
-  tone = 'neutral',
+  tone = 'plain',
   disabled,
   selected,
   style,
@@ -41,12 +45,12 @@ export function IconButton({
       hitSlop={6}
       style={({ pressed }) => [
         styles.base,
-        tone === 'neutral' && styles.neutral,
         tone === 'primary' && styles.primary,
+        tone === 'floating' && styles.floating,
         selected && styles.selected,
         disabled && { opacity: 0.4 },
-        pressed && { opacity: 0.7 },
         style,
+        pressed && { opacity: 0.6 },
       ]}
     >
       <Icon size={20} color={iconColor} />
@@ -63,11 +67,11 @@ const makeStyles = (colors: Palette) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
-    neutral: {
-      backgroundColor: colors.surfaceContainerLow,
-    },
     primary: {
       backgroundColor: colors.primary,
+    },
+    floating: {
+      backgroundColor: colors.surface,
     },
     selected: {
       backgroundColor: colors.accentContainer,

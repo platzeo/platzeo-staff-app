@@ -24,10 +24,11 @@ import { formatDateRelative, formatTime } from '../lib/dates';
 import { Button } from '../components/ui/button';
 import { FontScaleRemount } from '../components/ui/font-scale-remount';
 import { Input } from '../components/ui/input';
+import { Panel } from '../components/ui/panel';
 import { Sheet } from '../components/ui/sheet';
 import { CameraPermission, ScanHint, ScanOverlay } from '../components/scan-overlay';
 import { goBack } from '../components/dashboard/screen-header';
-import { borderRadius, cameraColors, fonts, fontSize, spacing, type Palette } from '../lib/theme';
+import { cameraColors, fonts, fontSize, spacing, type Palette } from '../lib/theme';
 import { useStyles, useTheme } from '../lib/theme-context';
 
 const UUID_RE =
@@ -62,7 +63,7 @@ type Outcome =
   | { kind: 'problem'; text: string };
 
 function describe(r: Reservation) {
-  return `${guestName(r.guest)} · ${r.partySize} Pers.${r.table ? ` · ${tableLabel(r.table.name)}` : ''}`;
+  return `${guestName(r.guest)}, ${r.partySize} Pers.${r.table ? `, ${tableLabel(r.table.name)}` : ''}`;
 }
 
 /**
@@ -321,7 +322,7 @@ export default function GuestCheckinScreen() {
         onDone={back}
       />
     ) : outcome.kind === 'seat' ? (
-      <View style={styles.card} testID="checkin-seat">
+      <Panel style={styles.center} testID="checkin-seat">
         <Text style={styles.cardTitle}>Gast an den Tisch setzen?</Text>
         <Text style={styles.cardText}>
           {describe(outcome.reservation)}
@@ -341,9 +342,9 @@ export default function GuestCheckinScreen() {
             Setzen
           </Button>
         </View>
-      </View>
+      </Panel>
     ) : outcome.kind === 'done' ? (
-      <View style={styles.card} testID="checkin-done">
+      <Panel style={styles.center} testID="checkin-done">
         <Check size={26} color={colors.accent} />
         <Text style={styles.cardText}>{outcome.text}</Text>
         <View style={styles.btnRow}>
@@ -354,20 +355,20 @@ export default function GuestCheckinScreen() {
             Fertig
           </Button>
         </View>
-      </View>
+      </Panel>
     ) : (
-      <View style={styles.card} accessibilityRole="alert" testID="checkin-problem">
+      <Panel style={styles.center} accessibilityRole="alert" testID="checkin-problem">
         <Text style={styles.cardText}>{outcome.text}</Text>
         <Button onPress={reset} fullWidth testID="checkin-again">
           Erneut versuchen
         </Button>
-      </View>
+      </Panel>
     )
   ) : processing ? (
-    <View style={styles.card} accessibilityRole="progressbar" testID="checkin-progress">
+    <Panel style={styles.center} accessibilityRole="progressbar" testID="checkin-progress">
       <ActivityIndicator color={colors.accent} />
       <Text style={styles.cardText}>Der Code wird geprüft …</Text>
-    </View>
+    </Panel>
   ) : null;
 
   // A loyalty card and a voucher have the whole screen and scroll. Under the scan window
@@ -391,8 +392,8 @@ export default function GuestCheckinScreen() {
             {
               paddingTop: spacing.lg,
               paddingBottom: insets.bottom + spacing.lg,
-              paddingLeft: spacing.md,
-              paddingRight: spacing.md,
+              paddingLeft: spacing.lg,
+              paddingRight: spacing.lg,
             },
           ]}
           keyboardShouldPersistTaps="handled"
@@ -585,7 +586,7 @@ function LoyaltyCard({
   }
 
   return (
-    <View style={styles.card} testID="checkin-loyalty">
+    <View style={styles.loyalty} testID="checkin-loyalty">
       <View style={styles.loyaltyHeader}>
         <Gift size={24} color={colors.accent} />
         <View style={{ flex: 1 }}>
@@ -601,7 +602,7 @@ function LoyaltyCard({
         <Text style={[styles.cardMeta, { textAlign: 'center' }]}>
           {unitWord(balance)}
           {program.rewardTitle
-            ? `  ·  ${program.rewardTitle}${
+            ? `, ${program.rewardTitle}${
                 !isStamp && cost ? ` ab ${formatUnitsDative(program, cost)}` : ''
               }`
             : ''}
@@ -777,11 +778,11 @@ const makeStyles = (colors: Palette) =>
       gap: spacing.md,
       alignSelf: 'stretch',
     },
-    card: {
-      backgroundColor: colors.surfaceContainerLowest,
-      borderRadius: borderRadius.lg,
-      padding: spacing.lg,
-      gap: spacing.md,
+    center: {
+      alignItems: 'center',
+    },
+    loyalty: {
+      gap: spacing.lg,
       alignItems: 'center',
       maxWidth: 480,
       width: '100%',

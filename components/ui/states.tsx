@@ -3,7 +3,8 @@ import { Animated, DimensionValue, StyleSheet, Text, View, ViewStyle } from 'rea
 import { CloudOff, Lock, RefreshCw, TriangleAlert } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { Button } from './button';
-import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
+import { Row, Rows } from './rows';
+import { fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
 
 /**
@@ -52,42 +53,42 @@ export function Skeleton({
 
 /** Placeholder rows shaped like the reservation and guest lists. */
 export function SkeletonRows({ count = 4 }: { count?: number }) {
-  const styles = useStyles(makeStyles);
   return (
     <View
-      style={styles.rows}
       accessible
       accessibilityLabel="Wird geladen"
       accessibilityRole="progressbar"
       testID="loading"
     >
-      {Array.from({ length: count }, (_, i) => (
-        <View key={i} style={styles.row}>
-          <Skeleton width={44} height={18} />
-          <View style={{ flex: 1, gap: 8 }}>
-            <Skeleton width={i % 2 ? '55%' : '70%'} height={14} />
-            <Skeleton width={i % 2 ? '40%' : '30%'} height={11} />
-          </View>
-          <Skeleton width={56} height={12} />
-        </View>
-      ))}
+      <Rows>
+        {Array.from({ length: count }, (_, i) => (
+          <Row key={i}>
+            <Skeleton width={44} height={18} />
+            <View style={{ flex: 1, gap: 8 }}>
+              <Skeleton width={i % 2 ? '55%' : '70%'} height={14} />
+              <Skeleton width={i % 2 ? '40%' : '30%'} height={11} />
+            </View>
+            <Skeleton width={56} height={12} />
+          </Row>
+        ))}
+      </Rows>
     </View>
   );
 }
 
-/** Placeholder cards for grids (tables, activities). */
-export function SkeletonCards({ count = 6, minWidth = 150 }: { count?: number; minWidth?: number }) {
+/** Placeholders for the grid of tables. */
+export function SkeletonGrid({ count = 6, minWidth = 150 }: { count?: number; minWidth?: number }) {
   const styles = useStyles(makeStyles);
   return (
     <View
-      style={styles.cards}
+      style={styles.grid}
       accessible
       accessibilityLabel="Wird geladen"
       accessibilityRole="progressbar"
       testID="loading"
     >
       {Array.from({ length: count }, (_, i) => (
-        <View key={i} style={[styles.card, { minWidth }]}>
+        <View key={i} style={[styles.cell, { minWidth }]}>
           <Skeleton width="50%" height={16} />
           <Skeleton width="70%" height={11} />
           <Skeleton width="35%" height={11} />
@@ -104,7 +105,7 @@ interface StateProps {
   title: string;
   hint?: string;
   action?: ReactNode;
-  /** Draw without the surface behind it (inside a sheet or a card). */
+  /** With less room around it (inside a sheet). */
   plain?: boolean;
   testID?: string;
 }
@@ -187,41 +188,24 @@ export function ErrorState({
 
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
-    rows: {
-      gap: spacing.sm + 4,
-    },
-    row: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.md,
-      backgroundColor: colors.surfaceContainerLowest,
-      borderRadius: borderRadius.md,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.md,
-    },
-    cards: {
+    grid: {
       flexDirection: 'row',
       flexWrap: 'wrap',
       gap: spacing.sm + 4,
     },
-    card: {
+    cell: {
       flexGrow: 1,
       flexBasis: 0,
       gap: 10,
-      backgroundColor: colors.surfaceContainerLowest,
-      borderRadius: borderRadius.md,
-      padding: spacing.md,
+      paddingVertical: spacing.md,
     },
     state: {
       alignItems: 'center',
       gap: spacing.sm,
-      backgroundColor: colors.surfaceContainerLowest,
-      borderRadius: borderRadius.md,
       paddingHorizontal: spacing.lg,
       paddingVertical: spacing.xl,
     },
     statePlain: {
-      backgroundColor: 'transparent',
       paddingVertical: spacing.lg,
     },
     stateTitle: {

@@ -8,7 +8,9 @@ import { Button } from '../../components/ui/button';
 import { FilterTabs } from '../../components/ui/filter-tabs';
 import { IconButton } from '../../components/ui/icon-button';
 import { Screen, ScreenScroll } from '../../components/ui/screen';
-import { EmptyState, ErrorState, NoAccessState, SkeletonCards } from '../../components/ui/states';
+import { EmptyState, ErrorState, NoAccessState, SkeletonGrid } from '../../components/ui/states';
+import { SectionTitle } from '../../components/ui/section-title';
+import { StatusLabel } from '../../components/ui/status-label';
 import { TwoPane } from '../../components/ui/two-pane';
 import { ReservationDetailSheet } from '../../components/reservations/reservation-detail-sheet';
 import {
@@ -30,7 +32,7 @@ import { PERMISSION } from '../../lib/permissions';
 import { useTableStatus } from '../../lib/table-actions';
 import { useTabBack } from '../../lib/back';
 import { useQuery } from '../../lib/use-query';
-import { borderRadius, fonts, fontSize, spacing, tableStatusColor, type Palette } from '../../lib/theme';
+import { fonts, fontSize, spacing, tableStatusColor, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
 import { todayISO } from '../../lib/dates';
 
@@ -38,6 +40,8 @@ type Filter = 'all' | TableStatus;
 
 const FILTERS: Filter[] = ['all', 'free', 'reserved', 'occupied', 'maintenance'];
 const GAP = spacing.sm + 4;
+/** How far a selected table reaches out beside its text. */
+const REACH = GAP / 2;
 
 interface TablesData {
   tables: Table[];
@@ -128,7 +132,7 @@ export default function TablesScreen() {
         title="Tische"
         subtitle={
           ready
-            ? `${counts.free} frei · ${counts.occupied} besetzt · ${counts.reserved} reserviert`
+            ? `${counts.free} frei, ${counts.occupied} besetzt, ${counts.reserved} reserviert`
             : undefined
         }
         action={
@@ -194,7 +198,7 @@ export default function TablesScreen() {
           }}
         />
 
-        {query.status === 'loading' ? <SkeletonCards count={6} /> : null}
+        {query.status === 'loading' ? <SkeletonGrid count={6} /> : null}
 
         {query.status === 'error' ? (
           <ErrorState message={query.error ?? ''} offline={query.offline} onRetry={query.refresh} />
@@ -228,9 +232,7 @@ export default function TablesScreen() {
         {listWidth > 0 &&
           grouped.map(([area, list]) => (
             <View key={area} style={styles.area}>
-              <Text style={styles.areaLabel} accessibilityRole="header">
-                {area}
-              </Text>
+              <SectionTitle>{area}</SectionTitle>
               <View style={styles.grid}>
                 {list.map((t) => {
                   const accent = tableStatusColor(colors, t.status);
@@ -247,24 +249,20 @@ export default function TablesScreen() {
                       accessibilityLabel={`${tableLabel(t.name)}, ${t.minCapacity} bis ${t.maxCapacity} Personen, ${tableStatusLabel(t.status)}`}
                       testID={`table-card-${t.name}`}
                       style={({ pressed }) => [
-                        styles.card,
-                        { width: itemWidth },
-                        twoPane && t.id === selectedId && { backgroundColor: colors.surfaceContainerHigh },
-                        pressed && { opacity: 0.85 },
+                        styles.table,
+                        { width: itemWidth + 2 * REACH },
+                        twoPane && t.id === selectedId && { backgroundColor: colors.surfaceContainer },
+                        pressed && { backgroundColor: colors.surfaceContainerLow },
                       ]}
                     >
-                      <View style={[styles.ribbon, { backgroundColor: accent }]} />
-                      <View style={styles.cardBody}>
-                        <Text style={styles.cardName} numberOfLines={1}>
-                          {t.name}
-                        </Text>
-                        <Text style={styles.cardMeta}>
-                          {t.minCapacity}–{t.maxCapacity} Pers.
-                        </Text>
-                        <Text style={[styles.cardStatus, { color: accent }]}>
-                          {tableStatusLabel(t.status)}
-                        </Text>
-                      </View>
+                      <View style={styles.line} />
+                      <Text style={styles.name} numberOfLines={1}>
+                        {t.name}
+                      </Text>
+                      <Text style={styles.seats}>
+                        {t.minCapacity}–{t.maxCapacity} Pers.
+                      </Text>
+                      <StatusLabel small color={accent} text={tableStatusLabel(t.status)} style={{ marginTop: 6 }} />
                     </Pressable>
                   );
                 })}
@@ -288,43 +286,30 @@ const makeStyles = (colors: Palette) =>
     area: {
       gap: spacing.sm,
     },
-    areaLabel: {
-      fontFamily: fonts.sansMedium,
-      fontSize: fontSize.sm,
-      color: colors.onSurfaceVariant,
-    },
     grid: {
       flexDirection: 'row',
       flexWrap: 'wrap',
       gap: GAP,
     },
-    card: {
-      flexDirection: 'row',
-      backgroundColor: colors.surfaceContainerLowest,
-      borderRadius: borderRadius.md,
-      overflow: 'hidden',
-    },
-    ribbon: {
-      width: 4,
-    },
-    cardBody: {
-      flex: 1,
-      padding: spacing.md,
+    table: {
       gap: 2,
+      marginHorizontal: -REACH,
+      paddingHorizontal: REACH,
+      paddingBottom: spacing.sm + 4,
     },
-    cardName: {
+    line: {
+      height: 1,
+      marginBottom: spacing.sm + 2,
+      backgroundColor: colors.surfaceContainer,
+    },
+    name: {
       fontFamily: fonts.displaySemibold,
       fontSize: fontSize.lg,
       color: colors.onSurface,
     },
-    cardMeta: {
+    seats: {
       fontFamily: fonts.sans,
       fontSize: fontSize.xs,
       color: colors.onSurfaceVariant,
-    },
-    cardStatus: {
-      fontFamily: fonts.sansSemibold,
-      fontSize: fontSize.xs,
-      marginTop: 6,
     },
   });

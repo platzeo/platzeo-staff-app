@@ -1,11 +1,10 @@
-import { Alert, Pressable, StyleSheet, Text } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Alert } from 'react-native';
 import { AlertTriangle } from 'lucide-react-native';
 import { router } from 'expo-router';
 import { useAuth } from '../lib/auth-context';
 import { serverNow } from '../lib/clock';
-import { fonts, fontSize, spacing, type Palette } from '../lib/theme';
-import { useStyles, useTheme } from '../lib/theme-context';
+import { Banner } from './ui/banner';
+import { Button } from './ui/button';
 
 const WARN_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -18,10 +17,7 @@ export function sessionExpiryVisible(expiresAt: Date | null): boolean {
 
 /** Warns in the last 30 days before the 365-day session runs out. */
 export function SessionExpiryBanner() {
-  const { colors } = useTheme();
-  const styles = useStyles(makeStyles);
   const { expiresAt, logout } = useAuth();
-  const insets = useSafeAreaInsets();
   if (!expiresAt) return null;
 
   const msRemaining = expiresAt.getTime() - serverNow().getTime();
@@ -55,44 +51,16 @@ export function SessionExpiryBanner() {
   };
 
   return (
-    <Pressable
-      onPress={handlePress}
-      accessibilityRole="button"
-      accessibilityLabel={`${label} Neu anmelden`}
+    <Banner
+      icon={AlertTriangle}
+      tone="error"
+      title={label}
       testID="session-expiry-banner"
-      style={({ pressed }) => [
-        styles.banner,
-        { paddingTop: insets.top + spacing.sm },
-        pressed && { opacity: 0.85 },
-      ]}
-    >
-      <AlertTriangle size={18} color={colors.onErrorContainer} />
-      <Text style={styles.text}>{label}</Text>
-      <Text style={styles.action}>Neu anmelden</Text>
-    </Pressable>
+      action={
+        <Button variant="tertiary" onPress={handlePress} testID="session-expiry-login">
+          Neu anmelden
+        </Button>
+      }
+    />
   );
 }
-
-const makeStyles = (colors: Palette) =>
-  StyleSheet.create({
-    banner: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.sm + 4,
-      backgroundColor: colors.errorContainer,
-      paddingHorizontal: spacing.md,
-      paddingBottom: spacing.sm,
-    },
-    text: {
-      flex: 1,
-      fontFamily: fonts.sansMedium,
-      fontSize: fontSize.sm,
-      color: colors.onErrorContainer,
-    },
-    action: {
-      fontFamily: fonts.sansSemibold,
-      fontSize: fontSize.sm,
-      color: colors.onErrorContainer,
-      textDecorationLine: 'underline',
-    },
-  });

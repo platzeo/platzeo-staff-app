@@ -175,11 +175,23 @@ jobs:
         env:
           ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
 
+      - name: Check the version
+        run: |
+          aapt2="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2"
+          want="$(node -p 'require("./app.json").expo.version') ($CODE)"
+          got=$("$aapt2" dump badging android/app/build/outputs/apk/release/app-release.apk \
+            | sed -n "s/^package: .* versionCode='\([^']*\)' versionName='\([^']*\)'.*/\2 (\1)/p")
+          echo "wanted: $want"
+          echo "APK:    $got"
+          [ "$got" = "$want" ] || { echo "::error::The package does not carry the version of app.json"; exit 1; }
+        env:
+          CODE: ${{ steps.version.outputs.code }}
+
       # A release build talks to the production server only.
       - name: Check that nothing of the development setup is in the bundle
         run: |
           unzip -q -o android/app/build/outputs/apk/release/app-release.apk assets/index.android.bundle -d "$RUNNER_TEMP/apk"
-          for needle in dev-api-base localhost:3000 EXPO_PUBLIC_API_BASE; do
+          for needle in dev-api-base localhost:3000 EXPO_PUBLIC_API_BASE EXPO_PUBLIC_TIME_ZONE; do
             if grep -a -q "$needle" "$RUNNER_TEMP/apk/assets/index.android.bundle"; then
               echo "::error::The release bundle contains \"$needle\""; exit 1
             fi
@@ -194,9 +206,63 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+  # The emulator runs use a debug app. Does the release variant come up to its
+  # login screen, without the development setup? Built for the runner's
+  # processor: the package for the shops only holds ARM code.
+  start:
+    name: Start the release variant
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Add the Firebase file, if there is one
+        run: |
+          [ -z "$GOOGLE_SERVICES_JSON" ] && exit 0
+          printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json
+          jq '.expo.android.googleServicesFile = "./google-services.json"' app.json > app.tmp && mv app.tmp app.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+      - name: Build it, signed with the debug key
+        run: |
+          npm ci --legacy-peer-deps
+          CI=1 npx expo prebuild --platform android --no-install
+          cd android
+          NODE_ENV=production ./gradlew --no-daemon assembleRelease -PreactNativeArchitectures=x86_64
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          cores: 3
+          ram-size: 4096M
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated
+          script: bash e2e/start-release.sh android/app/build/outputs/apk/release/app-release.apk
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: start
+          path: start/
+          retention-days: 30
+
   play:
     name: Upload to Google Play
-    needs: build
+    needs: [build, start]
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.track != 'none' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -208,6 +274,16 @@ jobs:
           fi
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+
+      - uses: actions/checkout@v4
+
+      # Google takes 500 characters per language.
+      - name: Check the release notes
+        run: |
+          for file in whatsnew/whatsnew-*; do
+            length=$(LC_ALL=C.UTF-8 wc -m < "$file")
+            [ "$length" -le 500 ] || { echo "::error::$file has $length characters, 500 are allowed"; exit 1; }
+          done
 
       - uses: actions/download-artifact@v4
         with:
@@ -224,3 +300,4 @@ jobs:
           releaseFiles: bundle/release/app-release.aab
           track: ${{ inputs.track }}
           status: draft
+          whatsNewDirectory: whatsnew

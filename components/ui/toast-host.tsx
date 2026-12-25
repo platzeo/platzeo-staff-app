@@ -25,7 +25,7 @@ export function ToastHost() {
     message.tone === 'error'
       ? { bg: colors.errorContainer, fg: colors.onErrorContainer, Icon: AlertCircle }
       : message.tone === 'success'
-        ? { bg: colors.successContainer, fg: colors.onSuccessContainer, Icon: CheckCircle2 }
+        ? { bg: colors.inverseSurface, fg: colors.inverseOnSurface, Icon: CheckCircle2 }
         : { bg: colors.inverseSurface, fg: colors.inverseOnSurface, Icon: Info };
 
   return (
@@ -35,7 +35,7 @@ export function ToastHost() {
         accessibilityRole="alert"
         accessibilityLiveRegion="assertive"
         testID={`toast-${message.tone}`}
-        style={[styles.toast, { backgroundColor: tone.bg, shadowColor: colors.shadow }]}
+        style={[styles.toast, { backgroundColor: tone.bg }]}
       >
         <tone.Icon size={18} color={tone.fg} />
         <Text style={[styles.text, { color: tone.fg }]}>{message.text}</Text>
@@ -69,6 +69,7 @@ const makeStyles = (_colors: Palette) =>
       alignItems: 'center',
       paddingHorizontal: spacing.md,
       zIndex: 1000,
+      // Android orders by it; nothing here has a shadow.
       elevation: 1000,
     },
     toast: {
@@ -80,10 +81,6 @@ const makeStyles = (_colors: Palette) =>
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm + 4,
       borderRadius: borderRadius.md,
-      shadowOffset: { width: 0, height: 8 },
-      shadowOpacity: 0.12,
-      shadowRadius: 20,
-      elevation: 6,
     },
     text: {
       flex: 1,

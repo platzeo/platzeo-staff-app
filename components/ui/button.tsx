@@ -8,7 +8,6 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { borderRadius, fonts, fontSize, type Palette } from '../../lib/theme';
 import { useTheme } from '../../lib/theme-context';
 
@@ -111,14 +110,6 @@ export function Button({
         style,
       ]}
     >
-      {variant === 'primary' && (
-        <LinearGradient
-          colors={[colors.primary, colors.primaryContainer]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={StyleSheet.absoluteFill}
-        />
-      )}
       {content}
     </Pressable>
   );

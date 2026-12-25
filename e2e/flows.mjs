@@ -64,7 +64,7 @@ import {
 } from './adb.mjs';
 import { mintToken } from './mint-token.mjs';
 import { applyR2Options, r2Flows, R2_FLOW_NAMES } from './flows-r2.mjs';
-import { hostFlows, HOST_FLOW_NAMES } from './flows-host.mjs';
+import { hostFlows, HOST_FLOW_NAMES, ZONE } from './flows-host.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 // The same factor as the helpers in adb.mjs, for the flows' own waits.
@@ -468,7 +468,8 @@ class Run {
       await sleep(1200);
       await this.shot(name);
       await tapId(this.serial, 'back');
-      await waitForId(this.serial, 'menu-guests');
+      // Not its first row: on a phone on its side the menu is still scrolled down.
+      await waitForId(this.serial, 'menu-scroll');
     }
     await tapId(this.serial, 'back');
     await sleep(800);
@@ -1030,7 +1031,7 @@ class Run {
     // Tomorrow by its date: past days can be picked too now (R2-06), so
     // "the second day that is enabled" is no longer tomorrow.
     const next = new Date(Date.now() + 24 * 3600 * 1000);
-    const tomorrowIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(next);
+    const tomorrowIso = new Intl.DateTimeFormat('en-CA', { timeZone: ZONE }).format(next);
     if (!findById(await this.nodes(), `new-reservation-date-day-${tomorrowIso}`).length) {
       await tapId(this.serial, 'new-reservation-date-next');
       await sleep(600);

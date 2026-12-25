@@ -56,7 +56,7 @@ function printedAt(): string {
 export function reservationTableHtml(reservations: UpcomingReservation[], withDate: boolean): string {
   const rows = reservations
     .map((r) => {
-      const note = [r.occasion, r.notes].filter(Boolean).join(' · ');
+      const note = [r.occasion, r.notes].filter(Boolean).join(', ');
       return `<tr>
         <td>${withDate ? `${escapeHtml(formatDateRelative(r.date))}, ` : ''}${escapeHtml(formatTime(r.time))}</td>
         <td>${escapeHtml(guestName(r.guest, 'Ohne Namen'))}${
@@ -100,7 +100,7 @@ export function printReservationList(input: {
     printedAt(),
   ]
     .filter(Boolean)
-    .join(' · ');
+    .join(', ');
   return print(page(input.title, meta, reservationTableHtml(input.reservations, !input.date)));
 }
 
@@ -133,6 +133,6 @@ export function printHandover(input: {
       'Keine Notizen.',
     ),
   ].join('');
-  const meta = [input.restaurant, formatDateFull(input.date, true), printedAt()].filter(Boolean).join(' · ');
+  const meta = [input.restaurant, formatDateFull(input.date, true), printedAt()].filter(Boolean).join(', ');
   return print(page('Schichtübergabe', meta, body));
 }

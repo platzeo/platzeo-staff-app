@@ -4,7 +4,7 @@ import { Sheet } from '../ui/sheet';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { ChoiceRow } from '../reservations/form-parts';
-import { SectionTitle } from '../floor-plan/sheet-parts';
+import { SectionTitle } from '../ui/section-title';
 import {
   api,
   type Resource,

@@ -328,7 +328,7 @@ const makeStyles = (colors: Palette) =>
       borderRadius: borderRadius.sm,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: colors.surfaceContainerLowest,
+      backgroundColor: colors.surface,
     },
     optionActive: {
       backgroundColor: colors.primary,

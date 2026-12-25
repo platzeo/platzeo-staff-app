@@ -3,8 +3,9 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Calendar, Users, Armchair, Clock } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { gridColumns, useViewWidth } from '../../lib/layout';
+import { Figure } from '../ui/figure';
 import { Skeleton } from '../ui/states';
-import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
+import { fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
 import { lineCount } from './quick-actions';
 
@@ -22,7 +23,7 @@ interface StatsGridProps {
   covers?: number;
   freeTables?: number;
   totalTables?: number;
-  /** False for a device that may not see the tables: the card is left out. */
+  /** False for a device that may not see the tables: the number is left out. */
   showTables?: boolean;
   pending?: number;
   /** First load is running: draw placeholders instead of numbers. */
@@ -31,7 +32,7 @@ interface StatsGridProps {
   unavailable?: boolean;
 }
 
-const GAP = spacing.sm + 4;
+const GAP = spacing.md;
 
 export function StatsGrid({
   reservations,
@@ -45,10 +46,10 @@ export function StatsGrid({
 }: StatsGridProps) {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
-  // Card widths are computed from the measured row. Percentage widths were
-  // not resolved again after a rotation, so the cards kept the width of the
+  // The widths are computed from the measured row. Percentage widths were
+  // not resolved again after a rotation, so the numbers kept the width of the
   // previous orientation. The row is read before the frame is drawn, so the
-  // first frame after a turn has the new card widths (S3CT-01).
+  // first frame after a turn has the new widths (S3CT-01).
   const { ref: gridRef, width, onLayout } = useViewWidth();
   const [textWidths, setTextWidths] = useState<Record<string, number>>({});
 
@@ -94,7 +95,7 @@ export function StatsGrid({
   // adjustsFontSizeToFit has no lower limit and shrank "Reservierungen" alone
   // at a large system font, and after a theme switch once cut it
   // ("Reservierunq", S3SL-01). The labels and their words are measured at
-  // full size; when the widest word does not fit a card at 70 %, the cards
+  // full size; when the widest word does not fit a column at 70 %, they
   // go fewer per row. All of it follows from the width of the grid, which
   // the choice does not change.
   const probes = [...new Set(stats.flatMap((s) => [s.label, ...wordsOf(s.label)]))];
@@ -114,7 +115,7 @@ export function StatsGrid({
       if (fit >= MIN_LABEL_SCALE) break;
     }
   }
-  // The shrink to fit stays only for a label that does not fit even one card
+  // The shrink to fit stays only for a label that does not fit even one
   // per row at 70 %, or while the labels are not measured yet.
   const fits = measured && scale >= MIN_LABEL_SCALE;
   const labelSize = { fontSize: Math.floor(fontSize.xs * Math.max(MIN_LABEL_SCALE, scale) * 10) / 10 };
@@ -123,10 +124,9 @@ export function StatsGrid({
     <View ref={gridRef} style={styles.grid} onLayout={onLayout}>
       {width > 0 &&
         stats.map(({ key, label, value, sub, icon: Icon, color }) => (
-          <View
+          <Figure
             key={key}
-            style={[styles.card, { width: itemWidth }]}
-            accessible
+            width={itemWidth}
             accessibilityLabel={
               loading
                 ? `${label}: wird geladen`
@@ -135,25 +135,30 @@ export function StatsGrid({
                   : `${label}: ${value}${sub ? `, ${sub}` : ''}`
             }
             testID={`stat-${key}`}
-          >
-            <View style={styles.headerRow}>
-              <Icon size={ICON_SIZE} color={color} />
-              <Text
-                style={[styles.label, labelSize]}
-                numberOfLines={lineCount(label)}
-                adjustsFontSizeToFit={!fits}
-                minimumFontScale={MIN_LABEL_SCALE}
-              >
-                {label}
-              </Text>
-            </View>
-            {loading ? (
-              <Skeleton width={56} height={28} style={{ marginVertical: 2 }} />
-            ) : (
-              <Text style={styles.value}>{unavailable || value === undefined ? '–' : value}</Text>
-            )}
-            {sub ? <Text style={styles.sub}>{sub}</Text> : null}
-          </View>
+            label={
+              <View style={styles.headerRow}>
+                <Icon size={ICON_SIZE} color={color} />
+                <Text
+                  style={[styles.label, labelSize]}
+                  numberOfLines={lineCount(label)}
+                  adjustsFontSizeToFit={!fits}
+                  minimumFontScale={MIN_LABEL_SCALE}
+                >
+                  {label}
+                </Text>
+              </View>
+            }
+            value={
+              loading ? (
+                <Skeleton width={56} height={28} style={{ marginVertical: 3 }} />
+              ) : unavailable || value === undefined ? (
+                '–'
+              ) : (
+                value
+              )
+            }
+            sub={sub}
+          />
         ))}
       {/* Measures each label and each word at the full size on a line wide
           enough for any of them. Not drawn, not read out. */}
@@ -183,15 +188,14 @@ export function StatsGrid({
 
 const MIN_LABEL_SCALE = 0.7;
 const ICON_SIZE = 16;
-const CARD_PAD = spacing.md;
 // Room a label keeps besides its text, so rounding does not cut it.
 const LABEL_SLACK = 2;
 
 const wordsOf = (label: string) => label.trim().split(/\s+/);
 
-/** Width left for the label in a card of the given width, beside the icon. */
-function labelRoom(cardWidth: number): number {
-  return cardWidth - 2 * CARD_PAD - ICON_SIZE - spacing.sm - LABEL_SLACK;
+/** Width left for the label in a column of the given width, beside the icon. */
+function labelRoom(width: number): number {
+  return width - ICON_SIZE - spacing.sm - LABEL_SLACK;
 }
 
 const makeStyles = (colors: Palette) =>
@@ -199,13 +203,8 @@ const makeStyles = (colors: Palette) =>
     grid: {
       flexDirection: 'row',
       flexWrap: 'wrap',
-      gap: GAP,
-    },
-    card: {
-      backgroundColor: colors.surfaceContainerLowest,
-      borderRadius: borderRadius.md,
-      padding: CARD_PAD,
-      gap: 4,
+      columnGap: GAP,
+      rowGap: spacing.lg,
     },
     headerRow: {
       flexDirection: 'row',
@@ -218,23 +217,11 @@ const makeStyles = (colors: Palette) =>
       fontSize: fontSize.xs,
       color: colors.onSurfaceVariant,
     },
-    value: {
-      fontFamily: fonts.displayBold,
-      fontSize: 28,
-      color: colors.onSurface,
-      letterSpacing: -0.5,
-      lineHeight: 34,
-    },
     probes: {
       position: 'absolute',
       top: 0,
       left: 0,
       width: 4000,
       opacity: 0,
-    },
-    sub: {
-      fontFamily: fonts.sans,
-      fontSize: fontSize.xs,
-      color: colors.outline,
     },
   });

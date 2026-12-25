@@ -8,7 +8,10 @@ import { serverNow } from '../../lib/clock';
 import { formatDateRelative, formatInstantTime, instantToISODate } from '../../lib/dates';
 import { fonts, fontSize, spacing, tableStatusColor, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
-import { Block, DetailRow, SectionTitle, SlotRow, StatusLine } from './sheet-parts';
+import { Rows } from '../ui/rows';
+import { SectionTitle } from '../ui/section-title';
+import { StatusLabel } from '../ui/status-label';
+import { Block, DetailRow, SlotRow } from './sheet-parts';
 
 /** "Heute, 19:00–21:00" for a booking, in the restaurant's time zone. */
 export function formatBookingRange(startsAt: string, endsAt: string) {
@@ -84,10 +87,10 @@ export function ActivityInfoSheet({ activity, bookings, onClose }: ActivityInfoS
     >
       {activity && (
         <View style={{ gap: spacing.lg }}>
-          <StatusLine color={tableStatusColor(colors, status)} text={activityStatusLabel(status)} />
+          <StatusLabel testID="status-line" color={tableStatusColor(colors, status)} text={activityStatusLabel(status)} />
 
           {current || next ? (
-            <Block>
+            <Rows>
               {current ? (
                 <SlotRow
                   label="Läuft gerade"
@@ -106,7 +109,7 @@ export function ActivityInfoSheet({ activity, bookings, onClose }: ActivityInfoS
                   accent={colors.statusPending}
                 />
               ) : null}
-            </Block>
+            </Rows>
           ) : (
             <Text style={styles.emptyText}>Keine anstehenden Buchungen</Text>
           )}

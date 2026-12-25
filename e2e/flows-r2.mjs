@@ -14,6 +14,7 @@
 // STAFF_E2E_DB (docker container platzeo-local-db) to set a device's
 // permission set, end its session or lock it, and put them back afterwards.
 
+import { ZONE } from './flows-host.mjs';
 import { spawnSync } from 'node:child_process';
 import {
   SCHEME,
@@ -96,7 +97,7 @@ export const r2Flows = {
     const rows = sql(
       `select r.id from reservations r join restaurants x on x.id = r.restaurant_id
        where x.slug = '${slug}' and r.status = 'confirmed'
-         and r.date >= (now() at time zone 'Europe/Berlin')::date
+         and r.date >= (now() at time zone '${ZONE}')::date
          and not exists (
            select 1 from reservations s
            where s.restaurant_id = r.restaurant_id and s.status = 'seated' and s.id <> r.id
@@ -1044,12 +1045,12 @@ export const r2Flows = {
 
   /**
    * Set the time picker `prefix` to the current quarter hour of the
-   * restaurant (Europe/Berlin): open it, scroll the hours sideways until the
+   * restaurant: open it, scroll the hours sideways until the
    * hour shows, tap hour and minute, close it.
    */
   async pickTimeNow(prefix, at = null) {
     const parts = new Intl.DateTimeFormat('de-DE', {
-      timeZone: 'Europe/Berlin',
+      timeZone: ZONE,
       hour: '2-digit',
       minute: '2-digit',
       hourCycle: 'h23',

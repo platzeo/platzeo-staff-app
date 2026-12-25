@@ -5,7 +5,7 @@ import { router } from 'expo-router';
 import { ArrowLeft } from 'lucide-react-native';
 import { useAuth } from '../../lib/auth-context';
 import { useLayout } from '../../lib/layout';
-import { IconButton } from '../ui/icon-button';
+import { ICON_EDGE, IconButton } from '../ui/icon-button';
 import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles } from '../../lib/theme-context';
 
@@ -66,6 +66,7 @@ export function ScreenHeader({
             label="Zurück"
             testID="back"
             onPress={() => goBack(backFallback)}
+            style={{ marginLeft: ICON_EDGE, marginRight: ICON_EDGE }}
           />
         ) : null}
         <View style={[styles.titles, compactHeight && styles.titlesCompact]}>
@@ -101,7 +102,7 @@ export function ScreenHeader({
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
     safe: {
-      backgroundColor: colors.surfaceBright,
+      backgroundColor: colors.surface,
     },
     row: {
       flexDirection: 'row',
@@ -141,7 +142,7 @@ const makeStyles = (colors: Palette) =>
       width: 44,
       height: 44,
       borderRadius: borderRadius.full,
-      backgroundColor: colors.primaryContainer,
+      backgroundColor: colors.primary,
       alignItems: 'center',
       justifyContent: 'center',
     },

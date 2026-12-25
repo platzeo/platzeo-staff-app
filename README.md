@@ -93,6 +93,14 @@ phone and tablet AVDs, debug builds, signing in without a camera, the
 scripted flows (roles, screens, error states through a fault proxy) and the
 contrast check of the colours.
 
+## Look
+
+The app follows [DESIGN.md](https://github.com/platzeo/platzeo-web/blob/master/DESIGN.md)
+of platzeo-web: white and flat, rows instead of cards, a state is a dot and a
+word. The colours are in `lib/theme.ts`, the shared pieces in `components/ui`
+(`Rows`, `StatusLabel`, `SectionTitle`, `Notice`, `Banner`, `Figure`,
+`Panel`, `Button`). Change the look there, not on a screen.
+
 ## CI and releases
 
 - **CI** (`.github/workflows/ci.yml`), on every push to master and every pull
@@ -107,11 +115,14 @@ contrast check of the colours.
   `production`; default `none`):
   1. version code = 1000 + run number, then `expo prebuild`
   2. Gradle builds the AAB and an APK (armeabi-v7a, arm64-v8a)
-  3. checks the signing certificate against `ANDROID_CERT_SHA256` and that no
-     development strings are in the bundle
+  3. checks the signing certificate against `ANDROID_CERT_SHA256`, the version
+     against `app.json` and that no development strings are in the bundle
   4. keeps AAB and APK as the artifact `platzeo-staff-<code>` for 30 days
-  5. for a manual run with a track: uploads the AAB to Google Play **as a
-     draft**, to be released in the Play Console
+  5. next to it, builds the release variant for an emulator and waits for its
+     login screen
+  6. for a manual run with a track: uploads the AAB to Google Play **as a
+     draft**, to be released in the Play Console, with the "What's new" texts
+     of `whatsnew/` (at most 500 characters per language)
 
 Repository settings: secrets `ANDROID_KEYSTORE_BASE64`,
 `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`,

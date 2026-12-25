@@ -200,7 +200,7 @@ export default function AdminLayout() {
           tabBarLabelPosition: sideTabs ? 'below-icon' : undefined,
           tabBarStyle: sideTabs
             ? {
-                backgroundColor: colors.surfaceBright,
+                backgroundColor: colors.surface,
                 borderRightWidth: StyleSheet.hairlineWidth,
                 borderRightColor: colors.outlineVariant,
                 // A fixed width: the screens next to it are laid out for
@@ -215,7 +215,7 @@ export default function AdminLayout() {
                 elevation: 0,
               }
             : {
-                backgroundColor: colors.surfaceBright,
+                backgroundColor: colors.surface,
                 borderTopWidth: StyleSheet.hairlineWidth,
                 borderTopColor: colors.outlineVariant,
                 height: barContentHeight + bottomInset,

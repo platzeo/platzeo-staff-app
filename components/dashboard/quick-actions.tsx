@@ -210,7 +210,7 @@ const makeStyles = (colors: Palette) =>
     tile: {
       flex: 1,
       minHeight: 84,
-      backgroundColor: colors.surfaceContainerLowest,
+      backgroundColor: colors.surfaceContainerLow,
       borderRadius: borderRadius.md,
       padding: TILE_PAD,
       gap: spacing.sm,

@@ -19,7 +19,7 @@ const {
 
 const COLOR_NAME = 'app_background';
 
-function withAppBackground(config, { light = '#f7f9fb', dark = '#0f1416' } = {}) {
+function withAppBackground(config, { light = '#ffffff', dark = '#0f1416' } = {}) {
   config = withAndroidColors(config, (mod) => {
     mod.modResults = AndroidConfig.Colors.assignColorValue(mod.modResults, {
       name: COLOR_NAME,

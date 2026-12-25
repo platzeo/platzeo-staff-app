@@ -21,6 +21,10 @@ gh run download <id> -p 'screenshots-*'
 A semicolon between flows starts another emulator next to the first, so long
 lists finish sooner. Every part begins with a fresh database.
 
+A run always plays in the evening: the restaurant, the app and the device get
+a time zone where it is about six o'clock at that moment, so the pictures look
+the same in the morning and at night.
+
 The debug app is cached until a dependency, `app.json`, a plugin or an asset
 changes, the web app until platzeo-web's master moves. With both in the cache
 a run takes as long as its flows and about five minutes. The logs of the app
@@ -348,7 +352,7 @@ Checks (print PASS or FAIL per check; the exit code is 1 when one fails):
 | `prefs`    | Einstellungen: "Kompakt" lowers the rows, the start screen is used after a restart, vibration and accent can be switched, the dev build has the server address field |
 | `handover` | Schichtübergabe shows the numbers of the day; its print button and the one on Reservierungen reach the system print dialog |
 | `session`  | the banner of the last 30 days of a session, a device locked in the dashboard, a session ended in the dashboard: each leads to the right screen with a sentence why. Changes rows of the local database and puts them back |
-| `host`     | the host's evening, on data of its own: `world` writes it (guests at `host-flow.example`), then `conflict`, `waiting`, `waitlist`, `phoneform`, `deposit`, `voucher`, `door`, `dayfacts`, `offline` and `evening` run. Each also runs alone after `world`; what it checks is at the top of `flows-host.mjs`. `offline` needs the fault proxy |
+| `host`     | the host's evening, on data of its own: `world` writes it (guests at `mail.example`), then `conflict`, `waiting`, `waitlist`, `phoneform`, `deposit`, `voucher`, `door`, `dayfacts`, `offline` and `evening` run. Each also runs alone after `world`; what it checks is at the top of `flows-host.mjs`. `offline` needs the fault proxy |
 | `signout`  | "Abmelden" ends the session on the server too (needs `DELETE /api/admin/staff-app/session`) |
 
 `roles`, `forbidden`, `session` and `signout` read and change rows of the

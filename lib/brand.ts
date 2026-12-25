@@ -3,11 +3,11 @@
  *
  * The web admin lets a restaurant pick any `#rrggbb` for its booking page
  * (`restaurants.primary_color`). The app uses it for the filled brand
- * surfaces (primary buttons, the hero card, the selected day) and for brand
+ * surfaces (primary buttons, the guests in the house, the selected day) and for brand
  * text and outlines, but only after bending it until text stays readable:
  *
- * - `primary` and `primaryContainer` carry white text, also the slightly
- *   transparent white of secondary lines, so they are darkened until that
+ * - `primary` carries white text, also the slightly
+ *   transparent white of secondary lines, so it is darkened until that
  *   reaches 4.5:1. A pale yellow becomes a dark ochre.
  * - `accent` is text and icons on the app's surfaces, so it is darkened
  *   (light scheme) or lightened (dark scheme) until it reaches 4.5:1 on
@@ -23,7 +23,6 @@
 
 export interface BrandTokens {
   primary: string;
-  primaryContainer: string;
   accent: string;
   accentContainer: string;
 }
@@ -88,21 +87,18 @@ const TINT: Record<'light' | 'dark', number> = { light: 0.08, dark: 0.14 };
 /** The surfaces brand text sits on, per scheme (lib/theme.ts). */
 const SURFACES: Record<'light' | 'dark', Rgb[]> = {
   light: [
-    [247, 249, 251], // surface
-    [255, 255, 255], // surfaceBright, surfaceContainerLowest
+    [255, 255, 255], // surface
     [240, 244, 247], // surfaceContainerLow
     [221, 227, 232], // surfaceContainerHigh (selected row)
   ],
   dark: [
     [15, 20, 22], // surface
-    [22, 28, 31], // surfaceBright
-    [26, 33, 36], // surfaceContainerLowest
     [32, 40, 44], // surfaceContainerLow
     [46, 56, 61], // surfaceContainerHigh (selected row)
   ],
 };
-/** The card a tinted row lies on. */
-const CARD: Record<'light' | 'dark', Rgb> = { light: [255, 255, 255], dark: [26, 33, 36] };
+/** The page a tint lies on. */
+const PAGE: Record<'light' | 'dark', Rgb> = { light: [255, 255, 255], dark: [15, 20, 22] };
 
 /**
  * Brand tokens for `hex` in the given scheme, or null when `hex` is not a
@@ -116,18 +112,15 @@ export function brandTokens(hex: string | null | undefined, scheme: 'light' | 'd
   // Filled surfaces: white text and its muted variant must both read.
   const carriesWhite = (c: Rgb) => contrast(mix(c, WHITE, MUTED_WHITE[scheme]), c) >= BRAND_TEXT_TARGET;
   const primary = until(base, BLACK, carriesWhite);
-  // The gradient's second stop: a little lighter where that still reads.
-  const container = until(mix(primary, WHITE, 0.12), BLACK, carriesWhite);
 
-  // Text on surfaces, and on its own tint over a card.
+  // Text on surfaces, and on its own tint over the page.
   const readsOnSurfaces = (c: Rgb) =>
     SURFACES[scheme].every((bg) => contrast(c, bg) >= BRAND_TEXT_TARGET) &&
-    contrast(c, mix(CARD[scheme], c, TINT[scheme])) >= BRAND_TEXT_TARGET;
+    contrast(c, mix(PAGE[scheme], c, TINT[scheme])) >= BRAND_TEXT_TARGET;
   const accent = until(base, scheme === 'light' ? BLACK : WHITE, readsOnSurfaces);
 
   return {
     primary: toHex(primary),
-    primaryContainer: toHex(container),
     accent: toHex(accent),
     accentContainer: `rgba(${accent[0]}, ${accent[1]}, ${accent[2]}, ${TINT[scheme]})`,
   };

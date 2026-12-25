@@ -58,7 +58,7 @@ export function ScreenScroll({ children, refreshing, onRefresh, contentStyle, te
             onRefresh={onRefresh}
             tintColor={colors.accent}
             colors={[colors.accent]}
-            progressBackgroundColor={colors.surfaceContainerLowest}
+            progressBackgroundColor={colors.surface}
           />
         ) : undefined
       }

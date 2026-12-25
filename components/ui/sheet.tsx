@@ -26,13 +26,14 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { ArrowLeft, X } from 'lucide-react-native';
+import { ICON_EDGE, IconButton } from './icon-button';
 import { ToastHost } from './toast-host';
 import { useInPane } from './two-pane';
 import { paneSheetOpened } from '../../lib/back';
 import { useKeyboardOverlap } from '../../lib/keyboard';
 import { COMPACT_HEIGHT, useLayout } from '../../lib/layout';
 import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
-import { useStyles, useTheme } from '../../lib/theme-context';
+import { useStyles } from '../../lib/theme-context';
 
 const DISMISS_DISTANCE = 120;
 const DISMISS_VELOCITY = 800;
@@ -87,7 +88,6 @@ function PaneSheet({
   stacked,
   persistent,
 }: SheetProps) {
-  const { colors } = useTheme();
   const styles = useStyles(makeStyles);
   const insets = useSafeAreaInsets();
   const { sideTabs } = useLayout();
@@ -144,16 +144,7 @@ function PaneSheet({
     >
       <View style={[styles.header, styles.paneHeader, stacked && styles.paneHeaderStacked]}>
         {stacked ? (
-          <Pressable
-            onPress={onClose}
-            accessibilityRole="button"
-            accessibilityLabel="Zurück"
-            testID={`${testID}-close`}
-            style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.7 }]}
-            hitSlop={10}
-          >
-            <CloseIcon size={20} color={colors.onSurfaceVariant} />
-          </Pressable>
+          <IconButton icon={CloseIcon} label="Zurück" testID={`${testID}-close`} onPress={onClose} style={styles.back} />
         ) : null}
         <View style={{ flex: 1 }}>
           {title ? (
@@ -164,16 +155,7 @@ function PaneSheet({
           {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
         </View>
         {stacked || persistent ? null : (
-          <Pressable
-            onPress={onClose}
-            accessibilityRole="button"
-            accessibilityLabel="Schließen"
-            testID={`${testID}-close`}
-            style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.7 }]}
-            hitSlop={10}
-          >
-            <CloseIcon size={20} color={colors.onSurfaceVariant} />
-          </Pressable>
+          <IconButton icon={CloseIcon} label="Schließen" testID={`${testID}-close`} onPress={onClose} style={styles.close} />
         )}
       </View>
       {scrollable ? (
@@ -230,7 +212,6 @@ function ModalSheet({
   testID = 'sheet',
 }: SheetProps) {
   const insets = useSafeAreaInsets();
-  const { colors } = useTheme();
   const styles = useStyles(makeStyles);
   const { height: windowHeight } = useWindowDimensions();
   // A bottom sheet is a window above everything, and the tab navigator keeps
@@ -319,19 +300,7 @@ function ModalSheet({
           ) : null}
           {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
         </View>
-        <Pressable
-          onPress={onClose}
-          accessibilityRole="button"
-          accessibilityLabel="Schließen"
-          testID={`${testID}-close`}
-          style={({ pressed }) => [
-            styles.closeBtn,
-            pressed && { opacity: 0.7 },
-          ]}
-          hitSlop={10}
-        >
-          <X size={20} color={colors.onSurfaceVariant} />
-        </Pressable>
+        <IconButton icon={X} label="Schließen" testID={`${testID}-close`} onPress={onClose} style={styles.close} />
       </View>
     ) : null;
 
@@ -455,13 +424,14 @@ const makeStyles = (colors: Palette) =>
       color: colors.onSurfaceVariant,
       marginTop: 2,
     },
-    closeBtn: {
-      width: 36,
-      height: 36,
-      borderRadius: borderRadius.full,
-      backgroundColor: colors.surfaceContainerLow,
-      alignItems: 'center',
-      justifyContent: 'center',
+    // The icon stands on the line of the text, the button reaches further.
+    close: {
+      marginRight: ICON_EDGE,
+      marginVertical: -6,
+    },
+    back: {
+      marginLeft: ICON_EDGE,
+      marginVertical: -6,
     },
     bodyPadding: {
       padding: spacing.lg,

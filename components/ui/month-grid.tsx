@@ -115,7 +115,7 @@ export function MonthGrid({
             const strong = tint?.strong ?? false;
             const background = isSelected
               ? colors.primary
-              : (tint?.background ?? colors.surfaceContainerLowest);
+              : (tint?.background ?? 'transparent');
             const foreground = isSelected
               ? colors.onPrimary
               : strong
@@ -161,6 +161,7 @@ export function MonthGrid({
                     <View
                       style={[
                         styles.mark,
+                        cellHeight < LOW_CELL && styles.markBeside,
                         {
                           backgroundColor: isSelected || strong ? foreground : info.mark === 'closed' ? colors.error : colors.accent,
                         },
@@ -178,6 +179,8 @@ export function MonthGrid({
 }
 
 const GAP = 4;
+/** Below this height the mark has no room under the number of reservations. */
+const LOW_CELL = 52;
 
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
@@ -213,6 +216,12 @@ const makeStyles = (colors: Palette) =>
       width: 18,
       height: 3,
       borderRadius: 2,
+    },
+    markBeside: {
+      bottom: undefined,
+      right: 4,
+      width: 3,
+      height: 18,
     },
     dayNum: {
       fontFamily: fonts.displaySemibold,

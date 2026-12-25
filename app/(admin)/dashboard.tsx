@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LayoutDashboard } from 'lucide-react-native';
@@ -14,7 +14,7 @@ import {
   Tag,
   UpcomingReservation,
 } from '../../lib/api';
-import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
+import { fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
 import { formatDateFull, minutesUntil, todayISO } from '../../lib/dates';
 import { useTabBack } from '../../lib/back';
@@ -35,6 +35,9 @@ import { UpcomingList } from '../../components/dashboard/upcoming-list';
 import { TableInfoSheet } from '../../components/floor-plan/table-info-sheet';
 import { FilterTabs } from '../../components/ui/filter-tabs';
 import { FontScaleRemount } from '../../components/ui/font-scale-remount';
+import { Row, Rows } from '../../components/ui/rows';
+import { SectionTitle } from '../../components/ui/section-title';
+import { StatusLabel } from '../../components/ui/status-label';
 import { ErrorState, NoAccessState } from '../../components/ui/states';
 import { Button } from '../../components/ui/button';
 import { TwoPane } from '../../components/ui/two-pane';
@@ -242,7 +245,7 @@ export default function DashboardScreen() {
 
   const quick = showQuick ? (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>Schnellzugriff</Text>
+      <SectionTitle>Schnellzugriff</SectionTitle>
       <QuickActions compact={wide} {...quickProps} />
     </View>
   ) : null;
@@ -261,7 +264,7 @@ export default function DashboardScreen() {
       <FontScaleRemount>
       <ScreenHeader
         title={`Hallo, ${user?.firstName || 'Team'}`}
-        subtitle={`${restaurant?.name ? `${restaurant.name} · ` : ''}${formatDateFull(today)}`}
+        subtitle={`${restaurant?.name ? `${restaurant.name}, ` : ''}${formatDateFull(today)}`}
       />
 
       <TwoPane
@@ -312,7 +315,7 @@ export default function DashboardScreen() {
               onRefresh={query.refresh}
               tintColor={colors.accent}
               colors={[colors.accent]}
-              progressBackgroundColor={colors.surfaceContainerLowest}
+              progressBackgroundColor={colors.surface}
             />
           }
           showsVerticalScrollIndicator={false}
@@ -345,9 +348,9 @@ export default function DashboardScreen() {
 
           {status === 'ready' && (seesTables || alerts.length > 0) ? (
             <View style={styles.section} testID="table-alerts">
-              <Text style={styles.sectionTitle}>Tische im Blick</Text>
+              <SectionTitle>Tische im Blick</SectionTitle>
               {alerts.length ? (
-                <View style={styles.alertList}>
+                <Rows>
                   {alerts.map((a) => (
                     <AlertRow
                       key={a.key}
@@ -363,7 +366,7 @@ export default function DashboardScreen() {
                       }}
                     />
                   ))}
-                </View>
+                </Rows>
               ) : (
                 <Text style={styles.quiet} testID="table-alerts-none">
                   Nichts Auffälliges: kein Tisch über der Zeit, kein Gast überfällig, kein Tisch gesperrt.
@@ -374,9 +377,9 @@ export default function DashboardScreen() {
 
           <View style={styles.section}>
             <View style={styles.sectionHeaderRow}>
-              <Text style={[styles.sectionTitle, { flex: 1 }]}>
+              <SectionTitle style={{ flex: 1 }}>
                 {listMode === 'seated' ? 'Aktuell im Haus' : 'Nächste Reservierungen'}
-              </Text>
+              </SectionTitle>
               <FilterTabs<ListMode>
                 inline
                 testID="list-mode"
@@ -453,25 +456,18 @@ function AlertRow({ alert, selected, onPress }: { alert: TableAlert; selected: b
         ? colors.statusPending
         : colors.error;
   return (
-    <Pressable
+    <Row
       onPress={onPress}
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
+      selected={selected}
       accessibilityLabel={`${ALERT_WORD[alert.kind]}: ${alert.title}. ${alert.detail}`}
       testID={`alert-${alert.key}`}
-      style={({ pressed }) => [
-        styles.alert,
-        selected && { backgroundColor: colors.surfaceContainerHigh },
-        pressed && { backgroundColor: colors.surfaceContainerLow },
-      ]}
     >
-      <View style={[styles.alertRibbon, { backgroundColor: accent }]} />
       <View style={styles.alertBody}>
-        <Text style={[styles.alertKind, { color: accent }]}>{ALERT_WORD[alert.kind]}</Text>
+        <StatusLabel small color={accent} text={ALERT_WORD[alert.kind]} />
         <Text style={styles.alertTitle}>{alert.title}</Text>
         <Text style={styles.alertDetail}>{alert.detail}</Text>
       </View>
-    </Pressable>
+    </Row>
   );
 }
 
@@ -501,11 +497,6 @@ const makeStyles = (colors: Palette) =>
     topRight: {
       flex: 1,
     },
-    sectionTitle: {
-      fontFamily: fonts.sansMedium,
-      fontSize: fontSize.md,
-      color: colors.onSurface,
-    },
     sectionHeaderRow: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -518,27 +509,9 @@ const makeStyles = (colors: Palette) =>
       lineHeight: 20,
       color: colors.onSurfaceVariant,
     },
-    alertList: {
-      gap: spacing.sm,
-    },
-    alert: {
-      flexDirection: 'row',
-      backgroundColor: colors.surfaceContainerLowest,
-      borderRadius: borderRadius.md,
-      overflow: 'hidden',
-    },
-    alertRibbon: {
-      width: 4,
-    },
     alertBody: {
       flex: 1,
-      paddingVertical: spacing.sm + 4,
-      paddingHorizontal: spacing.md,
       gap: 2,
-    },
-    alertKind: {
-      fontFamily: fonts.sansSemibold,
-      fontSize: fontSize.xs,
     },
     alertTitle: {
       fontFamily: fonts.sansSemibold,

@@ -189,6 +189,20 @@ jobs:
         working-directory: staff
         run: npm ci --legacy-peer-deps
 
+      # The flows play in the evening of a restaurant, whenever they run: its
+      # time zone is one where it is about six o'clock now.
+      - name: Choose the time zone
+        run: |
+          minutes=$((10#$(date -u +%H) * 60 + 10#$(date -u +%M)))
+          offset=$(((18 * 60 + 5 - minutes + 30 + 1440) / 60 % 24))
+          [ $offset -gt 14 ] && offset=$((offset - 24))
+          [ $offset -ge 0 ] && zone=Etc/GMT-$offset || zone=Etc/GMT+$((-offset))
+          echo "$zone, $(TZ=$zone date)"
+          for name in RESTAURANT_TIMEZONE EXPO_PUBLIC_TIME_ZONE STAFF_E2E_ZONE; do echo "$name=$zone" >> "$GITHUB_ENV"; done
+          # The test server of platzeo-web takes nothing from outside.
+          grep -q 'RESTAURANT_TIMEZONE: "",' web/scripts/test-env.mjs
+          sed -i "s|RESTAURANT_TIMEZONE: \"\",|RESTAURANT_TIMEZONE: \"$zone\",|" web/scripts/test-env.mjs
+
       - name: Start the web app with the seed world
         working-directory: web
         run: |

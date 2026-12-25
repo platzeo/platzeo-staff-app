@@ -1,13 +1,15 @@
-import { ReactNode, RefObject, useCallback, useRef, useState } from 'react';
-import { PixelRatio, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Fragment, ReactNode, RefObject, useCallback, useRef, useState } from 'react';
+import { PixelRatio, StyleSheet, Text, View } from 'react-native';
 import { Pressable as GesturePressable } from 'react-native-gesture-handler';
 import ReanimatedSwipeable, {
   type SwipeableMethods,
 } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { UtensilsCrossed } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
+import { Row, Rows } from '../ui/rows';
 import { EmptyState, SkeletonRows } from '../ui/states';
-import { borderRadius, fonts, fontSize, reservationStatusColor, spacing, type Palette } from '../../lib/theme';
+import { StatusLabel } from '../ui/status-label';
+import { fonts, fontSize, reservationStatusColor, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
 import {
   guestName,
@@ -18,7 +20,6 @@ import {
 } from '../../lib/api';
 import { formatDateRelative, formatTime, minutesUntil, todayISO } from '../../lib/dates';
 import { haptics } from '../../lib/haptics';
-import { usePreferences } from '../../lib/preferences';
 import { paymentShort } from '../../lib/payment-words';
 import { ACTION_LABEL, canBeCancelled } from '../../lib/reservation-actions';
 import { colorStatus, nextStep, stateLabel, waitingSentence, waitsForGuest } from '../../lib/reservation-state';
@@ -31,7 +32,7 @@ interface UpcomingListProps {
   emptyHint?: string;
   emptyIcon?: LucideIcon;
   emptyAction?: ReactNode;
-  /** Empty state without its own surface (inside a sheet). */
+  /** Empty state with less room around it (inside a sheet). */
   plain?: boolean;
   onPressItem?: (id: string) => void;
   /** The row shown in the detail pane next to the list. */
@@ -54,11 +55,7 @@ function isLate(r: UpcomingReservation): boolean {
   return OPEN_STATUSES.has(r.status) && !waitsForGuest(r) && minutesUntil(r.date, r.time) < 0;
 }
 
-/**
- * Reservation rows. Status is shown the way DESIGN.md asks for: a 4 px
- * ribbon on the left in the status colour plus the status as plain text, no
- * pill.
- */
+/** Reservations in rows: time, guest and table, state. */
 export function UpcomingList({
   items,
   loading,
@@ -73,8 +70,6 @@ export function UpcomingList({
 }: UpcomingListProps) {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
-  const { density } = usePreferences();
-  const compact = density === 'compact';
   const warnAfter = useNoShowWarnAfter();
   // A narrow pane (the tablet's in portrait, the calendar's day): the status
   // goes under the name, so name, table and status are read in full
@@ -106,7 +101,6 @@ export function UpcomingList({
 
   return (
     <View
-      style={[styles.list, compact && styles.listCompact]}
       onLayout={(e) => {
         // Measured in the font's own units: at a larger system font the
         // same pane holds fewer letters (S2VT-04).
@@ -114,124 +108,110 @@ export function UpcomingList({
         if (next !== narrow) setNarrow(next);
       }}
     >
-      {items.map((r) => {
-        const late = isLate(r);
-        const accent = late ? colors.error : reservationStatusColor(colors, colorStatus(r));
-        const name = guestName(r.guest, r.guest ? 'Ohne Namen' : 'Gast unbekannt');
-        const where = r.table ? tableLabel(r.table.name) : 'Kein Tisch';
-        const status = late ? 'Verspätet' : stateLabel(r);
-        // What the host needs to know before the guest stands at the door.
-        const open = OPEN_STATUSES.has(r.status) || r.status === 'seated';
-        const extra = [waitingSentence(r), open ? paymentShort(r.payment) : null].filter(Boolean).join(', ');
-        const signs = open ? guestSigns(r.guest, warnAfter).map((s) => s.text) : [];
-        const otherDay = r.date !== today;
-        const selected = selectedId === r.id;
+      <Rows>
+        {items.map((r) => {
+          const late = isLate(r);
+          const accent = late ? colors.error : reservationStatusColor(colors, colorStatus(r));
+          const name = guestName(r.guest, r.guest ? 'Ohne Namen' : 'Gast unbekannt');
+          const where = r.table ? tableLabel(r.table.name) : 'Kein Tisch';
+          const status = late ? 'Verspätet' : stateLabel(r);
+          // What the host needs to know before the guest stands at the door.
+          const open = OPEN_STATUSES.has(r.status) || r.status === 'seated';
+          const extra = [waitingSentence(r), open ? paymentShort(r.payment) : null].filter(Boolean).join(', ');
+          const signs = open ? guestSigns(r.guest, warnAfter).map((s) => s.text) : [];
+          const otherDay = r.date !== today;
+          const selected = selectedId === r.id;
 
-        const forward = swipe ? nextStep(r) : null;
-        const forwardOk = !!forward && !!swipe?.allowed(forward);
-        const cancelOk = !!swipe && canBeCancelled(r) && swipe.allowed('cancelled');
+          const forward = swipe ? nextStep(r) : null;
+          const forwardOk = !!forward && !!swipe?.allowed(forward);
+          const cancelOk = !!swipe && canBeCancelled(r) && swipe.allowed('cancelled');
 
-        const run = (next: ReservationStatus) => {
-          closeOpenRow();
-          swipe?.onAction(r, next);
-        };
+          const run = (next: ReservationStatus) => {
+            closeOpenRow();
+            swipe?.onAction(r, next);
+          };
 
-        const row = (
-          <Pressable
-            onPress={
-              onPressItem
-                ? () => {
-                    closeOpenRow();
-                    onPressItem(r.id);
-                  }
-                : undefined
-            }
-            accessibilityRole="button"
-            accessibilityState={{ selected }}
-            accessibilityLabel={`${otherDay ? `${formatDateRelative(r.date)}, ` : ''}${formatTime(
-              r.time,
-            )} Uhr, ${name}, ${partyLabel(r.partySize)}, ${where}, ${[status, extra, ...signs].filter(Boolean).join(', ')}`}
-            // The same actions for people who cannot swipe (TalkBack).
-            accessibilityActions={[
-              ...(forwardOk && forward ? [{ name: 'activate-forward', label: ACTION_LABEL[forward] }] : []),
-              ...(cancelOk ? [{ name: 'activate-cancel', label: 'Absagen' }] : []),
-            ]}
-            onAccessibilityAction={(e) => {
-              if (e.nativeEvent.actionName === 'activate-forward' && forward) run(forward);
-              if (e.nativeEvent.actionName === 'activate-cancel') run('cancelled');
-            }}
-            testID={`reservation-${r.id}`}
-            style={({ pressed }) => [
-              styles.item,
-              compact && styles.itemCompact,
-              selected && styles.itemSelected,
-              pressed && { backgroundColor: colors.surfaceContainerLow },
-            ]}
-          >
-            <View style={[styles.ribbon, compact && styles.ribbonCompact, { backgroundColor: accent }]} />
-            <View style={styles.time}>
-              {otherDay ? <Text style={styles.dateText}>{formatDateRelative(r.date)}</Text> : null}
-              <Text style={styles.timeText}>{formatTime(r.time)}</Text>
-            </View>
-            <View style={styles.main}>
-              <Text style={styles.name} numberOfLines={2}>
-                {name}
-              </Text>
-              <Text style={styles.meta} numberOfLines={narrow ? 2 : 1}>
-                {r.partySize} Pers.{'  ·  '}
-                {where}
-              </Text>
-              {extra ? (
-                <Text style={styles.extra} numberOfLines={2}>
-                  {extra}
+          const row = (
+            <Row
+              dense
+              selected={selected}
+              onPress={
+                onPressItem
+                  ? () => {
+                      closeOpenRow();
+                      onPressItem(r.id);
+                    }
+                  : undefined
+              }
+              accessibilityLabel={`${otherDay ? `${formatDateRelative(r.date)}, ` : ''}${formatTime(
+                r.time,
+              )} Uhr, ${name}, ${partyLabel(r.partySize)}, ${where}, ${[status, extra, ...signs].filter(Boolean).join(', ')}`}
+              // The same actions for people who cannot swipe (TalkBack).
+              accessibilityActions={[
+                ...(forwardOk && forward ? [{ name: 'activate-forward', label: ACTION_LABEL[forward] }] : []),
+                ...(cancelOk ? [{ name: 'activate-cancel', label: 'Absagen' }] : []),
+              ]}
+              onAccessibilityAction={(e) => {
+                if (e.nativeEvent.actionName === 'activate-forward' && forward) run(forward);
+                if (e.nativeEvent.actionName === 'activate-cancel') run('cancelled');
+              }}
+              testID={`reservation-${r.id}`}
+            >
+              <View style={styles.time}>
+                {otherDay ? <Text style={styles.dateText}>{formatDateRelative(r.date)}</Text> : null}
+                <Text style={styles.timeText}>{formatTime(r.time)}</Text>
+              </View>
+              <View style={styles.main}>
+                <Text style={styles.name} numberOfLines={2}>
+                  {name}
                 </Text>
-              ) : null}
-              {open ? <GuestFacts guest={r.guest} warnAfter={warnAfter} /> : null}
-              {narrow ? (
-                <Text style={[styles.statusBelow, { color: accent }]} numberOfLines={1}>
-                  {status}
+                <Text style={styles.meta} numberOfLines={narrow ? 2 : 1}>
+                  {`${r.partySize} Pers., ${where}`}
                 </Text>
-              ) : null}
-            </View>
-            {narrow ? null : (
-              <Text style={[styles.status, { color: accent }]} numberOfLines={1}>
-                {status}
-              </Text>
-            )}
-          </Pressable>
-        );
+                {extra ? (
+                  <Text style={styles.extra} numberOfLines={2}>
+                    {extra}
+                  </Text>
+                ) : null}
+                {open ? <GuestFacts guest={r.guest} warnAfter={warnAfter} /> : null}
+                {narrow ? <StatusLabel small color={accent} text={status} style={styles.statusBelow} /> : null}
+              </View>
+              {narrow ? null : <StatusLabel small color={accent} text={status} style={styles.status} />}
+            </Row>
+          );
 
-        if (!forwardOk && !cancelOk) return <View key={r.id}>{row}</View>;
+          if (!forwardOk && !cancelOk) return <Fragment key={r.id}>{row}</Fragment>;
 
-        return (
-          <SwipeRow
-            key={r.id}
-            openRow={openRow}
-            left={
-              forwardOk && forward
-                ? {
-                    label: ACTION_LABEL[forward] ?? '',
-                    spoken: `${ACTION_LABEL[forward]}: ${name}`,
-                    testID: `swipe-${forward}-${r.id}`,
-                    onPress: () => run(forward),
-                  }
-                : undefined
-            }
-            right={
-              cancelOk
-                ? {
-                    label: 'Absagen',
-                    spoken: `Absagen: ${name}`,
-                    testID: `swipe-cancelled-${r.id}`,
-                    onPress: () => run('cancelled'),
-                  }
-                : undefined
-            }
-          >
-            {row}
-          </SwipeRow>
-        );
-      })}
+          return (
+            <SwipeRow
+              key={r.id}
+              openRow={openRow}
+              left={
+                forwardOk && forward
+                  ? {
+                      label: ACTION_LABEL[forward] ?? '',
+                      spoken: `${ACTION_LABEL[forward]}: ${name}`,
+                      testID: `swipe-${forward}-${r.id}`,
+                      onPress: () => run(forward),
+                    }
+                  : undefined
+              }
+              right={
+                cancelOk
+                  ? {
+                      label: 'Absagen',
+                      spoken: `Absagen: ${name}`,
+                      testID: `swipe-cancelled-${r.id}`,
+                      onPress: () => run('cancelled'),
+                    }
+                  : undefined
+              }
+            >
+              {row}
+            </SwipeRow>
+          );
+        })}
+      </Rows>
     </View>
   );
 }
@@ -277,7 +257,6 @@ function SwipeRow({
       friction={1.6}
       overshootRight={false}
       rightThreshold={48}
-      containerStyle={styles.swipeContainer}
       onSwipeableWillOpen={() => {
         if (openRow.current && openRow.current !== self.current) openRow.current.close();
         openRow.current = self.current;
@@ -327,46 +306,9 @@ function SwipeRow({
 
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
-    list: {
-      gap: spacing.sm + 4,
-    },
-    listCompact: {
-      gap: spacing.xs + 2,
-    },
-    swipeContainer: {
-      borderRadius: borderRadius.md,
-      overflow: 'hidden',
-    },
-    item: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.sm + 4,
-      backgroundColor: colors.surfaceContainerLowest,
-      paddingRight: spacing.md,
-      paddingVertical: spacing.sm + 4,
-      minHeight: 60,
-      borderRadius: borderRadius.md,
-      overflow: 'hidden',
-    },
-    itemCompact: {
-      paddingVertical: spacing.xs + 2,
-      minHeight: 48,
-    },
-    itemSelected: {
-      backgroundColor: colors.surfaceContainerHigh,
-    },
-    ribbon: {
-      width: 4,
-      alignSelf: 'stretch',
-      marginVertical: -(spacing.sm + 4),
-    },
-    ribbonCompact: {
-      marginVertical: -(spacing.xs + 2),
-    },
     time: {
-      minWidth: 52,
+      minWidth: 48,
       alignItems: 'flex-start',
-      paddingLeft: spacing.sm,
     },
     timeText: {
       fontFamily: fonts.displayBold,
@@ -401,16 +343,11 @@ const makeStyles = (colors: Palette) =>
       marginTop: 2,
     },
     statusBelow: {
-      fontFamily: fonts.sansSemibold,
-      fontSize: fontSize.xs,
-      marginTop: 2,
+      marginTop: 4,
     },
     status: {
-      fontFamily: fonts.sansSemibold,
-      fontSize: fontSize.xs,
       flexShrink: 0,
-      maxWidth: '34%',
-      textAlign: 'right',
+      maxWidth: '42%',
     },
     // What a swipe uncovers.
     actions: {

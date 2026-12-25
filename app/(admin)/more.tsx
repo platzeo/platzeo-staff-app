@@ -20,6 +20,8 @@ import { useLayout } from '../../lib/layout';
 import { describePermissions, PERMISSION } from '../../lib/permissions';
 import { useVouchersShown } from '../../lib/use-vouchers';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
+import { Row, Rows } from '../../components/ui/rows';
+import { SectionTitle } from '../../components/ui/section-title';
 import { Screen, ScreenScroll } from '../../components/ui/screen';
 import { Sheet } from '../../components/ui/sheet';
 import { TwoPane } from '../../components/ui/two-pane';
@@ -159,15 +161,13 @@ export default function MoreScreen() {
               title={user ? `${user.firstName} ${user.lastName}` : 'Dieses Gerät'}
               subtitle={user?.email}
             >
-              <View style={styles.card}>
+              <View style={styles.facts}>
                 {facts.map((f) => (
                   <Fact key={f.label} label={f.label} value={f.value} />
                 ))}
               </View>
-              <Text style={styles.paneHeading} accessibilityRole="header">
-                Was dieses Gerät darf
-              </Text>
-              <View style={styles.card}>
+              <SectionTitle style={{ marginTop: spacing.md }}>Was dieses Gerät darf</SectionTitle>
+              <View style={styles.facts}>
                 {describePermissions(permissions).map((p) => (
                   <Fact key={p.label} label={p.label} value={p.value} />
                 ))}
@@ -198,19 +198,14 @@ export default function MoreScreen() {
             </View>
           </View>
 
-          <View style={styles.rows}>
+          <Rows>
             {rows.map(({ key, label, hint, icon: Icon, onPress }) => (
-              <Pressable
+              <Row
                 key={key}
                 onPress={onPress}
-                accessibilityRole="button"
                 accessibilityLabel={label}
                 accessibilityHint={hint}
                 testID={`menu-${key}`}
-                style={({ pressed }) => [
-                  styles.row,
-                  pressed && { backgroundColor: colors.surfaceContainerLow },
-                ]}
               >
                 <Icon size={20} color={colors.onSurfaceVariant} />
                 <View style={{ flex: 1 }}>
@@ -218,9 +213,9 @@ export default function MoreScreen() {
                   {hint ? <Text style={styles.rowHint}>{hint}</Text> : null}
                 </View>
                 <ChevronRight size={18} color={colors.outline} />
-              </Pressable>
+              </Row>
             ))}
-          </View>
+          </Rows>
 
           <Pressable
             onPress={handleLogout}
@@ -258,7 +253,7 @@ const makeStyles = (colors: Palette) =>
       width: 52,
       height: 52,
       borderRadius: borderRadius.full,
-      backgroundColor: colors.primaryContainer,
+      backgroundColor: colors.primary,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -284,19 +279,6 @@ const makeStyles = (colors: Palette) =>
       color: colors.onSurfaceVariant,
       marginTop: 2,
     },
-    rows: {
-      gap: spacing.sm,
-    },
-    row: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.md,
-      minHeight: 56,
-      backgroundColor: colors.surfaceContainerLowest,
-      borderRadius: borderRadius.md,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm + 2,
-    },
     rowLabel: {
       fontFamily: fonts.sansMedium,
       fontSize: fontSize.md,
@@ -314,23 +296,14 @@ const makeStyles = (colors: Palette) =>
       alignItems: 'center',
       gap: spacing.md,
       minHeight: 56,
-      paddingHorizontal: spacing.md,
     },
     logoutText: {
       fontFamily: fonts.sansMedium,
       fontSize: fontSize.md,
       color: colors.error,
     },
-    card: {
-      backgroundColor: colors.surfaceContainerLowest,
-      borderRadius: borderRadius.md,
-      padding: spacing.md,
+    facts: {
       gap: spacing.sm + 4,
-    },
-    paneHeading: {
-      fontFamily: fonts.sansMedium,
-      fontSize: fontSize.sm,
-      color: colors.onSurfaceVariant,
     },
     fact: {
       flexDirection: 'row',

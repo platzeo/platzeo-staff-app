@@ -101,7 +101,7 @@ const makeStyles = (colors: Palette) =>
       minHeight: 44,
       paddingHorizontal: spacing.md,
       borderRadius: borderRadius.md,
-      backgroundColor: colors.surfaceContainerLowest,
+      backgroundColor: colors.surfaceContainerLow,
     },
     field: {
       flex: 1,

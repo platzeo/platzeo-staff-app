@@ -1,9 +1,10 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { partyLabel, type TicketFacts } from '../../lib/api';
 import { formatDateTime, formatInstantTime } from '../../lib/dates';
-import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
+import { fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles } from '../../lib/theme-context';
 import { Button } from '../ui/button';
+import { Panel } from '../ui/panel';
 
 /** Why a code does not count, in one glance. */
 const REFUSED: Record<string, string> = {
@@ -40,7 +41,7 @@ export function TicketCard({
       ? `Schon da seit ${formatInstantTime(ticket.already)} Uhr`
       : 'Ist da';
   return (
-    <View style={styles.card} accessibilityLiveRegion="assertive" testID="ticket">
+    <Panel style={styles.panel} testID="ticket">
       <Text style={[styles.title, !welcome && styles.refused]} testID="ticket-title">
         {title}
       </Text>
@@ -68,20 +69,14 @@ export function TicketCard({
           Fertig
         </Button>
       </View>
-    </View>
+    </Panel>
   );
 }
 
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
-    card: {
-      backgroundColor: colors.surfaceContainerLowest,
-      borderRadius: borderRadius.lg,
-      padding: spacing.lg,
+    panel: {
       gap: spacing.sm,
-      maxWidth: 480,
-      width: '100%',
-      alignSelf: 'center',
     },
     title: {
       fontFamily: fonts.displayBold,

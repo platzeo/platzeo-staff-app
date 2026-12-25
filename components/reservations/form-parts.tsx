@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Check } from 'lucide-react-native';
 import { Input } from '../ui/input';
+import { Row, Rows } from '../ui/rows';
 import { Skeleton } from '../ui/states';
 import {
   AvailabilityCombination,
@@ -167,15 +168,37 @@ export function TablePicker({
     <View style={styles.block}>
       <FieldLabel aside={optional ? 'optional' : undefined}>Tisch</FieldLabel>
 
-      {allowAuto ? (
-        <TableRow
-          title="Automatisch zuweisen"
-          detail="Der Server wählt einen passenden Tisch."
-          active={!selectedTableId && !selectedComboIds}
-          onPress={() => onSelectTable(null)}
-          testID="table-auto"
-        />
-      ) : null}
+      <Rows>
+        {allowAuto ? (
+          <TableRow
+            title="Automatisch zuweisen"
+            detail="Der Server wählt einen passenden Tisch."
+            active={!selectedTableId && !selectedComboIds}
+            onPress={() => onSelectTable(null)}
+            testID="table-auto"
+          />
+        ) : null}
+        {tables.map((t) => {
+          const tagMiss = tagsRequired && !hasAllTags(t.tags);
+          const notes: string[] = [`${t.minCapacity}–${t.maxCapacity} Pers.`];
+          if (t.isBooked) notes.push(`Belegt${t.bookedTime ? ` ab ${formatTime(t.bookedTime)}` : ''}`);
+          else if (t.hasWarning && t.warningTime) notes.push(`Nächste Reservierung ${formatTime(t.warningTime)}`);
+          if (!t.isBooked && !t.fitsPartySize) notes.push('Passt nicht zur Personenzahl');
+          if (tagMiss && !t.isBooked) notes.push('Ohne gewählte Merkmale');
+          return (
+            <TableRow
+              key={t.id}
+              title={`${tableLabel(t.name)}${t.area ? `, ${t.area}` : ''}`}
+              detail={notes.join(', ')}
+              active={selectedTableId === t.id && !selectedComboIds}
+              disabled={t.isBooked}
+              faded={tagMiss || !t.fitsPartySize}
+              onPress={() => onSelectTable(t.id)}
+              testID={`table-${t.name}`}
+            />
+          );
+        })}
+      </Rows>
 
       {loading && !tables.length ? (
         <View style={{ gap: spacing.sm }} accessible accessibilityLabel="Wird geladen" testID="loading">
@@ -187,51 +210,32 @@ export function TablePicker({
 
       {error && !loading && !tables.length ? <Text style={styles.problem}>{error}</Text> : null}
 
-      {tables.map((t) => {
-        const tagMiss = tagsRequired && !hasAllTags(t.tags);
-        const notes: string[] = [`${t.minCapacity}–${t.maxCapacity} Pers.`];
-        if (t.isBooked) notes.push(`Belegt${t.bookedTime ? ` ab ${formatTime(t.bookedTime)}` : ''}`);
-        else if (t.hasWarning && t.warningTime) notes.push(`Nächste Reservierung ${formatTime(t.warningTime)}`);
-        if (!t.isBooked && !t.fitsPartySize) notes.push('Passt nicht zur Personenzahl');
-        if (tagMiss && !t.isBooked) notes.push('Ohne gewählte Merkmale');
-        return (
-          <TableRow
-            key={t.id}
-            title={`${tableLabel(t.name)}${t.area ? `  ·  ${t.area}` : ''}`}
-            detail={notes.join('  ·  ')}
-            active={selectedTableId === t.id && !selectedComboIds}
-            disabled={t.isBooked}
-            faded={tagMiss || !t.fitsPartySize}
-            onPress={() => onSelectTable(t.id)}
-            testID={`table-${t.name}`}
-          />
-        );
-      })}
-
       {combos.length > 0 ? (
         <View style={{ marginTop: spacing.sm, gap: spacing.sm }}>
           <FieldLabel>Kombinierte Tische</FieldLabel>
-          {combos.map((c) => {
-            const key = c.tableIds.join('+');
-            const tagMiss = tagsRequired && !hasAllTags(c.tags);
-            const disabled = c.isBooked || !c.fitsPartySize;
-            const notes: string[] = [`${c.combinedMinCapacity}–${c.combinedMaxCapacity} Pers.`];
-            if (c.isBooked) notes.push('Belegt');
-            else if (!c.fitsPartySize) notes.push('Passt nicht zur Personenzahl');
-            if (tagMiss && !disabled) notes.push('Ohne gewählte Merkmale');
-            return (
-              <TableRow
-                key={key}
-                title={c.names.map((n) => tableLabel(n)).join(' + ')}
-                detail={notes.join('  ·  ')}
-                active={comboKey === key}
-                disabled={disabled}
-                faded={tagMiss}
-                onPress={() => onSelectCombo(c.tableIds)}
-                testID={`table-combo-${c.names.join('+')}`}
-              />
-            );
-          })}
+          <Rows>
+            {combos.map((c) => {
+              const key = c.tableIds.join('+');
+              const tagMiss = tagsRequired && !hasAllTags(c.tags);
+              const disabled = c.isBooked || !c.fitsPartySize;
+              const notes: string[] = [`${c.combinedMinCapacity}–${c.combinedMaxCapacity} Pers.`];
+              if (c.isBooked) notes.push('Belegt');
+              else if (!c.fitsPartySize) notes.push('Passt nicht zur Personenzahl');
+              if (tagMiss && !disabled) notes.push('Ohne gewählte Merkmale');
+              return (
+                <TableRow
+                  key={key}
+                  title={c.names.map((n) => tableLabel(n)).join(' + ')}
+                  detail={notes.join(', ')}
+                  active={comboKey === key}
+                  disabled={disabled}
+                  faded={tagMiss}
+                  onPress={() => onSelectCombo(c.tableIds)}
+                  testID={`table-combo-${c.names.join('+')}`}
+                />
+              );
+            })}
+          </Rows>
         </View>
       ) : null}
 
@@ -262,27 +266,21 @@ function TableRow({
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
   return (
-    <Pressable
+    <Row
       onPress={onPress}
       disabled={disabled}
+      selected={active}
       accessibilityRole="radio"
       accessibilityState={{ selected: active, checked: active, disabled: !!disabled }}
       accessibilityLabel={`${title}, ${detail}`}
       testID={testID}
-      style={({ pressed }) => [
-        styles.tableRow,
-        active && styles.tableRowActive,
-        disabled && { opacity: 0.45 },
-        !disabled && faded && !active && { opacity: 0.7 },
-        pressed && { opacity: 0.8 },
-      ]}
     >
-      <View style={{ flex: 1 }}>
+      <View style={[{ flex: 1 }, disabled ? { opacity: 0.45 } : faded && !active ? { opacity: 0.7 } : null]}>
         <Text style={styles.tableName}>{title}</Text>
         <Text style={styles.tableDetail}>{detail}</Text>
       </View>
       {active ? <Check size={20} color={colors.accent} /> : null}
-    </Pressable>
+    </Row>
   );
 }
 
@@ -318,7 +316,7 @@ const makeStyles = (colors: Palette) =>
       borderRadius: borderRadius.sm,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: colors.surfaceContainerLowest,
+      backgroundColor: colors.surfaceContainerLow,
     },
     choiceCompact: {
       paddingHorizontal: 0,
@@ -334,22 +332,6 @@ const makeStyles = (colors: Palette) =>
     },
     choiceTextActive: {
       color: colors.onPrimary,
-    },
-    tableRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.md,
-      minHeight: 56,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm + 2,
-      borderRadius: borderRadius.md,
-      backgroundColor: colors.surfaceContainerLowest,
-      borderWidth: 1.5,
-      borderColor: 'transparent',
-    },
-    tableRowActive: {
-      borderColor: colors.accent,
-      backgroundColor: colors.accentContainer,
     },
     tableName: {
       fontFamily: fonts.sansSemibold,
