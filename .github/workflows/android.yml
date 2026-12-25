@@ -175,6 +175,18 @@ jobs:
         env:
           ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
 
+      - name: Check the version
+        run: |
+          aapt2="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2"
+          want="$(node -p 'require("./app.json").expo.version') ($CODE)"
+          got=$("$aapt2" dump badging android/app/build/outputs/apk/release/app-release.apk \
+            | sed -n "s/^package: .* versionCode='\([^']*\)' versionName='\([^']*\)'.*/\2 (\1)/p")
+          echo "wanted: $want"
+          echo "APK:    $got"
+          [ "$got" = "$want" ] || { echo "::error::The package does not carry the version of app.json"; exit 1; }
+        env:
+          CODE: ${{ steps.version.outputs.code }}
+
       # A release build talks to the production server only.
       - name: Check that nothing of the development setup is in the bundle
         run: |
@@ -209,6 +221,16 @@ jobs:
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
 
+      - uses: actions/checkout@v4
+
+      # Google takes 500 characters per language.
+      - name: Check the release notes
+        run: |
+          for file in whatsnew/whatsnew-*; do
+            length=$(LC_ALL=C.UTF-8 wc -m < "$file")
+            [ "$length" -le 500 ] || { echo "::error::$file has $length characters, 500 are allowed"; exit 1; }
+          done
+
       - uses: actions/download-artifact@v4
         with:
           name: platzeo-staff-${{ needs.build.outputs.version_code }}
@@ -224,3 +246,4 @@ jobs:
           releaseFiles: bundle/release/app-release.aab
           track: ${{ inputs.track }}
           status: draft
+          whatsNewDirectory: whatsnew
