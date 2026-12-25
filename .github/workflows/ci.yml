@@ -1,9 +1,8 @@
 name: CI
 
-# The checks that need no device: type check and the contrast check of the
-# colour tokens. `node e2e/check-api.mjs` compares the app's requests with
-# the server's routes and needs a checkout of the web repository next to this
-# one; it stays a local check (see e2e/README.md).
+# The checks that need no device: type check, the contrast of the colour
+# tokens, and the app's requests against the routes of platzeo-web. The app on
+# emulators is emulator.yml.
 
 on:
   push:
@@ -37,3 +36,44 @@ jobs:
 
       - name: Contrast of the colour tokens
         run: node e2e/contrast.mjs
+
+  # Every request of the app has a route in platzeo-web's master, and the
+  # app's types fit what the routes send there today. lib/api-generated.ts may
+  # be older than the routes: a new field nobody reads breaks nothing. The
+  # current one is kept as an artifact.
+  api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: staff
+      - uses: actions/checkout@v4
+        with:
+          repository: platzeo/platzeo-web
+          path: web
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            staff/package-lock.json
+            web/package-lock.json
+      - name: Install dependencies
+        run: |
+          (cd web && npm ci --ignore-scripts --no-audit --no-fund)
+          (cd staff && npm ci --legacy-peer-deps --no-audit --no-fund)
+      - name: Generate the types from the routes
+        working-directory: staff
+        run: node e2e/api-types.mjs --web ../web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: api-types
+          path: staff/lib/api-generated.ts
+          retention-days: 7
+      - name: The app against the routes
+        working-directory: staff
+        run: |
+          git diff --stat -- lib/api-generated.ts
+          node e2e/check-api.mjs --web ../web --no-types
+          npx tsc --noEmit
