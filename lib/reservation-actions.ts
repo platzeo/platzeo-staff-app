@@ -172,7 +172,9 @@ export function useReservationActions(onChanged?: (updated: UpdatedReservation) 
         if (status === 'confirmed' && updated.waitingFor === 'payment') {
           // The yes is given, the reservation is not confirmed before the guest has paid.
           toast.success(
-            'Zugesagt. Der Gast hat per E-Mail einen Link bekommen, um Karte oder Anzahlung zu hinterlegen. Bis dahin ist der Tisch gehalten.',
+            `Zugesagt. Der Gast hat per E-Mail einen Link bekommen, um Karte oder Anzahlung zu hinterlegen.${
+              updated.tableId ? ' Bis dahin ist der Tisch gehalten.' : ' Ein Tisch ist noch nicht gewählt.'
+            }`,
           );
         } else if (updated.offerEnded) {
           toast.success('Angebot zurückgezogen. Der Gast steht wieder auf der Warteliste.');
