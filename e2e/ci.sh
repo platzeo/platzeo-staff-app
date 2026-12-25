@@ -14,6 +14,14 @@ adb -s "$serial" shell "su 0 cmd time_zone_detector suggest_manual_time_zone --z
 adb -s "$serial" shell settings put secure show_ime_with_hard_keyboard 1
 # The launcher is slow right after the boot, and "isn't responding" would cover the app.
 adb -s "$serial" shell settings put global hide_error_dialogs 1
+# A status bar for pictures: seven in the evening, full battery, no notifications.
+adb -s "$serial" shell settings put global sysui_demo_allowed 1
+demo() { adb -s "$serial" shell am broadcast -a com.android.systemui.demo "$@" > /dev/null; }
+demo -e command enter
+demo -e command clock -e hhmm 1900
+demo -e command battery -e level 100 -e plugged false
+demo -e command network -e wifi show -e level 4 -e mobile hide
+demo -e command notifications -e visible false
 adb -s "$serial" logcat -c || true
 adb -s "$serial" logcat -s ReactNativeJS:V AndroidRuntime:E > "$RUNNER_TEMP/logcat.txt" 2>&1 &
 node e2e/fault-proxy.mjs > "$RUNNER_TEMP/fault-proxy.log" 2>&1 &
