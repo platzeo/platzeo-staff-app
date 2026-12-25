@@ -8,6 +8,7 @@ import { Star, UserX, WheatOff, type LucideIcon } from 'lucide-react-native';
 import { api, type FoundGuest, type ReservationGuest, type Restaurant } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
 import { formatDateLong } from '../../lib/dates';
+import { appEvents, useAppEvent } from '../../lib/events';
 import { PERMISSION } from '../../lib/permissions';
 import { fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
@@ -45,6 +46,8 @@ export function guestSigns(guest: Known | null | undefined, warnAfter: number): 
 
 // Every list asks; one answer per restaurant is enough until the app starts again.
 const rulesOf = new Map<string, Promise<Restaurant>>();
+// Registered before any list: it forgets the old answer before they ask again.
+appEvents.on('settings-changed', () => rulesOf.clear());
 
 /** The settings of the restaurant that decide what a host is told. */
 export function useRestaurantRules(): Restaurant | undefined {
@@ -60,6 +63,7 @@ export function useRestaurantRules(): Restaurant | undefined {
     [id],
     { enabled: can(PERMISSION.settingsRead) },
   );
+  useAppEvent('settings-changed', query.reload);
   return query.data;
 }
 

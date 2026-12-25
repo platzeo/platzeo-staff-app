@@ -204,6 +204,8 @@ export const hostFlows = {
        values ('${restaurantId}', '${ida.id}', '${isoDay(1)}', '12:00', 6)`,
     );
 
+    // Written past the server, so nobody told the app: it starts anew.
+    await this.launch();
     this.log(`world: 8 reservations today at ${slug}, special opening today`);
   },
 
@@ -548,6 +550,9 @@ export const hostFlows = {
     await this.ensureDashboard();
     await tapId(this.serial, 'open-menu');
     await this.tapIdScrolling('menu-voucher', 'menu-scroll');
+    await waitForId(this.serial, 'checkin-manual', { timeout: 30000 });
+    await sleep(1500);
+    await this.shot('code-scannen', { settle: false });
     await this.enterCode(code.match(/.{4}/g).join('-').toLowerCase());
     const shown = await waitForId(this.serial, 'voucher-balance', { timeout: 30000 }).catch(() => null);
     this.check('voucher: what is left stands on the screen', /^100\s€$/.test(shown?.text ?? ''), shown?.text ?? '');

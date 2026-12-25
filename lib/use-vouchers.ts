@@ -1,5 +1,6 @@
 import { api } from './api';
 import { useAuth } from './auth-context';
+import { useAppEvent } from './events';
 import { PERMISSION } from './permissions';
 import { useQuery } from './use-query';
 
@@ -13,6 +14,7 @@ export function useVouchersShown(): boolean | undefined {
   const { can, restaurant } = useAuth();
   const mayRedeem = can(PERMISSION.vouchersRedeem);
   const query = useQuery(() => api.me(), [restaurant?.id], { enabled: mayRedeem });
+  useAppEvent('settings-changed', query.reload);
   if (!mayRedeem) return false;
   if (!query.data) return undefined;
   const { vouchers } = query.data;

@@ -6,6 +6,7 @@
 import { api, type SpecialDay } from './api';
 import { useAuth } from './auth-context';
 import { parseISODate } from './dates';
+import { useAppEvent } from './events';
 import { PERMISSION } from './permissions';
 import { useQuery } from './use-query';
 
@@ -45,5 +46,6 @@ export function useSpecialDays(from: string, to: string, enabled = true): Specia
   const query = useQuery(() => api.specialDays(from, to), [from, to], {
     enabled: enabled && can(PERMISSION.settingsRead),
   });
+  useAppEvent('settings-changed', query.reload);
   return query.data ?? [];
 }

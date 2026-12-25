@@ -227,7 +227,7 @@ jobs:
           ram-size: 4096M
           disable-animations: false
           emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -timezone Europe/Berlin
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -timezone Europe/Berlin
           script: bash staff/e2e/ci.sh
 
       - name: Keep the screenshots

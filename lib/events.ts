@@ -12,6 +12,9 @@
  * - `bookings-changed`: an activity booking changed. Aktivitäten and
  *   Raumplan reload.
  * - `guests-changed`: a guest was edited. Gäste reloads.
+ * - `settings-changed`: opening hours, special days, the rules of the
+ *   restaurant or the sale of vouchers changed in the browser. What the app
+ *   knows of them loads again.
  * - `open-reservation`: a deep link asked for a reservation; Reservierungen
  *   opens the one that waits in `peekPendingReservation()`.
  *
@@ -26,6 +29,7 @@ export type AppEvent =
   | 'tables-changed'
   | 'bookings-changed'
   | 'guests-changed'
+  | 'settings-changed'
   | 'open-reservation';
 
 const listeners: Record<AppEvent, Set<(payload?: string) => void>> = {
@@ -33,6 +37,7 @@ const listeners: Record<AppEvent, Set<(payload?: string) => void>> = {
   'tables-changed': new Set(),
   'bookings-changed': new Set(),
   'guests-changed': new Set(),
+  'settings-changed': new Set(),
   'open-reservation': new Set(),
 };
 

@@ -1277,6 +1277,7 @@ try {
 } catch (err) {
   failed = true;
   console.error(`[${opts.serial}] ${err.stack || err}`);
+  await run.shot('abbruch', { settle: false }).catch(() => {});
 } finally {
   if (opts.fontScale) shell(opts.serial, 'settings put system font_scale 1.0');
 }
