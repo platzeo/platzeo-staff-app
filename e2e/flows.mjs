@@ -794,18 +794,8 @@ class Run {
 
       // 2. After the timeouts and retries: an error state and the banner.
       await waitForId(this.serial, 'offline-banner', { timeout: 90000 });
-      // The list section with the error state is below the fold on a phone.
-      for (let i = 0; i < 12; i++) {
-        nodes = await this.nodes();
-        if (findById(nodes, 'offline-state').length) break;
-        const area = findById(nodes, 'dashboard-scroll')[0];
-        if (area && !findById(nodes, 'loading').length) {
-          const h = area.bounds.y2 - area.bounds.y1;
-          swipe(this.serial, area.cx, area.bounds.y1 + h * 0.8, area.cx, area.bounds.y1 + h * 0.25, 400);
-        }
-        await sleep(2500);
-      }
-      await waitForId(this.serial, 'offline-state', { timeout: 30000 });
+      // Today comes from the device (lib/day-cache.ts); what is not stored shows the error state below.
+      await waitForId(this.serial, /^stat-/, { timeout: 60000 });
       texts = visibleText(await this.nodes());
       this.check('hanging server: offline banner and retry appear', texts.includes('Keine Verbindung zum Server'));
       this.check('hanging server: no raw error text', !texts.some((t) => /Aborted|Network request failed|HTTP \d+/.test(t)));
@@ -842,9 +832,9 @@ class Run {
         texts.includes('Der Server meldet einen Fehler') && findById(nodes, /^stat-/).length > 0);
       await this.shot('zustand-serverfehler', { settle: false });
 
-      // 5. Server refuses connections, cold start: error state with retry.
+      // 5. Server refuses connections, a screen that was not open yet: error state with retry.
       await setFault('mode=down');
-      await this.openTab('tab-reservierungen');
+      await this.openTab('tab-kalender');
       await waitForId(this.serial, 'offline-state', { timeout: 90000 });
       await this.shot('zustand-server-aus', { settle: false });
       await setFault('mode=ok');
