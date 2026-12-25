@@ -352,7 +352,7 @@ Checks (print PASS or FAIL per check; the exit code is 1 when one fails):
 | `prefs`    | Einstellungen: "Kompakt" lowers the rows, the start screen is used after a restart, vibration and accent can be switched, the dev build has the server address field |
 | `handover` | Schichtübergabe shows the numbers of the day; its print button and the one on Reservierungen reach the system print dialog |
 | `session`  | the banner of the last 30 days of a session, a device locked in the dashboard, a session ended in the dashboard: each leads to the right screen with a sentence why. Changes rows of the local database and puts them back |
-| `host`     | the host's evening, on data of its own: `world` writes it (guests at `host-flow.example`), then `conflict`, `waiting`, `waitlist`, `phoneform`, `deposit`, `voucher`, `door`, `dayfacts`, `offline` and `evening` run. Each also runs alone after `world`; what it checks is at the top of `flows-host.mjs`. `offline` needs the fault proxy |
+| `host`     | the host's evening, on data of its own: `world` writes it (guests at `mail.example`), then `conflict`, `waiting`, `waitlist`, `phoneform`, `deposit`, `voucher`, `door`, `dayfacts`, `offline` and `evening` run. Each also runs alone after `world`; what it checks is at the top of `flows-host.mjs`. `offline` needs the fault proxy |
 | `signout`  | "Abmelden" ends the session on the server too (needs `DELETE /api/admin/staff-app/session`) |
 
 `roles`, `forbidden`, `session` and `signout` read and change rows of the

@@ -15,7 +15,7 @@
 //   host        all of them
 //
 // They write to the LOCAL database named by STAFF_E2E_DB. Everything of theirs
-// belongs to guests with an address at host-flow.example and is replaced by
+// belongs to guests with an address at mail.example and is replaced by
 // the next `world`.
 
 import { createHmac, randomInt } from 'node:crypto';
@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 
 const SERVER = `http://localhost:${process.env.STAFF_E2E_TARGET_PORT || 3000}`;
 const FAULT_PORT = Number(process.env.STAFF_E2E_FAULT_PORT || 13302);
-const DOMAIN = 'host-flow.example';
+const DOMAIN = 'mail.example';
 
 /** The restaurant's time zone in this run (.github/workflows/emulator.yml). */
 export const ZONE = process.env.STAFF_E2E_ZONE || 'Europe/Berlin';
@@ -122,6 +122,14 @@ export const hostFlows = {
     sql(`delete from guests where email like '%@${DOMAIN}'`);
     sql(`delete from waitlist_entries where email like '%@${DOMAIN}'`);
     sql(`update restaurants set waitlist_enabled = true where id = '${restaurantId}'`);
+
+    // A party of last night that nobody closed: other flows need it, this evening does not.
+    sql(`update reservations set status = 'completed' where restaurant_id = '${restaurantId}' and status = 'seated' and date < '${isoDay()}'`);
+    sql(
+      `update tables t set status = 'free' where t.restaurant_id = '${restaurantId}' and t.status = 'occupied'
+         and not exists (select 1 from reservations r where r.restaurant_id = t.restaurant_id and r.status = 'seated'
+           and (r.table_id = t.id or r.combined_table_ids ? t.id::text))`,
+    );
 
     // Tables with room for four that nobody uses today.
     const tables = sql(
@@ -805,6 +813,10 @@ export const hostFlows = {
     const facts = await this.readSheet('reservation-sheet');
     this.check('evening: who is coming, and that they said yes', /Hat zugesagt/.test(facts) && /Haselnuss/.test(facts) && /VIP/.test(facts), facts.slice(0, 300));
     await this.open(tonight);
+    if (await this.twoPane()) {
+      await tapId(this.serial, 'status-confirmed');
+      await sleep(800);
+    }
     await this.shot('abend-3-gast');
     await tapId(this.serial, 'action-seat');
     const seated = await this.becomes(() => this.field(tonight, 'status'), (v) => v === 'seated');
