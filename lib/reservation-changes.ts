@@ -41,8 +41,10 @@ export function differences(before: Shown, after: Shown, tables: readonly Pick<T
     lines.push(`Tisch: ${where(before, tables)} → ${where(after, tables)}`);
   }
   if (before.occasion !== undefined) compare('Anlass', before.occasion || 'keiner', after.occasion || 'keiner');
-  // Notes can be long: the reservation shows them.
-  if (before.notes !== undefined && (before.notes ?? '') !== (after.notes ?? '')) lines.push('Notizen geändert');
+  // In full: whoever saves their own note over it has to have read this one.
+  if (before.notes !== undefined && (before.notes ?? '') !== (after.notes ?? '')) {
+    lines.push(after.notes ? `Notizen jetzt: „${after.notes}“` : 'Notizen gelöscht');
+  }
   return lines;
 }
 
