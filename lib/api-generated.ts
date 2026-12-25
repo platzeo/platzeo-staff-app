@@ -128,6 +128,10 @@ export type Words3 =
   | "tables.manage"
   | "tables.read"
   | "tables.set_status"
+  | "vouchers.manage"
+  | "vouchers.read"
+  | "vouchers.redeem"
+  | "vouchers.sell"
   | "webhooks.manage"
   | "webhooks.read";
 
@@ -2012,6 +2016,45 @@ export interface ServerRoutes {
     };
     body: never;
   };
+  "POST /api/admin/vouchers/lookup": {
+    response: {
+      code: string;
+      value: number;
+      balance: number;
+      validUntil: string;
+      expired: boolean;
+      frozen: boolean;
+      withdrawn: boolean;
+      today: {
+        entry: number;
+        amount: number;
+        at: string;
+      }[];
+    };
+    body: never;
+  };
+  "POST /api/admin/vouchers/redeem": {
+    response: {
+      entry: number;
+      redeemed: number;
+      balance: number;
+      open: number;
+    };
+    body: {
+      code: string;
+      bill: number;
+      actionId: string;
+      acceptExpired?: boolean;
+    };
+  };
+  "DELETE /api/admin/vouchers/redeem": {
+    response: {
+      balance: number;
+    };
+    body: {
+      entry: number;
+    };
+  };
   "GET /api/admin/resources": {
     response: {
       floorStatus: "free" | "maintenance" | "occupied" | "reserved";
@@ -2472,6 +2515,83 @@ export interface ServerRoutes {
     };
     body: never;
   };
+  "GET /api/admin/me": {
+    response: {
+      actor: "device" | "session";
+      user: {
+        id: string;
+        email: string;
+        firstName: string;
+        lastName: string;
+        accountRole: string;
+        accountRoleLabel: string;
+        orgId: string | null;
+      };
+      restaurant: {
+        id: string;
+        name: string;
+        slug: string;
+        status: string;
+        locked: boolean;
+        lockReason: string | null;
+        hasOrganisation: boolean;
+        archived: "closed" | "read_only" | null;
+      } | null;
+      restaurantState: "active" | "lost" | "none";
+      guestPayments: "available" | "connected" | "off";
+      vouchers: "live" | "none" | "past";
+      role: string | null;
+      roleLabel: string | null;
+      customRole: {
+        id: string;
+        name: string;
+      } | null;
+      via: "api_key" | "impersonation" | "membership" | "organisation" | "support" | null;
+      permissions: Words3[];
+      accountPermissions: Words3[];
+      restaurants: {
+        id: string;
+        name: string;
+        slug: string;
+        city: string | null;
+        role: string;
+        roleLabel: string;
+        via: "membership" | "organisation";
+        archived: boolean;
+      }[];
+      entry: {
+        mode: "admin" | "support";
+        restaurantId: string;
+        expiresAt: string;
+      } | null;
+      device: {
+        id: string;
+        name: string;
+      } | null;
+    };
+    body: never;
+  };
+  "POST /api/admin/events/check-in": {
+    response: {
+      already: string | null;
+      payment: string | null;
+      signup: {
+        id: string;
+        firstName: string;
+        lastName: string;
+        partySize: number;
+        status: "cancelled" | "confirmed" | "pending";
+        notes: string | null;
+        arrivedAt: string | null;
+      };
+      event: {
+        id: string;
+        title: string;
+        startsAt: string;
+      };
+    };
+    body: never;
+  };
   "GET /api/admin/reservations/[id]/payment": {
     response: {
       payment: {
@@ -2573,6 +2693,7 @@ export interface ServerRoutes {
     } | {
       status: string;
       date: string;
+      waitingFor: "payment" | "request" | "verification" | null;
     };
     body: {
       answer: "accept" | "decline";
@@ -2606,6 +2727,7 @@ export interface ServerRoutes {
         } | null;
         fitsAt: string | null;
         freeTimes: string[];
+        seatsOnly: string[];
         id: string;
         date: string;
         timeFrom: string;
@@ -2627,6 +2749,7 @@ export interface ServerRoutes {
         } | null;
         fitsAt: string | null;
         freeTimes: string[];
+        seatsOnly: string[];
         id: string;
         date: string;
         timeFrom: string;
