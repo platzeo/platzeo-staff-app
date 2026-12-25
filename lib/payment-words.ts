@@ -15,11 +15,12 @@ export function formatEuro(cents: number): string {
   return `${amount}\u00a0€`;
 }
 
-/** "19:40 Uhr", on another day "Morgen, 12:00 Uhr". */
+/** Inside a sentence: "19:40 Uhr", on another day "morgen, 12:00 Uhr" or "Mo., 28.12., 12:00 Uhr". */
 export function untilLabel(instant: string): string {
   const day = instantToISODate(instant);
   const time = `${formatInstantTime(instant)} Uhr`;
-  return day === todayISO() ? time : `${formatDateRelative(day)}, ${time}`;
+  if (day === todayISO()) return time;
+  return `${formatDateRelative(day).replace(/^(Morgen|Gestern)$/, (word) => word.toLowerCase())}, ${time}`;
 }
 
 export function paymentWords(p: PaymentBrief): string {

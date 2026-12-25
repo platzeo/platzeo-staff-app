@@ -16,7 +16,7 @@
 // belongs to guests with an address at host-flow.example and is replaced by
 // the next `world`.
 
-import { adb, findAll, findById, forceStop, keyboardTop, launch, openDeepLink, SCHEME, sleep, swipe, tap, tapId, typeText, visibleText, waitForId, waitForText } from './adb.mjs';
+import { adb, findAll, findById, forceStop, keyboardTop, launch, openDeepLink, SCHEME, shell, sleep, swipe, tap, tapId, typeText, visibleText, waitForId, waitForText } from './adb.mjs';
 import { mintToken } from './mint-token.mjs';
 import { sql } from './flows-r2.mjs';
 
@@ -309,7 +309,15 @@ export const hostFlows = {
     const gerda = this.own('Gerda');
     await this.open(gerda);
     await tapId(this.serial, 'action-confirm');
-    const said = await this.toastText('toast-success', 20);
+    // The message stays a few seconds: a picture at once, then one plain dump at a time.
+    await sleep(1500);
+    await this.shot('zusage-meldung', { settle: false });
+    let said = '';
+    for (let i = 0; i < 4 && !said; i++) {
+      shell(this.serial, 'uiautomator dump /sdcard/host_quick.xml', { allowFail: true });
+      const xml = adb(this.serial, ['exec-out', 'cat', '/sdcard/host_quick.xml'], { allowFail: true });
+      said = /Zugesagt[^"]*/.exec(xml)?.[0] ?? '';
+    }
     this.check('group: after the yes the app says that the guest still has to pay', /Zugesagt\. Der Gast hat per E-Mail einen Link/.test(said), said.slice(0, 200));
     const invited = await this.becomes(() => `${this.field(gerda, 'status')} ${this.field(gerda, 'waiting_for')}`, (v) => v === 'pending payment');
     this.check('group: the reservation waits for the payment', invited.ok, invited.value);
