@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import {
   Calendar,
   Clock,
+  CreditCard,
   Mail,
   MapPin,
+  MessageSquareText,
   Phone,
   Users,
   FileText,
@@ -19,22 +21,27 @@ import { ErrorState, Skeleton } from '../ui/states';
 import {
   api,
   guestName,
-  isDeclined,
+  partyLabel,
   realEmail,
   Reservation,
   ReservationStatus,
   sourceLabel,
-  statusLabel,
   tableLabel,
 } from '../../lib/api';
+import { loadReservation } from '../../lib/day-cache';
 import { ApiError, messageFor } from '../../lib/errors';
 import { appEvents } from '../../lib/events';
 import { useAuth } from '../../lib/auth-context';
+import { haptics } from '../../lib/haptics';
+import { paymentWords } from '../../lib/payment-words';
 import { PERMISSION } from '../../lib/permissions';
 import { useReservationActions, wayBack } from '../../lib/reservation-actions';
+import { stateLabel, waitingFor, waitingSentence } from '../../lib/reservation-state';
+import { toast } from '../../lib/toast';
 import { formatDateFull, formatDateRelative, formatTime } from '../../lib/dates';
 import { fonts, fontSize, reservationStatusColor, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
+import { GuestFacts, useNoShowWarnAfter } from './guest-facts';
 
 interface ReservationDetailSheetProps {
   reservationId: string | null;
@@ -63,20 +70,25 @@ export function ReservationDetailSheet({
   const [loadError, setLoadError] = useState<{ message: string; offline: boolean } | null>(null);
   const actions = useReservationActions();
   const working = actions.working?.status ?? null;
-  const { can } = useAuth();
+  const { can, restaurant } = useAuth();
+  const restaurantId = restaurant?.id ?? '';
+  const warnAfter = useNoShowWarnAfter();
   const [editing, setEditing] = useState(false);
+  /** An answer to the guest or a deposit is on its way. */
+  const [busy, setBusy] = useState<string | null>(null);
   // Date, time, party size, table and notes can be changed while the
   // reservation is still open.
   const mayEdit =
     can(PERMISSION.reservationsUpdate) &&
     !!reservation &&
+    waitingFor(reservation) !== 'payment' &&
     (reservation.status === 'pending' || reservation.status === 'confirmed' || reservation.status === 'seated');
 
   const load = useCallback(async (id: string, isCurrent: () => boolean) => {
     setLoading(true);
     setLoadError(null);
     try {
-      const r = await api.reservation(id);
+      const r = await loadReservation(restaurantId, id);
       if (isCurrent()) setReservation(r);
       const areaId = r.table?.areaId;
       // The plan is useful without the name; a failure leaves it out.
@@ -92,7 +104,7 @@ export function ReservationDetailSheet({
     } finally {
       if (isCurrent()) setLoading(false);
     }
-  }, []);
+  }, [restaurantId]);
 
   useEffect(() => {
     if (!visible || !reservationId) {
@@ -137,11 +149,41 @@ export function ReservationDetailSheet({
     if (!reservation) return;
     actions.change(reservation, status).then((updated) => {
       if (!updated) return;
+      // Back on the waitlist: this reservation is gone.
+      if (updated.offerEnded) return onClose();
       // The PATCH answer has no guest and table objects; keep the ones we have.
       setReservation((prev) => (prev ? { ...prev, ...updated, guest: prev.guest, table: prev.table } : prev));
       onChanged?.();
     });
   };
+
+  /** Send one of the answers below; every screen reads the reservation again. */
+  async function send(what: string, action: () => Promise<unknown>, done: string) {
+    setBusy(what);
+    try {
+      await action();
+      haptics.success();
+      toast.success(done);
+    } catch (e) {
+      haptics.warning();
+      toast.error(messageFor(e, 'Die Änderung konnte nicht gespeichert werden.'));
+    } finally {
+      setBusy(null);
+      appEvents.emit('reservations-changed');
+      onChanged?.();
+    }
+  }
+
+  function acceptOffer(r: Reservation) {
+    Alert.alert('Hat der Gast zugesagt?', 'Dann ist der Tisch für ihn reserviert.', [
+      { text: 'Abbrechen', style: 'cancel' },
+      { text: 'Ja, annehmen', onPress: () => void send('offer', () => api.acceptOffer(r.id), 'Reservierung bestätigt.') },
+    ]);
+  }
+
+  const wish = reservation?.changeRequest ?? null;
+  const payment = reservation?.payment ?? null;
+  const waiting = reservation ? waitingSentence(reservation) : null;
 
   const name = reservation
     ? guestName(reservation.guest, reservation.guest ? 'Ohne Namen' : 'Gast unbekannt')
@@ -164,7 +206,14 @@ export function ReservationDetailSheet({
       footer={
         reservation ? (
           <View style={{ gap: spacing.sm }}>
-            <Footer r={reservation} working={working} transition={transition} allowed={actions.allowed} />
+            <Footer
+              r={reservation}
+              working={working}
+              transition={transition}
+              allowed={actions.allowed}
+              onAcceptOffer={() => acceptOffer(reservation)}
+              accepting={busy === 'offer'}
+            />
             {mayEdit ? (
               <Button
                 variant="ghost"
@@ -209,7 +258,7 @@ export function ReservationDetailSheet({
           <View style={styles.statusLine} testID="reservation-status">
             <View style={[styles.dot, { backgroundColor: accent }]} />
             <Text style={[styles.statusText, { color: accent }]}>
-              {isDeclined(reservation) ? 'Abgelehnt' : statusLabel(reservation.status)}
+              {stateLabel(reservation)}
             </Text>
             {reservation.source ? (
               <Text style={styles.sourceText}>
@@ -218,6 +267,85 @@ export function ReservationDetailSheet({
               </Text>
             ) : null}
           </View>
+          {waiting ? (
+            <Text style={styles.waiting} testID="reservation-waiting">
+              {`${waiting}.`}
+            </Text>
+          ) : null}
+
+          {wish ? (
+            <View style={styles.block} testID="change-request">
+              <Text style={styles.waiting}>
+                {'Der Gast möchte ändern auf '}
+                <Text style={styles.strong}>
+                  {`${formatDateFull(wish.date)}, ${formatTime(wish.time)} Uhr, ${partyLabel(wish.partySize)}`}
+                </Text>
+                {'.'}
+              </Text>
+              {can(PERMISSION.reservationsUpdate) ? (
+                <View style={styles.actionRow}>
+                  <Button
+                    style={{ flex: 1 }}
+                    size="lg"
+                    loading={busy === 'accept'}
+                    disabled={busy !== null}
+                    testID="change-accept"
+                    onPress={() =>
+                      void send(
+                        'accept',
+                        () => api.answerChangeRequest(reservation.id, 'accept'),
+                        'Reservierung geändert. Der Gast wurde per E-Mail informiert.',
+                      )
+                    }
+                  >
+                    Annehmen
+                  </Button>
+                  <Button
+                    style={{ flex: 1 }}
+                    size="lg"
+                    variant="secondary"
+                    loading={busy === 'decline'}
+                    disabled={busy !== null}
+                    testID="change-decline"
+                    onPress={() =>
+                      void send(
+                        'decline',
+                        () => api.answerChangeRequest(reservation.id, 'decline'),
+                        'Änderung abgelehnt, die Reservierung bleibt. Der Gast wurde per E-Mail informiert.',
+                      )
+                    }
+                  >
+                    Ablehnen
+                  </Button>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+
+          <GuestFacts guest={reservation.guest} warnAfter={warnAfter} full />
+
+          {payment ? (
+            <View style={styles.block} testID="reservation-payment">
+              <InfoRow icon={CreditCard} label={payment.kind === 'card' ? 'Karte' : 'Anzahlung'} value={paymentWords(payment)} />
+              {payment.state === 'deposit' && actions.allowed('seated') ? (
+                <Button
+                  variant="secondary"
+                  fullWidth
+                  loading={busy === 'deducted'}
+                  testID="payment-deducted"
+                  onPress={() =>
+                    void send(
+                      'deducted',
+                      () => api.markDeducted(reservation.id, !payment.deducted),
+                      payment.deducted ? 'Zurückgenommen.' : 'Anzahlung als abgezogen vermerkt.',
+                    )
+                  }
+                >
+                  {payment.deducted ? 'Doch nicht abgezogen' : 'Anzahlung abgezogen'}
+                </Button>
+              ) : null}
+            </View>
+          ) : null}
 
           <InfoRow icon={Calendar} label="Datum" value={formatDateFull(reservation.date, true)} />
           <InfoRow icon={Clock} label="Uhrzeit" value={`${formatTime(reservation.time)} Uhr`} />
@@ -225,14 +353,27 @@ export function ReservationDetailSheet({
           <InfoRow
             icon={MapPin}
             label="Tisch"
-            value={reservation.table ? tableLabel(reservation.table.name) : 'Nicht zugewiesen'}
+            value={
+              reservation.table
+                ? `${tableLabel(reservation.table.name)}${
+                    (reservation.combinedTableIds?.length ?? 0) > 1 ? ` + ${reservation.combinedTableIds!.length - 1}` : ''
+                  }`
+                : 'Nicht zugewiesen'
+            }
             hint={reservation.table ? (areaName ?? undefined) : undefined}
           />
           {realEmail(reservation.guest?.email) ? (
             <InfoRow icon={Mail} label="E-Mail" value={realEmail(reservation.guest?.email) ?? ''} />
           ) : null}
           {reservation.guest?.phone ? (
-            <InfoRow icon={Phone} label="Telefon" value={reservation.guest.phone} />
+            <Pressable
+              onPress={() => void Linking.openURL(`tel:${reservation.guest!.phone!.replace(/[^0-9+]/g, '')}`).catch(() => {})}
+              accessibilityRole="link"
+              testID="reservation-phone"
+              style={({ pressed }) => pressed && { opacity: 0.6 }}
+            >
+              <InfoRow icon={Phone} label="Telefon" value={reservation.guest.phone} />
+            </Pressable>
           ) : null}
           {reservation.occasion ? (
             <InfoRow icon={Sparkles} label="Anlass" value={reservation.occasion} />
@@ -240,6 +381,9 @@ export function ReservationDetailSheet({
           {reservation.notes ? (
             <InfoRow icon={FileText} label="Notizen" value={reservation.notes} />
           ) : null}
+          {reservation.customFields?.map((f, i) => (
+            <InfoRow key={f.id ?? i} icon={MessageSquareText} label={f.label} value={f.value} />
+          ))}
         </View>
       ) : null}
     </Sheet>
@@ -263,15 +407,20 @@ function Footer({
   working,
   transition,
   allowed,
+  onAcceptOffer,
+  accepting,
 }: {
   r: Reservation;
   working: ReservationStatus | null;
   transition: Transition;
   /** May this device set that status? Buttons it may not use are left out. */
   allowed: (status: ReservationStatus) => boolean;
+  /** The guest said yes on the phone to a table offered from the waitlist. */
+  onAcceptOffer: () => void;
+  accepting: boolean;
 }) {
   const styles = useStyles(makeStyles);
-  const busy = working !== null;
+  const busy = working !== null || accepting;
   const mayStatus = allowed('confirmed');
   const mayCancel = allowed('cancelled');
 
@@ -328,10 +477,28 @@ function Footer({
     );
   }
 
+  // Offered from the waitlist: the guest answers, or staff do it for them
+  // after a call. There is no request to confirm.
+  const waiting = waitingFor(r);
+  if (waiting === 'offer') {
+    return (
+      <View style={{ gap: spacing.sm }}>
+        {mayStatus ? (
+          <Button fullWidth onPress={onAcceptOffer} loading={accepting} disabled={busy} testID="action-accept-offer">
+            Für den Gast annehmen
+          </Button>
+        ) : null}
+        {mayCancel ? button('cancelled', 'Angebot zurückziehen', 'secondary', 'action-cancel', true) : null}
+      </View>
+    );
+  }
+  if (waiting === 'payment') {
+    return mayCancel ? button('cancelled', 'Absagen', 'destructive', 'action-cancel', true) : null;
+  }
   if (r.status === 'pending') {
     return (
       <View style={styles.actionRow}>
-        {mayCancel ? button('cancelled', 'Absagen', 'destructive', 'action-cancel') : null}
+        {mayCancel ? button('cancelled', 'Ablehnen', 'destructive', 'action-cancel') : null}
         {mayStatus ? button('confirmed', 'Bestätigen', 'primary', 'action-confirm') : null}
       </View>
     );
@@ -402,6 +569,18 @@ const makeStyles = (colors: Palette) =>
       fontFamily: fonts.sans,
       fontSize: fontSize.sm,
       color: colors.onSurfaceVariant,
+    },
+    waiting: {
+      fontFamily: fonts.sans,
+      fontSize: fontSize.sm,
+      lineHeight: 20,
+      color: colors.onSurface,
+    },
+    strong: {
+      fontFamily: fonts.sansSemibold,
+    },
+    block: {
+      gap: spacing.sm,
     },
     row: {
       flexDirection: 'row',

@@ -72,6 +72,16 @@ export interface Contract {
       A.UpcomingReservation[] | { reservations?: A.UpcomingReservation[]; total?: number; openRequests?: number }
     >
   >;
+  answerChangeRequest: None<Reads<'POST /api/admin/reservations/[id]/change-request', { status: string }>>;
+  answerChangeRequestBody: None<Sends<'POST /api/admin/reservations/[id]/change-request', { answer: 'accept' | 'decline' }>>;
+  acceptOffer: None<Reads<'POST /api/admin/reservations/[id]/accept-offer', { id: string }>>;
+  markDeducted: None<Reads<'POST /api/admin/reservations/[id]/payment', { payment: A.PaymentBrief | null }>>;
+  markDeductedBody: None<Sends<'POST /api/admin/reservations/[id]/payment', { deducted: boolean }>>;
+  waitlist: None<Reads<'GET /api/admin/waitlist', { enabled: boolean; entries: A.WaitlistEntry[] }>>;
+  offerWaitlistTable: None<Reads<'POST /api/admin/waitlist/[id]/offer', { time: string; until: string | null }>>;
+  endWaitlistOffer: None<Reads<'DELETE /api/admin/waitlist/[id]/offer', { ok: boolean }>>;
+  removeFromWaitlist: None<Reads<'DELETE /api/admin/waitlist/[id]', { ok: boolean }>>;
+  specialDays: None<Reads<'GET /api/admin/shifts/closures', A.SpecialDay[]>>;
   reservationSummary: None<Reads<'GET /api/admin/reservations/summary', Record<string, number>>>;
   tables: None<Reads<'GET /api/admin/tables', RawTable[]>>;
   setTableStatus: None<
@@ -85,8 +95,9 @@ export interface Contract {
   >;
   tags: None<Reads<'GET /api/admin/tags', A.Tag[]>>;
   shifts: None<Reads<'GET /api/admin/shifts', A.Shift[]>>;
-  guests: None<Reads<'GET /api/admin/guests', A.Guest[]>>;
-  guestByEmail: None<Reads<'GET /api/admin/guests', A.KnownGuest[]>>;
+  // One route, three answers (the list, `?q=`, `?email=`): only the names of the fields can be compared.
+  guests: None<UnknownKeys<A.Guest[], ResponseOf<'GET /api/admin/guests'>>>;
+  findGuests: None<UnknownKeys<A.FoundGuest[], ResponseOf<'GET /api/admin/guests'>>>;
   guest: None<Reads<'GET /api/admin/guests/[id]', A.GuestDetail>>;
   updateGuest: None<Reads<'PUT /api/admin/guests/[id]', Omit<A.Guest, 'reservationCount'>>>;
   updateGuestBody: None<Sends<'PUT /api/admin/guests/[id]', { notes?: string | null }>>;

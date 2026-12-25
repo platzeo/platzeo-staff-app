@@ -6,6 +6,7 @@ import { Sheet } from '../ui/sheet';
 import { Button } from '../ui/button';
 import { useInPane } from '../ui/two-pane';
 import { ChoiceRow } from '../reservations/form-parts';
+import { guestSigns, useNoShowWarnAfter } from '../reservations/guest-facts';
 import type { Area, Reservation, Table, TableStatus, Tag as TagRow } from '../../lib/api';
 import { guestName, tableLabel, tableStatusLabel } from '../../lib/api';
 import { formatSince, formatTime, todayISO } from '../../lib/dates';
@@ -87,6 +88,9 @@ export function TableInfoSheet({
     return table.tags.map((id) => byId.get(id)).filter((n): n is string => Boolean(n));
   }, [table, tags]);
 
+  const warnAfter = useNoShowWarnAfter();
+  /** Allergies, VIP and no-shows before what the guest wrote. */
+  const known = (r: Reservation) => guestSigns(r.guest, warnAfter).map((s) => s.text);
   const slot = (r: Reservation) => [
     `${formatTime(r.time)} Uhr`,
     r.partySize === 1 ? '1 Person' : `${r.partySize} Personen`,
@@ -116,8 +120,8 @@ export function TableInfoSheet({
                   title={guestName(partition.current.guest)}
                   lines={
                     partition.current.date < todayISO()
-                      ? [formatSince(partition.current), slot(partition.current)[1]]
-                      : slot(partition.current)
+                      ? [formatSince(partition.current), slot(partition.current)[1], ...known(partition.current)]
+                      : [...slot(partition.current), ...known(partition.current)]
                   }
                   note={partition.current.notes}
                   accent={colors.statusSeated}
@@ -129,7 +133,7 @@ export function TableInfoSheet({
                 <SlotRow
                   label="Nächste Reservierung"
                   title={guestName(partition.next.guest)}
-                  lines={slot(partition.next)}
+                  lines={[...slot(partition.next), ...known(partition.next)]}
                   note={partition.next.notes}
                   accent={colors.statusPending}
                   testID="table-next"

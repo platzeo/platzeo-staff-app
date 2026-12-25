@@ -83,7 +83,7 @@ export function StatsGrid({
       key: 'pending',
       label: 'Offene Anfragen',
       value: pending,
-      sub: 'warten auf Bestätigung',
+      sub: 'warten auf Antwort',
       icon: Clock,
       color: colors.statusPending,
     },

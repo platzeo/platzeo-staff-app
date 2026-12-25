@@ -12,7 +12,6 @@ import { useStyles, useTheme } from '../../lib/theme-context';
 import {
   guestName,
   partyLabel,
-  statusLabel,
   tableLabel,
   type ReservationStatus,
   type UpcomingReservation,
@@ -20,7 +19,10 @@ import {
 import { formatDateRelative, formatTime, minutesUntil, todayISO } from '../../lib/dates';
 import { haptics } from '../../lib/haptics';
 import { usePreferences } from '../../lib/preferences';
-import { ACTION_LABEL, canBeCancelled, forwardStatus } from '../../lib/reservation-actions';
+import { paymentShort } from '../../lib/payment-words';
+import { ACTION_LABEL, canBeCancelled } from '../../lib/reservation-actions';
+import { nextStep, stateLabel, waitingSentence, waitsForGuest } from '../../lib/reservation-state';
+import { GuestFacts, guestSigns, useNoShowWarnAfter } from '../reservations/guest-facts';
 
 interface UpcomingListProps {
   items: UpcomingReservation[];
@@ -49,7 +51,7 @@ const OPEN_STATUSES = new Set(['pending', 'confirmed']);
 
 /** A guest who has not been seated although the time has passed. */
 function isLate(r: UpcomingReservation): boolean {
-  return OPEN_STATUSES.has(r.status) && minutesUntil(r.date, r.time) < 0;
+  return OPEN_STATUSES.has(r.status) && !waitsForGuest(r) && minutesUntil(r.date, r.time) < 0;
 }
 
 /**
@@ -73,6 +75,7 @@ export function UpcomingList({
   const styles = useStyles(makeStyles);
   const { density } = usePreferences();
   const compact = density === 'compact';
+  const warnAfter = useNoShowWarnAfter();
   // A narrow pane (the tablet's in portrait, the calendar's day): the status
   // goes under the name, so name, table and status are read in full
   // instead of three cut columns (S2VT-05).
@@ -116,13 +119,17 @@ export function UpcomingList({
         const accent = late ? colors.error : reservationStatusColor(colors, r.status);
         const name = guestName(r.guest, r.guest ? 'Ohne Namen' : 'Gast unbekannt');
         const where = r.table ? tableLabel(r.table.name) : 'Kein Tisch';
-        const status = late ? 'Verspätet' : statusLabel(r.status);
+        const status = late ? 'Verspätet' : stateLabel(r);
+        // What the host needs to know before the guest stands at the door.
+        const open = OPEN_STATUSES.has(r.status) || r.status === 'seated';
+        const extra = [waitingSentence(r), open ? paymentShort(r.payment) : null].filter(Boolean).join(', ');
+        const signs = open ? guestSigns(r.guest, warnAfter).map((s) => s.text) : [];
         const otherDay = r.date !== today;
         const selected = selectedId === r.id;
 
-        const forward = swipe ? forwardStatus(r.status) : null;
+        const forward = swipe ? nextStep(r) : null;
         const forwardOk = !!forward && !!swipe?.allowed(forward);
-        const cancelOk = !!swipe && canBeCancelled(r.status) && swipe.allowed('cancelled');
+        const cancelOk = !!swipe && canBeCancelled(r) && swipe.allowed('cancelled');
 
         const run = (next: ReservationStatus) => {
           closeOpenRow();
@@ -143,7 +150,7 @@ export function UpcomingList({
             accessibilityState={{ selected }}
             accessibilityLabel={`${otherDay ? `${formatDateRelative(r.date)}, ` : ''}${formatTime(
               r.time,
-            )} Uhr, ${name}, ${partyLabel(r.partySize)}, ${where}, ${status}`}
+            )} Uhr, ${name}, ${partyLabel(r.partySize)}, ${where}, ${[status, extra, ...signs].filter(Boolean).join(', ')}`}
             // The same actions for people who cannot swipe (TalkBack).
             accessibilityActions={[
               ...(forwardOk && forward ? [{ name: 'activate-forward', label: ACTION_LABEL[forward] }] : []),
@@ -174,6 +181,12 @@ export function UpcomingList({
                 {r.partySize} Pers.{'  ·  '}
                 {where}
               </Text>
+              {extra ? (
+                <Text style={styles.extra} numberOfLines={2}>
+                  {extra}
+                </Text>
+              ) : null}
+              {open ? <GuestFacts guest={r.guest} warnAfter={warnAfter} /> : null}
               {narrow ? (
                 <Text style={[styles.statusBelow, { color: accent }]} numberOfLines={1}>
                   {status}
@@ -379,6 +392,12 @@ const makeStyles = (colors: Palette) =>
       fontFamily: fonts.sans,
       fontSize: fontSize.xs,
       color: colors.onSurfaceVariant,
+      marginTop: 2,
+    },
+    extra: {
+      fontFamily: fonts.sansMedium,
+      fontSize: fontSize.xs,
+      color: colors.onSurface,
       marginTop: 2,
     },
     statusBelow: {

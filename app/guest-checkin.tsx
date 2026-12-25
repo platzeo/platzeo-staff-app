@@ -5,6 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { StatusBar } from 'expo-status-bar';
 import { Check, Gift } from 'lucide-react-native';
+import { askAfterChange, changedMeanwhile } from '../lib/reservation-changes';
+import { waitingSentence, waitsForGuest } from '../lib/reservation-state';
 import { api, ApiError, guestName, LoyaltyReward, LoyaltyScanResult, Reservation, tableLabel } from '../lib/api';
 import { useAuth } from '../lib/auth-context';
 import { messageFor, MESSAGES } from '../lib/errors';
@@ -147,6 +149,8 @@ export default function GuestCheckinScreen() {
       setOutcome({ kind: 'problem', text: `Die Reservierung von ${guestName(r.guest)} ist als No-Show markiert.` });
     } else if (r.status === 'completed') {
       setOutcome({ kind: 'problem', text: `Der Besuch von ${guestName(r.guest)} ist bereits abgeschlossen.` });
+    } else if (waitsForGuest(r)) {
+      setOutcome({ kind: 'problem', text: `${describe(r)}: ${waitingSentence(r)}.` });
     } else if (!maySeat) {
       // The code is fine, but this device may only look.
       setOutcome({
@@ -161,13 +165,18 @@ export default function GuestCheckinScreen() {
   async function seat(r: Reservation) {
     setSeating(true);
     try {
-      await api.updateReservation(r.id, { status: 'seated' });
+      await api.updateReservation(r.id, { status: 'seated', revision: r.revision });
       haptics.success();
       appEvents.emit('reservations-changed');
       setOutcome({ kind: 'done', text: `${describe(r)} ist am Tisch.` });
     } catch (e) {
       haptics.warning();
-      toast.error(messageFor(e, 'Der Gast konnte nicht gesetzt werden.'));
+      const now = changedMeanwhile(e);
+      if (!now) return toast.error(messageFor(e, 'Der Gast konnte nicht gesetzt werden.'));
+      appEvents.emit('reservations-changed');
+      const open = now.status === 'pending' || now.status === 'confirmed';
+      if (await askAfterChange(r, now, open ? 'Trotzdem an den Tisch' : null)) return void seat(now);
+      handleReservation(now);
     } finally {
       setSeating(false);
     }

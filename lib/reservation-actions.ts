@@ -6,13 +6,25 @@
  */
 import { useCallback, useState } from 'react';
 import { Alert } from 'react-native';
-import { api, guestName, isDeclined, type GuestNotified, ReservationStatus, statusLabel, UpcomingReservation, type UpdatedReservation } from './api';
+import {
+  api,
+  guestName,
+  isDeclined,
+  type GuestNotified,
+  ReservationStatus,
+  statusLabel,
+  UpcomingReservation,
+  type UpdatedReservation,
+} from './api';
 import { useAuth } from './auth-context';
 import { formatTime } from './dates';
-import { messageFor } from './errors';
+import { ApiError, messageFor } from './errors';
 import { appEvents } from './events';
 import { haptics } from './haptics';
+import { onCancel } from './payment-words';
 import { PERMISSION } from './permissions';
+import { askAfterChange, changedMeanwhile } from './reservation-changes';
+import { waitingFor, waitsForGuest } from './reservation-state';
 import { toast } from './toast';
 
 export const DONE_MESSAGE: Partial<Record<ReservationStatus, string>> = {
@@ -37,20 +49,9 @@ export function permissionFor(status: ReservationStatus): string {
   return status === 'cancelled' ? PERMISSION.reservationsCancel : PERMISSION.reservationsStatus;
 }
 
-/**
- * The next step of a reservation (confirm, seat, complete), or null when
- * there is none.
- */
-export function forwardStatus(current: ReservationStatus): ReservationStatus | null {
-  if (current === 'pending') return 'confirmed';
-  if (current === 'confirmed') return 'seated';
-  if (current === 'seated') return 'completed';
-  return null;
-}
-
-/** A reservation that can still be cancelled. */
-export function canBeCancelled(current: ReservationStatus): boolean {
-  return current === 'pending' || current === 'confirmed';
+/** Offered in a list: a table offered from the waitlist and a running payment end in the detail, which says what happens. */
+export function canBeCancelled(r: UpcomingReservation): boolean {
+  return (r.status === 'pending' && !waitsForGuest(r)) || r.status === 'confirmed';
 }
 
 /**
@@ -113,41 +114,85 @@ function toldSentence(notified: GuestNotified | undefined): string {
 /** Cancelling a request that was never confirmed turns it down. */
 const DECLINED_MESSAGE = 'Anfrage abgelehnt.';
 
-type Row = Pick<UpcomingReservation, 'id' | 'time' | 'partySize' | 'guest' | 'status'>;
+/** After somebody else changed the reservation: the button that goes on. */
+const AGAIN: Partial<Record<ReservationStatus, string>> = {
+  pending: 'Trotzdem öffnen',
+  confirmed: 'Trotzdem bestätigen',
+  seated: 'Trotzdem an den Tisch',
+  completed: 'Trotzdem abschließen',
+  cancelled: 'Trotzdem absagen',
+  no_show: 'Trotzdem No-Show',
+};
+
+type Row = UpcomingReservation;
+interface Extra {
+  isUndo?: boolean;
+  /** After the free period: keep the deposit, or the right to a fee. */
+  keepPayment?: boolean;
+}
+
+/** Asks with the given answers; the value of the pressed one, or null. */
+function ask<T>(title: string, text: string, no: string, yes: { text: string; value: T }[]): Promise<T | null> {
+  return new Promise((resolve) => {
+    Alert.alert(
+      title,
+      text,
+      [
+        { text: no, style: 'cancel', onPress: () => resolve(null) },
+        ...yes.map((y) => ({ text: y.text, style: 'destructive' as const, onPress: () => resolve(y.value) })),
+      ],
+      { cancelable: true, onDismiss: () => resolve(null) },
+    );
+  });
+}
 
 /**
  * `change(reservation, status)` asks first where a slip would hurt
  * (cancelling tells the guest by e-mail, a no-show counts against them),
  * sends the change and reports the result, with "Rückgängig" in the
- * message where the server allows the way back. Resolves to the updated
- * row, or null when the user said no or the request failed.
+ * message where the server allows the way back. When a colleague was
+ * faster, it says what changed and asks whether to go on. Resolves to the
+ * updated row, or null when the user said no or the request failed.
  */
 export function useReservationActions(onChanged?: (updated: UpdatedReservation) => void) {
   const { can } = useAuth();
   const [working, setWorking] = useState<{ id: string; status: ReservationStatus } | null>(null);
 
   const apply = useCallback(
-    async (r: Row, status: ReservationStatus, isUndo = false): Promise<UpdatedReservation | null> => {
+    async (r: Row, status: ReservationStatus, extra: Extra = {}): Promise<UpdatedReservation | null> => {
       setWorking({ id: r.id, status });
       try {
-        const updated = await api.updateReservation(r.id, { status });
+        const updated = await api.updateReservation(r.id, {
+          status,
+          revision: r.revision,
+          keepPayment: extra.keepPayment,
+        });
         haptics.success();
         const told = toldSentence(updated.guestNotified);
-        if (isUndo) {
+        if (updated.offerEnded) {
+          toast.success('Angebot zurückgezogen. Der Gast steht wieder auf der Warteliste.');
+        } else if (extra.isUndo) {
           toast.success(`Zurückgenommen: wieder „${statusLabel(status)}“.${told}`);
         } else {
           const previous = r.status;
           // Taking it back is itself a status change, and bringing a
           // cancelled reservation back is only offered to who may cancel.
+          // Money that went back does not return with it.
+          const moneyLeft = status === 'cancelled' && !!onCancel(r.payment) && !extra.keepPayment;
           const undoable =
             canFollow(status, previous) &&
+            !waitsForGuest(r) &&
+            !moneyLeft &&
             can(PERMISSION.reservationsStatus) &&
             (status !== 'cancelled' || can(PERMISSION.reservationsCancel));
           const done = isDeclined(updated) ? DECLINED_MESSAGE : (DONE_MESSAGE[status] ?? 'Gespeichert.');
           toast.success(
             `${done}${told}`,
             undoable
-              ? { label: 'Rückgängig', onPress: () => void apply({ ...r, status }, previous, true) }
+              ? {
+                  label: 'Rückgängig',
+                  onPress: () => void apply({ ...r, status, revision: updated.revision }, previous, { isUndo: true }),
+                }
               : undefined,
           );
         }
@@ -156,8 +201,19 @@ export function useReservationActions(onChanged?: (updated: UpdatedReservation) 
         return updated;
       } catch (e) {
         haptics.warning();
-        toast.error(messageFor(e, 'Die Änderung konnte nicht gespeichert werden.'));
-        return null;
+        const now = changedMeanwhile(e);
+        // What is on the screen is old either way.
+        if (now || (e instanceof ApiError && (e.kind === 'conflict' || e.kind === 'not_found'))) {
+          appEvents.emit('reservations-changed');
+        }
+        if (!now) {
+          toast.error(messageFor(e, 'Die Änderung konnte nicht gespeichert werden.'));
+          return null;
+        }
+        setWorking(null);
+        const possible = canFollow(now.status, status) && (status === 'cancelled' || !waitsForGuest(now));
+        const goOn = await askAfterChange(r, now, possible ? (AGAIN[status] ?? 'Trotzdem speichern') : null);
+        return goOn ? apply(now, status, extra) : null;
       } finally {
         setWorking(null);
       }
@@ -166,32 +222,47 @@ export function useReservationActions(onChanged?: (updated: UpdatedReservation) 
   );
 
   const change = useCallback(
-    (r: Row, status: ReservationStatus): Promise<UpdatedReservation | null> => {
+    async (r: Row, status: ReservationStatus): Promise<UpdatedReservation | null> => {
       const who = `${guestName(r.guest)}, ${formatTime(r.time)} Uhr, ${r.partySize} Pers.`;
-      if (status !== 'cancelled' && status !== 'no_show') return apply(r, status);
-      return new Promise((resolve) => {
-        const cancel = status === 'cancelled';
-        // A request that waits for an answer is turned down, not cancelled:
-        // the guest's mail says so too.
-        const decline = cancel && r.status === 'pending';
-        Alert.alert(
-          decline ? 'Anfrage ablehnen?' : cancel ? 'Reservierung absagen?' : 'Als No-Show markieren?',
-          who,
-          [
-            {
-              text: decline ? 'Nicht ablehnen' : cancel ? 'Nicht absagen' : 'Abbrechen',
-              style: 'cancel',
-              onPress: () => resolve(null),
-            },
-            {
-              text: decline ? 'Ablehnen' : cancel ? 'Absagen' : 'No-Show',
-              style: 'destructive',
-              onPress: () => resolve(apply(r, status)),
-            },
-          ],
-          { cancelable: true, onDismiss: () => resolve(null) },
+      if (status === 'no_show') {
+        const yes = await ask('Als No-Show markieren?', who, 'Abbrechen', [{ text: 'No-Show', value: true }]);
+        return yes ? apply(r, status) : null;
+      }
+      if (status !== 'cancelled') return apply(r, status);
+
+      const waiting = waitingFor(r);
+      if (waiting === 'offer') {
+        const yes = await ask('Angebot zurückziehen?', `${who}\nDer Gast bleibt auf der Warteliste.`, 'Abbrechen', [
+          { text: 'Zurückziehen', value: true },
+        ]);
+        return yes ? apply(r, status) : null;
+      }
+      if (waiting === 'payment') {
+        const yes = await ask(
+          'Reservierung absagen?',
+          `${who}\nDer Gast bezahlt gerade. Der Tisch wird frei, und was schon bezahlt ist, geht zurück.`,
+          'Nicht absagen',
+          [{ text: 'Absagen', value: true }],
         );
-      });
+        return yes ? apply(r, status) : null;
+      }
+      if (r.status === 'pending') {
+        // A request is turned down, not cancelled: the guest's mail says so too.
+        const yes = await ask('Anfrage ablehnen?', who, 'Nicht ablehnen', [{ text: 'Ablehnen', value: true }]);
+        return yes ? apply(r, status) : null;
+      }
+      const money = onCancel(r.payment);
+      const text = [who, money?.text].filter(Boolean).join('\n');
+      if (money?.mayKeep) {
+        const card = r.payment?.kind === 'card';
+        const keep = await ask('Reservierung absagen?', text, 'Nicht absagen', [
+          { text: card ? 'Karte löschen' : 'Zurückgeben', value: 'back' },
+          { text: 'Behalten', value: 'keep' },
+        ]);
+        return keep ? apply(r, status, { keepPayment: keep === 'keep' }) : null;
+      }
+      const yes = await ask('Reservierung absagen?', text, 'Nicht absagen', [{ text: 'Absagen', value: true }]);
+      return yes ? apply(r, status) : null;
     },
     [apply],
   );

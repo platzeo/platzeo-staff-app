@@ -17,6 +17,7 @@
  * table or a reservation (see the findings of staff round 2).
  */
 import { guestName, tableLabel, type Reservation, type Table } from './api';
+import { waitsForGuest } from './reservation-state';
 import { formatSince, formatTime, minutesUntil, seatedMoment } from './dates';
 
 export type TableAlertKind = 'overtime' | 'needed' | 'late' | 'blocked';
@@ -115,6 +116,8 @@ export function tableAlerts(reservations: Reservation[], tables: Table[]): Table
   }
 
   for (const r of waiting) {
+    // Still paying, or a table offered from the waitlist: nobody is late yet.
+    if (waitsForGuest(r)) continue;
     const overdue = -minutesUntil(r.date, r.time);
     if (overdue < LATE_AFTER_MIN) continue;
     alerts.push({

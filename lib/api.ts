@@ -229,9 +229,13 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     if (error.isConnectionProblem) netStatus.reportOffline();
     else netStatus.reportServerError();
   }
-  // A write that timed out may still have gone through.
+  // A write that timed out may still have gone through; one without a
+  // connection was never sent.
   if (!isRead && error.kind === 'timeout') {
     throw new ApiError('timeout', MESSAGES.writeUncertain);
+  }
+  if (!isRead && error.kind === 'offline' && !silent) {
+    throw new ApiError('offline', MESSAGES.writeOffline, { detail: error.detail });
   }
   throw error;
 }
@@ -299,8 +303,76 @@ export interface UpcomingPage {
   openRequests?: number;
 }
 
+/**
+ * How the card or deposit of a reservation stands (web/lib/payments/words.ts;
+ * the sentences are in lib/payment-words.ts). Cents.
+ */
+export interface PaymentBrief {
+  id: string;
+  kind: 'card' | 'deposit';
+  state:
+    | 'paying'
+    | 'card'
+    | 'deposit'
+    | 'kept'
+    | 'collecting'
+    | 'waits_for_guest'
+    | 'collected'
+    | 'not_collected'
+    | 'refund_sent'
+    | 'refunded'
+    | 'refund_failed'
+    | 'disputed'
+    | 'dispute_lost'
+    | 'released'
+    | 'missing';
+  amount: number;
+  paid: number;
+  refunded: number;
+  /** What the state is about: the fee, the refund, the disputed sum. */
+  stateAmount: number;
+  /** The guest has until then to finish a fee. */
+  until: string | null;
+  /** Free to cancel until then. */
+  deadline: string | null;
+  /** A deposit that was taken off the bill. */
+  deducted: boolean;
+}
+
+/** What the guest would like instead, while nobody has answered. */
+export interface ChangeWish {
+  date: string;
+  time: string;
+  partySize: number;
+}
+
+/**
+ * The guest on a reservation. Everything after the name only comes to a
+ * device with `guests.read`.
+ */
+export interface ReservationGuest {
+  id: string;
+  firstName: string | null;
+  lastName: string | null;
+  email?: string | null;
+  phone?: string | null;
+  /** Whether a mail can reach the guest; sent to every role. */
+  hasEmail?: boolean;
+  vip?: boolean;
+  allergies?: string | null;
+  notes?: string | null;
+  noShowCount?: number;
+  /** Visits before today, and the last of them. */
+  visits?: number;
+  lastVisit?: string | null;
+  /** Somebody else with this number who often did not come. */
+  sameNumberAs?: { name: string; noShowCount: number } | null;
+}
+
 export interface UpcomingReservation {
   id: string;
+  /** Counts the changes. Sent back with a change, so nobody overwrites a colleague (lib/reservation-changes.ts). */
+  revision?: number;
   date: string;
   time: string;
   partySize: number;
@@ -308,13 +380,16 @@ export interface UpcomingReservation {
   notes?: string | null;
   occasion?: string | null;
   source?: string | null;
-  guest: {
-    id: string;
-    firstName: string | null;
-    lastName: string | null;
-    email?: string | null;
-    phone?: string | null;
-  } | null;
+  /** What a pending reservation waits for: the guest's payment, the guest's click in the mail, or an answer. */
+  waitingFor?: 'payment' | 'verification' | 'request' | null;
+  /** A table offered to somebody on the waitlist, theirs to accept until then. */
+  offeredUntil?: string | null;
+  /** The guest answered "Wir kommen". */
+  guestComingAt?: string | null;
+  payment?: PaymentBrief | null;
+  /** Missing from the list of the coming reservations. */
+  changeRequest?: ChangeWish | null;
+  guest: ReservationGuest | null;
   table: {
     id: string;
     name: string;
@@ -323,14 +398,50 @@ export interface UpcomingReservation {
   } | null;
 }
 
-/** A guest the new-reservation form found by the typed address (R2-06). */
-export interface KnownGuest {
+/** A guest found while somebody types (GET /api/admin/guests?q=). */
+export interface FoundGuest {
   id: string;
-  firstName: string | null;
-  lastName: string | null;
+  firstName: string;
+  lastName: string;
+  /** Empty without an address. */
+  email: string;
+  phone: string | null;
+  noShowCount: number;
+  vip: boolean;
+  allergies: string | null;
+  notes: string | null;
+  visits: number;
+  lastVisit: string | null;
+}
+
+/** Somebody who waits for a table on a day that is full. */
+export interface WaitlistEntry {
+  id: string;
+  date: string;
+  /** The earliest and the latest start the guest would take. */
+  timeFrom: string;
+  timeTo: string;
+  partySize: number;
+  firstName: string;
+  lastName: string;
   email: string | null;
-  reservationCount?: number;
-  noShowCount?: number;
+  phone: string | null;
+  status: 'waiting' | 'offered';
+  /** The guest did not answer the last offer. */
+  missedOffer: boolean;
+  /** The free start that fits best, and all that can be offered. */
+  fitsAt: string | null;
+  freeTimes: string[];
+  offer: { time: string; until: string } | null;
+}
+
+/** A day with hours of its own, or a closed one (`hours` empty). */
+export interface SpecialDay {
+  id: string;
+  startDate: string;
+  endDate: string;
+  hours: { name?: string; startTime: string; endTime: string }[] | null;
+  note: string | null;
 }
 
 export interface Reservation extends UpcomingReservation {
@@ -350,6 +461,8 @@ export interface Reservation extends UpcomingReservation {
   completedAt?: string | null;
   /** When the restaurant declined the request (ISO instant). */
   declinedAt?: string | null;
+  /** What the guest answered to the restaurant's own questions. */
+  customFields?: { id?: string; label: string; value: string }[] | null;
 }
 
 /**
@@ -452,6 +565,8 @@ export interface Restaurant {
   name: string;
   /** Brand colour of the booking page, `#rrggbb`. */
   primaryColor?: string | null;
+  /** From so many no-shows on staff are warned. */
+  noShowWarnAfter?: number;
   floorPlanElements: FloorPlanElement[] | null;
 }
 
@@ -523,6 +638,8 @@ export type CreatedReservation = Omit<Reservation, 'table' | 'declined' | 'withd
 export type UpdatedReservation = Omit<Reservation, 'table' | 'guest'> & {
   guestNotified?: GuestNotified;
   declined?: boolean;
+  /** The change ended the offer of a table from the waitlist. */
+  offerEnded?: boolean;
 };
 
 /**
@@ -745,21 +862,12 @@ export const api = {
     };
   },
   /**
-   * Every request that waits for an answer, from today on, the earliest
-   * visit first. A device that only sees the day plan gets today's.
+   * Everything that waits for an answer of the restaurant, from today on, the
+   * earliest visit first: requests, and guests who want to change their
+   * visit. Start, the tab and "Offen" of the list count these rows. A device
+   * that only sees the day plan gets today's.
    */
-  openRequests: () => request<UpcomingReservation[]>('/api/admin/reservations?requests=open'),
-  /**
-   * How many requests wait for an answer: the number Start, the tab and
-   * "Demnächst" all show. A newer server sends it with the dashboard
-   * numbers; for an older one the requests themselves are counted. It is
-   * never counted in a list that was cut after its first rows.
-   */
-  openRequestCount: async (summary?: DashboardSummary): Promise<number> => {
-    const s = summary ?? (await request<DashboardSummary>('/api/admin/dashboard'));
-    if (typeof s?.openRequests === 'number') return s.openRequests;
-    return (await request<UpcomingReservation[]>('/api/admin/reservations?requests=open')).length;
-  },
+  openRequests: () => request<Reservation[]>('/api/admin/reservations?requests=all'),
   /**
    * The reservations of one day. `withSeated` (for today only): the parties
    * that were seated on an earlier day and are still at their tables come
@@ -780,6 +888,36 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(input),
     }),
+  /** Yes or no to the change a guest asked for. Needs `reservations.update`. */
+  answerChangeRequest: (id: string, answer: 'accept' | 'decline') =>
+    request<{ status: string }>(`/api/admin/reservations/${id}/change-request`, {
+      method: 'POST',
+      body: JSON.stringify({ answer }),
+    }),
+  /** Take the table offered from the waitlist for a guest who said yes on the phone. Needs `reservations.status`. */
+  acceptOffer: (id: string) =>
+    request<{ id: string }>(`/api/admin/reservations/${id}/accept-offer`, { method: 'POST' }),
+  /** The deposit was taken off the bill, or not. Needs `reservations.status`. */
+  markDeducted: (id: string, deducted: boolean) =>
+    request<{ payment: PaymentBrief | null }>(`/api/admin/reservations/${id}/payment`, {
+      method: 'POST',
+      body: JSON.stringify({ deducted }),
+    }),
+  /** Who waits for a table that day. */
+  waitlist: (date: string) =>
+    request<{ enabled: boolean; entries: WaitlistEntry[] }>(`/api/admin/waitlist?date=${date}`),
+  /** Offer a free table at `time`; the guest gets a mail. Needs `reservations.create`. */
+  offerWaitlistTable: (id: string, time: string) =>
+    request<{ time: string; until: string | null }>(`/api/admin/waitlist/${id}/offer`, {
+      method: 'POST',
+      body: JSON.stringify({ time }),
+    }),
+  /** Take the offer back; the guest waits again. Needs `reservations.cancel`. */
+  endWaitlistOffer: (id: string) =>
+    request<{ ok: boolean }>(`/api/admin/waitlist/${id}/offer`, { method: 'DELETE' }),
+  /** Needs `reservations.update`. */
+  removeFromWaitlist: (id: string) =>
+    request<{ ok: boolean }>(`/api/admin/waitlist/${id}`, { method: 'DELETE' }),
   reservationSummary: (year: number, month: number) =>
     request<Record<string, number>>(
       `/api/admin/reservations/summary?year=${year}&month=${month}`,
@@ -809,6 +947,9 @@ export const api = {
   tags: () => request<Tag[]>('/api/admin/tags'),
   /** Opening hours, one row per shift. Needs `settings.read`. */
   shifts: () => request<Shift[]>('/api/admin/shifts'),
+  /** Closed days and days with hours of their own that touch the range. Needs `settings.read`. */
+  specialDays: (from: string, to: string) =>
+    request<SpecialDay[]>(`/api/admin/shifts/closures?from=${from}&to=${to}`),
   /**
    * Change a table's status. The body carries the status and nothing else:
    * that is what `tables.set_status` allows. Any other field (a name, a
@@ -826,15 +967,9 @@ export const api = {
     };
   },
   guests: () => request<Guest[]>('/api/admin/guests'),
-  /**
-   * The guest with exactly this address, or null. An older server ignores
-   * `email` and sends its whole list; the exact match is picked from it.
-   */
-  guestByEmail: async (email: string): Promise<KnownGuest | null> => {
-    const wanted = email.trim().toLowerCase();
-    const rows = await request<KnownGuest[]>(`/api/admin/guests?email=${encodeURIComponent(wanted)}`, { silent: true });
-    return (Array.isArray(rows) ? rows : []).find((g) => g.email?.toLowerCase() === wanted) ?? null;
-  },
+  /** The few guests that match what is being typed: a name, a number or an address. */
+  findGuests: (text: string) =>
+    request<FoundGuest[]>(`/api/admin/guests?q=${encodeURIComponent(text)}`, { silent: true, retries: 0 }),
   guest: (id: string) => request<GuestDetail>(`/api/admin/guests/${id}`),
   /** Needs `guests.update`. */
   updateGuest: (id: string, input: { notes?: string | null }) =>
@@ -1044,6 +1179,8 @@ export function sourceLabel(s: string | null | undefined) {
       return 'Online';
     case 'google':
       return 'Google';
+    case 'directory':
+      return 'Verzeichnis';
     case 'api':
       return 'Schnittstelle';
     default:

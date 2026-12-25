@@ -102,7 +102,7 @@ const TABS: TabDef[] = [
  */
 function usePendingCount(enabled: boolean, allDays: boolean): number {
   const query = useQuery<number>(
-    () => api.openRequestCount(),
+    async () => (await api.openRequests()).length,
     [allDays],
     { refreshMs: 60_000, live: ['reservation'], enabled },
   );

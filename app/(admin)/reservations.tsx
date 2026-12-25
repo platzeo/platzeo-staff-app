@@ -5,6 +5,8 @@ import { CalendarDays, Plus, Printer, SearchX } from 'lucide-react-native';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
 import { UpcomingList } from '../../components/dashboard/upcoming-list';
 import { ReservationDetailSheet } from '../../components/reservations/reservation-detail-sheet';
+import { DayFact } from '../../components/reservations/day-fact';
+import { WaitlistDay } from '../../components/reservations/waitlist-day';
 import { NewReservationModal } from '../../components/reservations/new-reservation-modal';
 import { Button } from '../../components/ui/button';
 import { FilterTabs } from '../../components/ui/filter-tabs';
@@ -21,6 +23,8 @@ import { useLayout } from '../../lib/layout';
 import { PERMISSION } from '../../lib/permissions';
 import { printReservationList } from '../../lib/print';
 import { useReservationActions } from '../../lib/reservation-actions';
+import { needsAnswer } from '../../lib/reservation-state';
+import { loadToday } from '../../lib/day-cache';
 import { useTabBack } from '../../lib/back';
 import { messageFor } from '../../lib/errors';
 import { toast } from '../../lib/toast';
@@ -81,6 +85,7 @@ export default function ReservationsScreen() {
   const styles = useStyles(makeStyles);
   const { compactHeight, twoPane } = useLayout();
   const { can, restaurant } = useAuth();
+  const restaurantId = restaurant?.id ?? '';
   const mayRead = can(PERMISSION.reservationsRead);
   // Without this the server only hands out today's plan.
   const allDays = can(PERMISSION.reservationsReadAll);
@@ -121,23 +126,26 @@ export default function ReservationsScreen() {
     async () => {
       const today = todayISO();
       // "Heute" starts with the parties still seated from an earlier day.
-      if (scope === 'today') return { rows: await api.reservationsByDate(today, { withSeated: true }) };
+      if (scope === 'today') return { rows: await loadToday(restaurantId) };
       if (scope === 'yesterday') return { rows: await api.reservationsByDate(addDays(today, -1)) };
       const [first, open] = await Promise.all([api.upcomingPage(PAGE, 0, true), api.openRequests()]);
+      // The coming reservations do not say who wants to change a visit.
+      const answers = new Map(open.map((r) => [r.id, r]));
+      const known = (list: UpcomingReservation[]) => list.map((r) => answers.get(r.id) ?? r);
       if (first.total === undefined) {
-        return { rows: first.reservations, open, firstRowsOnly: first.reservations.length >= PAGE };
+        return { rows: known(first.reservations), open, firstRowsOnly: first.reservations.length >= PAGE };
       }
-      const rows = [...first.reservations];
+      const rows = known(first.reservations);
       let total = first.total;
       while (rows.length < Math.min(wanted.current, total)) {
         const next = await api.upcomingPage(PAGE, rows.length, true);
         if (!next.reservations.length) break;
-        rows.push(...next.reservations);
+        rows.push(...known(next.reservations));
         total = next.total ?? total;
       }
       return { rows, total, open };
     },
-    [scope],
+    [scope, restaurantId],
     { refreshMs: 60_000, live: ['reservation'], enabled: mayRead },
   );
   const { reload, setData } = query;
@@ -183,7 +191,10 @@ export default function ReservationsScreen() {
 
   const counts = useMemo(() => {
     const c: Record<string, number | undefined> = { all: searched.length };
-    for (const r of searched) c[r.status] = (c[r.status] ?? 0) + 1;
+    for (const r of searched) {
+      if (r.status !== 'pending') c[r.status] = (c[r.status] ?? 0) + 1;
+      if (needsAnswer(r)) c.pending = (c.pending ?? 0) + 1;
+    }
     if (openSearched) c.pending = openSearched.length;
     if (more || firstRowsOnly) {
       // Counted in the rows on screen, these would be too low.
@@ -197,8 +208,8 @@ export default function ReservationsScreen() {
     () =>
       statusFilter === 'all'
         ? searched
-        : statusFilter === 'pending' && openSearched
-          ? openSearched
+        : statusFilter === 'pending'
+          ? (openSearched ?? searched.filter(needsAnswer))
           : searched.filter((r) => r.status === statusFilter),
     [searched, openSearched, statusFilter],
   );
@@ -319,6 +330,13 @@ export default function ReservationsScreen() {
             <>
               {toolbar}
               {filters}
+            </>
+          ) : null}
+
+          {scope === 'today' && !narrowed ? (
+            <>
+              <DayFact date={todayISO()} />
+              <WaitlistDay date={todayISO()} />
             </>
           ) : null}
 
