@@ -11,6 +11,12 @@ export function splitGuestText(text: string): { name: string; phone: string } {
   return { name: name.trim().replace(/\s+/g, ' ').replace(/,$/, ''), phone: match[1].trim() };
 }
 
+/** "+49 151 …" and "0151 …" are the same number. */
+export const samePhone = (a: string, b: string) => {
+  const key = (phone: string) => phone.replace(/[^\d+]/g, '').replace(/^(?:\+|00)49/, '0');
+  return key(a) === key(b);
+};
+
 const SALUTATION = /^(?:herrn?|frau|fr\.|hr\.|mr\.?|mrs\.?|ms\.?|mme|familie|fam\.)\s+/i;
 /** Belongs to the last name: "Ludwig van Beethoven". */
 const PARTICLE = /^(?:von|vom|van|zu|zur|zum|de|del|della|der|den|di|da|dos|du|le|la|el|al|ten|ter|bin|ben|abu|freiherr|graf|st\.)$/i;

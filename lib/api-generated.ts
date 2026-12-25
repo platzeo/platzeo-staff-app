@@ -13,6 +13,7 @@ export type Words1 =
   | "deposit"
   | "dispute_lost"
   | "disputed"
+  | "invited"
   | "kept"
   | "missing"
   | "not_collected"
@@ -21,6 +22,7 @@ export type Words1 =
   | "refund_sent"
   | "refunded"
   | "released"
+  | "ticket"
   | "waits_for_guest";
 
 export type Words2 =
@@ -174,6 +176,37 @@ export interface ServerRoutes {
     response: {
       declined: boolean;
       withdrawn: boolean;
+      table: {
+        id: string;
+        restaurantId: string;
+        areaId: string | null;
+        name: string;
+        minCapacity: number;
+        maxCapacity: number;
+        isOnlineBookable: boolean;
+        isCombinable: boolean;
+        status: "free" | "maintenance" | "occupied" | "reserved";
+        tags: string[] | null;
+        sortOrder: number;
+        posX: number | null;
+        posY: number | null;
+        rotation: number;
+        shape: "rect" | "round";
+        size: "lg" | "md" | "sm";
+        floorWidth: number | null;
+        floorHeight: number | null;
+        seatLayout: {
+          top: number;
+          bottom: number;
+          left: number;
+          right: number;
+        } | null;
+        combinableWith: string[];
+        combiSeatsLost: {
+          [key: string]: number;
+        };
+        createdAt: string;
+      } | null;
       guest: {
         id: string;
         firstName: string;
@@ -218,55 +251,26 @@ export interface ServerRoutes {
         lastName: string;
         hasEmail: boolean;
       } | null;
-      table: {
-        id: string;
-        restaurantId: string;
-        areaId: string | null;
-        name: string;
-        minCapacity: number;
-        maxCapacity: number;
-        isOnlineBookable: boolean;
-        isCombinable: boolean;
-        status: "free" | "maintenance" | "occupied" | "reserved";
-        tags: string[] | null;
-        sortOrder: number;
-        posX: number | null;
-        posY: number | null;
-        rotation: number;
-        shape: "rect" | "round";
-        size: "lg" | "md" | "sm";
-        floorWidth: number | null;
-        floorHeight: number | null;
-        seatLayout: {
-          top: number;
-          bottom: number;
-          left: number;
-          right: number;
-        } | null;
-        combinableWith: string[];
-        combiSeatsLost: {
-          [key: string]: number;
-        };
-        createdAt: string;
-      } | null;
-      id: string;
-      restaurantId: string;
-      guestId: string;
-      tableId: string | null;
-      combinedTableIds: string[] | null;
       date: string;
-      time: string;
-      partySize: number;
-      durationMinutes: number;
+      id: string;
+      createdAt: string;
+      updatedAt: string;
       status: "cancelled" | "completed" | "confirmed" | "no_show" | "pending" | "seated";
-      waitingFor: "payment" | "request" | "verification" | null;
-      occasion: string | null;
-      notes: string | null;
       customFields: {
         id?: string;
         label: string;
         value: string;
       }[] | null;
+      restaurantId: string;
+      notes: string | null;
+      guestId: string;
+      tableId: string | null;
+      combinedTableIds: string[] | null;
+      time: string;
+      partySize: number;
+      durationMinutes: number;
+      waitingFor: "payment" | "request" | "verification" | null;
+      occasion: string | null;
       source: "api" | "directory" | "google" | "online" | "phone" | "walkin";
       lang: string | null;
       reminderSentAt: string | null;
@@ -283,11 +287,10 @@ export interface ServerRoutes {
       seriesId: string | null;
       seriesException: boolean;
       autoNoShowOff: boolean;
-      createdAt: string;
-      updatedAt: string;
+      phone?: string | null;
       payment: {
         id: string;
-        kind: "card" | "deposit";
+        kind: "card" | "deposit" | "ticket";
         state: Words1;
         amount: number;
         paid: number;
@@ -295,6 +298,7 @@ export interface ServerRoutes {
         stateAmount: number;
         until: string | null;
         deadline: string | null;
+        freeUntil: string | null;
         deducted: boolean;
       } | null;
     }[] | {
@@ -305,6 +309,37 @@ export interface ServerRoutes {
       } | null;
       declined: boolean;
       withdrawn: boolean;
+      table: {
+        id: string;
+        restaurantId: string;
+        areaId: string | null;
+        name: string;
+        minCapacity: number;
+        maxCapacity: number;
+        isOnlineBookable: boolean;
+        isCombinable: boolean;
+        status: "free" | "maintenance" | "occupied" | "reserved";
+        tags: string[] | null;
+        sortOrder: number;
+        posX: number | null;
+        posY: number | null;
+        rotation: number;
+        shape: "rect" | "round";
+        size: "lg" | "md" | "sm";
+        floorWidth: number | null;
+        floorHeight: number | null;
+        seatLayout: {
+          top: number;
+          bottom: number;
+          left: number;
+          right: number;
+        } | null;
+        combinableWith: string[];
+        combiSeatsLost: {
+          [key: string]: number;
+        };
+        createdAt: string;
+      } | null;
       guest: {
         id: string;
         firstName: string;
@@ -349,55 +384,26 @@ export interface ServerRoutes {
         lastName: string;
         hasEmail: boolean;
       } | null;
-      table: {
-        id: string;
-        restaurantId: string;
-        areaId: string | null;
-        name: string;
-        minCapacity: number;
-        maxCapacity: number;
-        isOnlineBookable: boolean;
-        isCombinable: boolean;
-        status: "free" | "maintenance" | "occupied" | "reserved";
-        tags: string[] | null;
-        sortOrder: number;
-        posX: number | null;
-        posY: number | null;
-        rotation: number;
-        shape: "rect" | "round";
-        size: "lg" | "md" | "sm";
-        floorWidth: number | null;
-        floorHeight: number | null;
-        seatLayout: {
-          top: number;
-          bottom: number;
-          left: number;
-          right: number;
-        } | null;
-        combinableWith: string[];
-        combiSeatsLost: {
-          [key: string]: number;
-        };
-        createdAt: string;
-      } | null;
-      id: string;
-      restaurantId: string;
-      guestId: string;
-      tableId: string | null;
-      combinedTableIds: string[] | null;
       date: string;
-      time: string;
-      partySize: number;
-      durationMinutes: number;
+      id: string;
+      createdAt: string;
+      updatedAt: string;
       status: "cancelled" | "completed" | "confirmed" | "no_show" | "pending" | "seated";
-      waitingFor: "payment" | "request" | "verification" | null;
-      occasion: string | null;
-      notes: string | null;
       customFields: {
         id?: string;
         label: string;
         value: string;
       }[] | null;
+      restaurantId: string;
+      notes: string | null;
+      guestId: string;
+      tableId: string | null;
+      combinedTableIds: string[] | null;
+      time: string;
+      partySize: number;
+      durationMinutes: number;
+      waitingFor: "payment" | "request" | "verification" | null;
+      occasion: string | null;
       source: "api" | "directory" | "google" | "online" | "phone" | "walkin";
       lang: string | null;
       reminderSentAt: string | null;
@@ -414,11 +420,10 @@ export interface ServerRoutes {
       seriesId: string | null;
       seriesException: boolean;
       autoNoShowOff: boolean;
-      createdAt: string;
-      updatedAt: string;
+      phone?: string | null;
       payment: {
         id: string;
-        kind: "card" | "deposit";
+        kind: "card" | "deposit" | "ticket";
         state: Words1;
         amount: number;
         paid: number;
@@ -426,6 +431,7 @@ export interface ServerRoutes {
         stateAmount: number;
         until: string | null;
         deadline: string | null;
+        freeUntil: string | null;
         deducted: boolean;
       } | null;
     }[];
@@ -514,6 +520,7 @@ export interface ServerRoutes {
       seriesId: string | null;
       seriesException: boolean;
       autoNoShowOff: boolean;
+      phone?: string | null;
     } | {
       guest: {
         id: string;
@@ -595,6 +602,7 @@ export interface ServerRoutes {
       seriesId: string | null;
       seriesException: boolean;
       autoNoShowOff: boolean;
+      phone?: string | null;
     };
     body: {
       date: string;
@@ -630,7 +638,7 @@ export interface ServerRoutes {
       } | null;
       payment: {
         id: string;
-        kind: "card" | "deposit";
+        kind: "card" | "deposit" | "ticket";
         state: Words1;
         amount: number;
         paid: number;
@@ -638,7 +646,39 @@ export interface ServerRoutes {
         stateAmount: number;
         until: string | null;
         deadline: string | null;
+        freeUntil: string | null;
         deducted: boolean;
+      } | null;
+      table: {
+        id: string;
+        restaurantId: string;
+        areaId: string | null;
+        name: string;
+        minCapacity: number;
+        maxCapacity: number;
+        isOnlineBookable: boolean;
+        isCombinable: boolean;
+        status: "free" | "maintenance" | "occupied" | "reserved";
+        tags: string[] | null;
+        sortOrder: number;
+        posX: number | null;
+        posY: number | null;
+        rotation: number;
+        shape: "rect" | "round";
+        size: "lg" | "md" | "sm";
+        floorWidth: number | null;
+        floorHeight: number | null;
+        seatLayout: {
+          top: number;
+          bottom: number;
+          left: number;
+          right: number;
+        } | null;
+        combinableWith: string[];
+        combiSeatsLost: {
+          [key: string]: number;
+        };
+        createdAt: string;
       } | null;
       guest: {
         id: string;
@@ -684,55 +724,26 @@ export interface ServerRoutes {
         lastName: string;
         hasEmail: boolean;
       } | null;
-      table: {
-        id: string;
-        restaurantId: string;
-        areaId: string | null;
-        name: string;
-        minCapacity: number;
-        maxCapacity: number;
-        isOnlineBookable: boolean;
-        isCombinable: boolean;
-        status: "free" | "maintenance" | "occupied" | "reserved";
-        tags: string[] | null;
-        sortOrder: number;
-        posX: number | null;
-        posY: number | null;
-        rotation: number;
-        shape: "rect" | "round";
-        size: "lg" | "md" | "sm";
-        floorWidth: number | null;
-        floorHeight: number | null;
-        seatLayout: {
-          top: number;
-          bottom: number;
-          left: number;
-          right: number;
-        } | null;
-        combinableWith: string[];
-        combiSeatsLost: {
-          [key: string]: number;
-        };
-        createdAt: string;
-      } | null;
-      id: string;
-      restaurantId: string;
-      guestId: string;
-      tableId: string | null;
-      combinedTableIds: string[] | null;
       date: string;
-      time: string;
-      partySize: number;
-      durationMinutes: number;
+      id: string;
+      createdAt: string;
+      updatedAt: string;
       status: "cancelled" | "completed" | "confirmed" | "no_show" | "pending" | "seated";
-      waitingFor: "payment" | "request" | "verification" | null;
-      occasion: string | null;
-      notes: string | null;
       customFields: {
         id?: string;
         label: string;
         value: string;
       }[] | null;
+      restaurantId: string;
+      notes: string | null;
+      guestId: string;
+      tableId: string | null;
+      combinedTableIds: string[] | null;
+      time: string;
+      partySize: number;
+      durationMinutes: number;
+      waitingFor: "payment" | "request" | "verification" | null;
+      occasion: string | null;
       source: "api" | "directory" | "google" | "online" | "phone" | "walkin";
       lang: string | null;
       reminderSentAt: string | null;
@@ -749,8 +760,7 @@ export interface ServerRoutes {
       seriesId: string | null;
       seriesException: boolean;
       autoNoShowOff: boolean;
-      createdAt: string;
-      updatedAt: string;
+      phone?: string | null;
     };
     body: never;
   };
@@ -768,7 +778,7 @@ export interface ServerRoutes {
       } | null;
       payment: {
         id: string;
-        kind: "card" | "deposit";
+        kind: "card" | "deposit" | "ticket";
         state: Words1;
         amount: number;
         paid: number;
@@ -776,7 +786,39 @@ export interface ServerRoutes {
         stateAmount: number;
         until: string | null;
         deadline: string | null;
+        freeUntil: string | null;
         deducted: boolean;
+      } | null;
+      table: {
+        id: string;
+        restaurantId: string;
+        areaId: string | null;
+        name: string;
+        minCapacity: number;
+        maxCapacity: number;
+        isOnlineBookable: boolean;
+        isCombinable: boolean;
+        status: "free" | "maintenance" | "occupied" | "reserved";
+        tags: string[] | null;
+        sortOrder: number;
+        posX: number | null;
+        posY: number | null;
+        rotation: number;
+        shape: "rect" | "round";
+        size: "lg" | "md" | "sm";
+        floorWidth: number | null;
+        floorHeight: number | null;
+        seatLayout: {
+          top: number;
+          bottom: number;
+          left: number;
+          right: number;
+        } | null;
+        combinableWith: string[];
+        combiSeatsLost: {
+          [key: string]: number;
+        };
+        createdAt: string;
       } | null;
       guest: {
         id: string;
@@ -822,54 +864,25 @@ export interface ServerRoutes {
         lastName: string;
         hasEmail: boolean;
       } | null;
-      table: {
-        id: string;
-        restaurantId: string;
-        areaId: string | null;
-        name: string;
-        minCapacity: number;
-        maxCapacity: number;
-        isOnlineBookable: boolean;
-        isCombinable: boolean;
-        status: "free" | "maintenance" | "occupied" | "reserved";
-        tags: string[] | null;
-        sortOrder: number;
-        posX: number | null;
-        posY: number | null;
-        rotation: number;
-        shape: "rect" | "round";
-        size: "lg" | "md" | "sm";
-        floorWidth: number | null;
-        floorHeight: number | null;
-        seatLayout: {
-          top: number;
-          bottom: number;
-          left: number;
-          right: number;
-        } | null;
-        combinableWith: string[];
-        combiSeatsLost: {
-          [key: string]: number;
-        };
-        createdAt: string;
-      } | null;
-      id: string;
-      restaurantId: string;
-      guestId: string;
-      tableId: string | null;
-      combinedTableIds: string[] | null;
       date: string;
-      time: string;
-      partySize: number;
-      durationMinutes: number;
-      waitingFor: "payment" | "request" | "verification" | null;
-      occasion: string | null;
-      notes: string | null;
+      id: string;
+      createdAt: string;
+      updatedAt: string;
       customFields: {
         id?: string;
         label: string;
         value: string;
       }[] | null;
+      restaurantId: string;
+      notes: string | null;
+      guestId: string;
+      tableId: string | null;
+      combinedTableIds: string[] | null;
+      time: string;
+      partySize: number;
+      durationMinutes: number;
+      waitingFor: "payment" | "request" | "verification" | null;
+      occasion: string | null;
       source: "api" | "directory" | "google" | "online" | "phone" | "walkin";
       lang: string | null;
       reminderSentAt: string | null;
@@ -886,8 +899,7 @@ export interface ServerRoutes {
       seriesId: string | null;
       seriesException: boolean;
       autoNoShowOff: boolean;
-      createdAt: string;
-      updatedAt: string;
+      phone?: string | null;
     } | {
       declined: boolean;
       withdrawn: boolean;
@@ -928,6 +940,7 @@ export interface ServerRoutes {
       seriesId: string | null;
       seriesException: boolean;
       autoNoShowOff: boolean;
+      phone?: string | null;
     };
     body: {
       status?: "cancelled" | "completed" | "confirmed" | "no_show" | "pending" | "seated";
@@ -939,6 +952,7 @@ export interface ServerRoutes {
       partySize?: number;
       durationMinutes?: number;
       occasion?: string | null;
+      phone?: string | null;
       notifyGuest?: boolean;
       keepPayment?: boolean;
       refundFee?: boolean;
@@ -947,6 +961,37 @@ export interface ServerRoutes {
   };
   "GET /api/admin/reservations/upcoming": {
     response: {
+      table: {
+        id: string;
+        restaurantId: string;
+        areaId: string | null;
+        name: string;
+        minCapacity: number;
+        maxCapacity: number;
+        isOnlineBookable: boolean;
+        isCombinable: boolean;
+        status: "free" | "maintenance" | "occupied" | "reserved";
+        tags: string[] | null;
+        sortOrder: number;
+        posX: number | null;
+        posY: number | null;
+        rotation: number;
+        shape: "rect" | "round";
+        size: "lg" | "md" | "sm";
+        floorWidth: number | null;
+        floorHeight: number | null;
+        seatLayout: {
+          top: number;
+          bottom: number;
+          left: number;
+          right: number;
+        } | null;
+        combinableWith: string[];
+        combiSeatsLost: {
+          [key: string]: number;
+        };
+        createdAt: string;
+      } | null;
       guest: {
         id: string;
         firstName: string;
@@ -991,55 +1036,26 @@ export interface ServerRoutes {
         lastName: string;
         hasEmail: boolean;
       } | null;
-      table: {
-        id: string;
-        restaurantId: string;
-        areaId: string | null;
-        name: string;
-        minCapacity: number;
-        maxCapacity: number;
-        isOnlineBookable: boolean;
-        isCombinable: boolean;
-        status: "free" | "maintenance" | "occupied" | "reserved";
-        tags: string[] | null;
-        sortOrder: number;
-        posX: number | null;
-        posY: number | null;
-        rotation: number;
-        shape: "rect" | "round";
-        size: "lg" | "md" | "sm";
-        floorWidth: number | null;
-        floorHeight: number | null;
-        seatLayout: {
-          top: number;
-          bottom: number;
-          left: number;
-          right: number;
-        } | null;
-        combinableWith: string[];
-        combiSeatsLost: {
-          [key: string]: number;
-        };
-        createdAt: string;
-      } | null;
-      id: string;
-      restaurantId: string;
-      guestId: string;
-      tableId: string | null;
-      combinedTableIds: string[] | null;
       date: string;
-      time: string;
-      partySize: number;
-      durationMinutes: number;
+      id: string;
+      createdAt: string;
+      updatedAt: string;
       status: "cancelled" | "completed" | "confirmed" | "no_show" | "pending" | "seated";
-      waitingFor: "payment" | "request" | "verification" | null;
-      occasion: string | null;
-      notes: string | null;
       customFields: {
         id?: string;
         label: string;
         value: string;
       }[] | null;
+      restaurantId: string;
+      notes: string | null;
+      guestId: string;
+      tableId: string | null;
+      combinedTableIds: string[] | null;
+      time: string;
+      partySize: number;
+      durationMinutes: number;
+      waitingFor: "payment" | "request" | "verification" | null;
+      occasion: string | null;
       source: "api" | "directory" | "google" | "online" | "phone" | "walkin";
       lang: string | null;
       reminderSentAt: string | null;
@@ -1056,11 +1072,10 @@ export interface ServerRoutes {
       seriesId: string | null;
       seriesException: boolean;
       autoNoShowOff: boolean;
-      createdAt: string;
-      updatedAt: string;
+      phone?: string | null;
       payment: {
         id: string;
-        kind: "card" | "deposit";
+        kind: "card" | "deposit" | "ticket";
         state: Words1;
         amount: number;
         paid: number;
@@ -1068,10 +1083,42 @@ export interface ServerRoutes {
         stateAmount: number;
         until: string | null;
         deadline: string | null;
+        freeUntil: string | null;
         deducted: boolean;
       } | null;
     }[] | {
       reservations: {
+        table: {
+          id: string;
+          restaurantId: string;
+          areaId: string | null;
+          name: string;
+          minCapacity: number;
+          maxCapacity: number;
+          isOnlineBookable: boolean;
+          isCombinable: boolean;
+          status: "free" | "maintenance" | "occupied" | "reserved";
+          tags: string[] | null;
+          sortOrder: number;
+          posX: number | null;
+          posY: number | null;
+          rotation: number;
+          shape: "rect" | "round";
+          size: "lg" | "md" | "sm";
+          floorWidth: number | null;
+          floorHeight: number | null;
+          seatLayout: {
+            top: number;
+            bottom: number;
+            left: number;
+            right: number;
+          } | null;
+          combinableWith: string[];
+          combiSeatsLost: {
+            [key: string]: number;
+          };
+          createdAt: string;
+        } | null;
         guest: {
           id: string;
           firstName: string;
@@ -1116,55 +1163,26 @@ export interface ServerRoutes {
           lastName: string;
           hasEmail: boolean;
         } | null;
-        table: {
-          id: string;
-          restaurantId: string;
-          areaId: string | null;
-          name: string;
-          minCapacity: number;
-          maxCapacity: number;
-          isOnlineBookable: boolean;
-          isCombinable: boolean;
-          status: "free" | "maintenance" | "occupied" | "reserved";
-          tags: string[] | null;
-          sortOrder: number;
-          posX: number | null;
-          posY: number | null;
-          rotation: number;
-          shape: "rect" | "round";
-          size: "lg" | "md" | "sm";
-          floorWidth: number | null;
-          floorHeight: number | null;
-          seatLayout: {
-            top: number;
-            bottom: number;
-            left: number;
-            right: number;
-          } | null;
-          combinableWith: string[];
-          combiSeatsLost: {
-            [key: string]: number;
-          };
-          createdAt: string;
-        } | null;
-        id: string;
-        restaurantId: string;
-        guestId: string;
-        tableId: string | null;
-        combinedTableIds: string[] | null;
         date: string;
-        time: string;
-        partySize: number;
-        durationMinutes: number;
+        id: string;
+        createdAt: string;
+        updatedAt: string;
         status: "cancelled" | "completed" | "confirmed" | "no_show" | "pending" | "seated";
-        waitingFor: "payment" | "request" | "verification" | null;
-        occasion: string | null;
-        notes: string | null;
         customFields: {
           id?: string;
           label: string;
           value: string;
         }[] | null;
+        restaurantId: string;
+        notes: string | null;
+        guestId: string;
+        tableId: string | null;
+        combinedTableIds: string[] | null;
+        time: string;
+        partySize: number;
+        durationMinutes: number;
+        waitingFor: "payment" | "request" | "verification" | null;
+        occasion: string | null;
         source: "api" | "directory" | "google" | "online" | "phone" | "walkin";
         lang: string | null;
         reminderSentAt: string | null;
@@ -1181,11 +1199,10 @@ export interface ServerRoutes {
         seriesId: string | null;
         seriesException: boolean;
         autoNoShowOff: boolean;
-        createdAt: string;
-        updatedAt: string;
+        phone?: string | null;
         payment: {
           id: string;
-          kind: "card" | "deposit";
+          kind: "card" | "deposit" | "ticket";
           state: Words1;
           amount: number;
           paid: number;
@@ -1193,6 +1210,7 @@ export interface ServerRoutes {
           stateAmount: number;
           until: string | null;
           deadline: string | null;
+          freeUntil: string | null;
           deducted: boolean;
         } | null;
       }[];
@@ -1419,6 +1437,7 @@ export interface ServerRoutes {
         expiresAt: string;
       }[];
       guestPayments: "none" | "off" | "ready" | "unusable";
+      newsletterConnected: boolean;
       id?: string;
       orgId?: string | null;
       slug?: string;
@@ -1460,12 +1479,13 @@ export interface ServerRoutes {
       guaranteeCentsPerPerson?: number;
       guaranteeFromPartySize?: number;
       guaranteeDeadlineHours?: number;
+      guaranteePayHours?: number;
       tableWarningMinutes?: number;
       noShowWarnAfter?: number;
       noShowAsksFirst?: boolean;
       autoNoShowMinutes?: number | null;
       autoNoShowSince?: string | null;
-      floorPlanElements?: {
+      floorPlanElements?: ({
         id: string;
         type: "wall";
         points: {
@@ -1513,7 +1533,7 @@ export interface ServerRoutes {
         x2: number;
         y2: number;
         label?: string;
-      }[];
+      })[];
       tablePresets?: {
         id: string;
         name: string;
@@ -1716,24 +1736,26 @@ export interface ServerRoutes {
           };
           createdAt: string;
         } | null;
-        id: string;
-        restaurantId: string;
-        guestId: string;
-        tableId: string | null;
-        combinedTableIds: string[] | null;
         date: string;
-        time: string;
-        partySize: number;
-        durationMinutes: number;
+        id: string;
+        createdAt: string;
+        updatedAt: string;
         status: "cancelled" | "completed" | "confirmed" | "no_show" | "pending" | "seated";
-        waitingFor: "payment" | "request" | "verification" | null;
-        occasion: string | null;
-        notes: string | null;
         customFields: {
           id?: string;
           label: string;
           value: string;
         }[] | null;
+        restaurantId: string;
+        notes: string | null;
+        guestId: string;
+        tableId: string | null;
+        combinedTableIds: string[] | null;
+        time: string;
+        partySize: number;
+        durationMinutes: number;
+        waitingFor: "payment" | "request" | "verification" | null;
+        occasion: string | null;
         source: "api" | "directory" | "google" | "online" | "phone" | "walkin";
         lang: string | null;
         reminderSentAt: string | null;
@@ -1750,8 +1772,7 @@ export interface ServerRoutes {
         seriesId: string | null;
         seriesException: boolean;
         autoNoShowOff: boolean;
-        createdAt: string;
-        updatedAt: string;
+        phone?: string | null;
       }[];
       loyaltyCard: {
         id: string;
@@ -2013,6 +2034,8 @@ export interface ServerRoutes {
       priceCents: number;
       taxRate: number;
       cancellationHours: number;
+      paymentMode: "on_site" | "online";
+      payWithinHours: number;
       confirmationMode: "instant" | "request";
       isOnlineBookable: boolean;
       isActive: boolean;
@@ -2053,6 +2076,7 @@ export interface ServerRoutes {
       floorHeight: number | null;
       imageUrl: string | null;
       categoryId: string | null;
+      paymentMode: "on_site" | "online";
       quantity: number;
       minDurationMinutes: number;
       maxDurationMinutes: number;
@@ -2060,6 +2084,7 @@ export interface ServerRoutes {
       priceCents: number;
       taxRate: number;
       cancellationHours: number;
+      payWithinHours: number;
       useRestaurantHours: boolean;
       floorShape: "rect" | "round";
     };
@@ -2079,6 +2104,8 @@ export interface ServerRoutes {
       priceCents?: number;
       taxRate?: number;
       cancellationHours?: number;
+      paymentMode?: "on_site" | "online";
+      payWithinHours?: number;
       confirmationMode?: "instant" | "request";
       isOnlineBookable?: boolean;
       isActive?: boolean;
@@ -2117,6 +2144,7 @@ export interface ServerRoutes {
       floorHeight: number | null;
       imageUrl: string | null;
       categoryId: string | null;
+      paymentMode: "on_site" | "online";
       quantity: number;
       minDurationMinutes: number;
       maxDurationMinutes: number;
@@ -2124,6 +2152,7 @@ export interface ServerRoutes {
       priceCents: number;
       taxRate: number;
       cancellationHours: number;
+      payWithinHours: number;
       useRestaurantHours: boolean;
       floorShape: "rect" | "round";
     };
@@ -2144,6 +2173,8 @@ export interface ServerRoutes {
       priceCents?: number;
       taxRate?: number;
       cancellationHours?: number;
+      paymentMode?: "on_site" | "online";
+      payWithinHours?: number;
       confirmationMode?: "instant" | "request";
       isOnlineBookable?: boolean;
       isActive?: boolean;
@@ -2208,12 +2239,26 @@ export interface ServerRoutes {
         endsAt: string;
         partySize: number;
         status: "cancelled" | "completed" | "confirmed" | "no_show" | "pending";
+        waitingFor: "payment" | null;
         priceCents: number;
         notes: string | null;
         source: "api" | "directory" | "google" | "online" | "phone" | "walkin";
         lang: string | null;
         createdAt: string;
         updatedAt: string;
+        payment: {
+          id: string;
+          kind: "card" | "deposit" | "ticket";
+          state: Words1;
+          amount: number;
+          paid: number;
+          refunded: number;
+          stateAmount: number;
+          until: string | null;
+          deadline: string | null;
+          freeUntil: string | null;
+          deducted: boolean;
+        } | null;
       }[];
       total: number;
       limit: number;
@@ -2255,6 +2300,7 @@ export interface ServerRoutes {
       notes: string | null;
       guestId: string;
       partySize: number;
+      waitingFor: "payment" | null;
       source: "api" | "directory" | "google" | "online" | "phone" | "walkin";
       lang: string | null;
       startsAt: string;
@@ -2293,6 +2339,7 @@ export interface ServerRoutes {
       notes: string | null;
       guestId: string;
       partySize: number;
+      waitingFor: "payment" | null;
       source: "api" | "directory" | "google" | "online" | "phone" | "walkin";
       lang: string | null;
       startsAt: string;
@@ -2306,6 +2353,7 @@ export interface ServerRoutes {
       notes?: string | null;
       partySize?: number;
       notifyGuest?: boolean;
+      keepPayment?: boolean;
       force?: boolean;
     };
   };
@@ -2428,7 +2476,7 @@ export interface ServerRoutes {
     response: {
       payment: {
         id: string;
-        kind: "card" | "deposit";
+        kind: "card" | "deposit" | "ticket";
         state: Words1;
         amount: number;
         paid: number;
@@ -2436,6 +2484,7 @@ export interface ServerRoutes {
         stateAmount: number;
         until: string | null;
         deadline: string | null;
+        freeUntil: string | null;
         deducted: boolean;
         words: string;
         accepted: {
@@ -2470,7 +2519,7 @@ export interface ServerRoutes {
     response: {
       payment: {
         id: string;
-        kind: "card" | "deposit";
+        kind: "card" | "deposit" | "ticket";
         state: Words1;
         amount: number;
         paid: number;
@@ -2478,6 +2527,7 @@ export interface ServerRoutes {
         stateAmount: number;
         until: string | null;
         deadline: string | null;
+        freeUntil: string | null;
         deducted: boolean;
         words: string;
         accepted: {

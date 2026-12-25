@@ -5,9 +5,9 @@
  * those cases there is nothing for the restaurant to confirm.
  */
 import { isDeclined, statusLabel, type Reservation, type ReservationStatus, type UpcomingReservation } from './api';
-import { untilLabel } from './payment-words';
+import { paymentWords, untilLabel } from './payment-words';
 
-type Row = Pick<UpcomingReservation, 'status' | 'waitingFor' | 'offeredUntil' | 'guestComingAt' | 'changeRequest'>;
+type Row = Pick<UpcomingReservation, 'status' | 'waitingFor' | 'offeredUntil' | 'guestComingAt' | 'changeRequest' | 'payment'>;
 
 export type Waiting = 'offer' | 'payment' | 'verification' | 'request' | null;
 
@@ -49,7 +49,7 @@ export function waitingSentence(r: Row): string | null {
     case 'offer':
       return `Wartet auf den Gast bis ${untilLabel(r.offeredUntil!)}`;
     case 'payment':
-      return 'Der Gast bezahlt gerade';
+      return r.payment ? paymentWords(r.payment) : 'Der Gast bezahlt gerade';
     case 'verification':
       return 'E-Mail-Adresse noch nicht bestätigt';
     default:

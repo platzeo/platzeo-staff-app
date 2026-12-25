@@ -32,6 +32,7 @@ import { loadReservation } from '../../lib/day-cache';
 import { ApiError, messageFor } from '../../lib/errors';
 import { appEvents } from '../../lib/events';
 import { useAuth } from '../../lib/auth-context';
+import { samePhone } from '../../lib/guest-text';
 import { haptics } from '../../lib/haptics';
 import { paymentWords } from '../../lib/payment-words';
 import { PERMISSION } from '../../lib/permissions';
@@ -324,7 +325,7 @@ export function ReservationDetailSheet({
 
           <GuestFacts guest={reservation.guest} warnAfter={warnAfter} full />
 
-          {payment ? (
+          {payment && waitingFor(reservation) !== 'payment' ? (
             <View style={styles.block} testID="reservation-payment">
               <InfoRow icon={CreditCard} label={payment.kind === 'card' ? 'Karte' : 'Anzahlung'} value={paymentWords(payment)} />
               {payment.state === 'deposit' && actions.allowed('seated') ? (
@@ -366,14 +367,11 @@ export function ReservationDetailSheet({
             <InfoRow icon={Mail} label="E-Mail" value={realEmail(reservation.guest?.email) ?? ''} />
           ) : null}
           {reservation.guest?.phone ? (
-            <Pressable
-              onPress={() => void Linking.openURL(`tel:${reservation.guest!.phone!.replace(/[^0-9+]/g, '')}`).catch(() => {})}
-              accessibilityRole="link"
-              testID="reservation-phone"
-              style={({ pressed }) => pressed && { opacity: 0.6 }}
-            >
-              <InfoRow icon={Phone} label="Telefon" value={reservation.guest.phone} />
-            </Pressable>
+            <PhoneRow label="Telefon" phone={reservation.guest.phone} />
+          ) : null}
+          {/* Another number than the guest's own: the one to call about tonight. */}
+          {reservation.phone && !samePhone(reservation.phone, reservation.guest?.phone ?? '') ? (
+            <PhoneRow label="Telefon der Reservierung" phone={reservation.phone} />
           ) : null}
           {reservation.occasion ? (
             <InfoRow icon={Sparkles} label="Anlass" value={reservation.occasion} />
@@ -519,6 +517,19 @@ function Footer({
       {button('completed', 'Besuch abschließen', 'primary', 'action-complete', true)}
       {backButton}
     </View>
+  );
+}
+
+/** A tap calls. */
+function PhoneRow({ label, phone }: { label: string; phone: string }) {
+  return (
+    <Pressable
+      onPress={() => void Linking.openURL(`tel:${phone.replace(/[^0-9+]/g, '')}`).catch(() => {})}
+      accessibilityRole="link"
+      style={({ pressed }) => pressed && { opacity: 0.6 }}
+    >
+      <InfoRow icon={Phone} label={label} value={phone} />
+    </Pressable>
   );
 }
 

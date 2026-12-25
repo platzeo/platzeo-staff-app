@@ -304,14 +304,18 @@ export interface UpcomingPage {
 }
 
 /**
- * How the card or deposit of a reservation stands (web/lib/payments/words.ts;
+ * How the card or deposit of a reservation, or the ticket of an activity, stands (web/lib/payments/words.ts;
  * the sentences are in lib/payment-words.ts). Cents.
  */
 export interface PaymentBrief {
   id: string;
-  kind: 'card' | 'deposit';
+  kind: 'card' | 'deposit' | 'ticket';
   state:
     | 'paying'
+    /** The restaurant said yes, the guest has a link to pay. */
+    | 'invited'
+    /** An activity, paid. */
+    | 'ticket'
     | 'card'
     | 'deposit'
     | 'kept'
@@ -331,10 +335,12 @@ export interface PaymentBrief {
   refunded: number;
   /** What the state is about: the fee, the refund, the disputed sum. */
   stateAmount: number;
-  /** The guest has until then to finish a fee. */
+  /** The guest has until then to pay, after a yes or for a fee. */
   until: string | null;
-  /** Free to cancel until then. */
+  /** The deadline the guest accepted. */
   deadline: string | null;
+  /** Cancelled until then, everything goes back: that deadline, or a later one. */
+  freeUntil: string | null;
   /** A deposit that was taken off the bill. */
   deducted: boolean;
 }
@@ -386,6 +392,8 @@ export interface UpcomingReservation {
   offeredUntil?: string | null;
   /** The guest answered "Wir kommen". */
   guestComingAt?: string | null;
+  /** The number given with this booking; only for a device with `guests.read`. */
+  phone?: string | null;
   payment?: PaymentBrief | null;
   /** Missing from the list of the coming reservations. */
   changeRequest?: ChangeWish | null;
@@ -791,6 +799,9 @@ export interface ResourceBooking {
   guest: ResourceBookingGuest | null;
   /** A mail can reach the guest: cancelling or deleting tells them. */
   guestHasEmail?: boolean;
+  /** Open because the guest still has to pay, not because nobody answered. */
+  waitingFor?: 'payment' | null;
+  payment?: PaymentBrief | null;
 }
 
 /**
@@ -800,8 +811,8 @@ export interface ResourceBooking {
  */
 export type CreateResourceBookingInput = BodyOf<'POST /api/admin/resource-bookings'>;
 
-export function resourceBookingStatusLabel(s: ResourceBookingStatus | string) {
-  return statusLabel(s);
+export function bookingStateLabel(b: Pick<ResourceBooking, 'status' | 'waitingFor'>) {
+  return b.status === 'pending' && b.waitingFor === 'payment' ? 'Wartet auf Zahlung' : statusLabel(b.status);
 }
 
 export function formatPriceCents(cents: number) {
@@ -1059,7 +1070,14 @@ export const api = {
     ),
   updateResourceBooking: (
     id: string,
-    input: { status?: ResourceBookingStatus; notes?: string; partySize?: number; force?: boolean },
+    input: {
+      status?: ResourceBookingStatus;
+      notes?: string;
+      partySize?: number;
+      force?: boolean;
+      /** Cancelling after the deadline: the restaurant keeps what was paid. */
+      keepPayment?: boolean;
+    },
   ) =>
     request<ResourceBooking>(`/api/admin/resource-bookings/${id}`, {
       method: 'PATCH',

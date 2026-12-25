@@ -26,13 +26,20 @@ export function paymentWords(p: PaymentBrief): string {
   const [amount, of] = [formatEuro(p.amount), formatEuro(p.stateAmount)];
   switch (p.state) {
     case 'paying':
+      if (p.kind === 'ticket') return `Der Gast bezahlt gerade ${amount}`;
       return p.kind === 'card' ? 'Der Gast hinterlegt gerade eine Karte' : `Der Gast zahlt gerade ${amount} an`;
+    case 'invited': {
+      const until = p.until ? `, Zeit bis ${untilLabel(p.until)}` : '';
+      return p.kind === 'card' ? `Wartet auf die Karte des Gastes${until}` : `Wartet auf ${amount} vom Gast${until}`;
+    }
     case 'card':
       return `Karte hinterlegt, bis ${amount}`;
     case 'deposit':
       return p.deducted ? `${of} angezahlt, von der Rechnung abgezogen` : `${of} angezahlt, bei der Rechnung abziehen`;
+    case 'ticket':
+      return `${of} bezahlt`;
     case 'kept':
-      return `Anzahlung von ${of} einbehalten`;
+      return p.kind === 'ticket' ? `${of} bezahlt, nicht erstattet` : `Anzahlung von ${of} einbehalten`;
     case 'collecting':
       return `Gebühr von ${of} wird eingezogen`;
     case 'waits_for_guest':
@@ -68,7 +75,9 @@ export function paymentShort(p: PaymentBrief | null | undefined): string | null 
       return p.deducted ? 'Anzahlung abgezogen' : `${formatEuro(p.stateAmount)} angezahlt`;
     case 'waits_for_guest':
       return `Gebühr von ${formatEuro(p.stateAmount)} noch nicht bezahlt`;
+    // The row says it as what it waits for (lib/reservation-state.ts).
     case 'paying':
+    case 'invited':
     case 'released':
       return null;
     case 'missing':
@@ -83,9 +92,10 @@ export function paymentShort(p: PaymentBrief | null | undefined): string | null 
  * is over, so the restaurant decides whether the money goes back.
  */
 export function onCancel(p: PaymentBrief | null | undefined): { text: string; mayKeep: boolean } | null {
-  if (!p || (p.state !== 'card' && p.state !== 'deposit')) return null;
-  const amount = formatEuro(p.kind === 'deposit' ? p.stateAmount : p.amount);
-  const late = !!p.deadline && Date.now() > Date.parse(p.deadline);
+  if (!p || (p.state !== 'card' && p.state !== 'deposit' && p.state !== 'ticket')) return null;
+  const amount = formatEuro(p.kind === 'card' ? p.amount : p.stateAmount);
+  const free = p.freeUntil ?? p.deadline;
+  const late = !!free && Date.now() > Date.parse(free);
   if (!late) {
     return { mayKeep: false, text: p.kind === 'card' ? 'Die hinterlegte Karte wird gelöscht.' : `Der Gast bekommt ${amount} zurück.` };
   }

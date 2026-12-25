@@ -182,6 +182,19 @@ export const hostFlows = {
        ('${restaurantId}', '${isoDay()}', '${isoDay()}', '[{"startTime":"17:00","endTime":"25:00"}]'::jsonb, 'Weihnachtsmenü'),
        ('${restaurantId}', '${isoDay(4)}', '${isoDay(5)}', null, 'Betriebsferien Test')`,
     );
+    // A group above the online limit: after the yes it has to pay a deposit (lib/payments/after-yes.ts in web).
+    sql(
+      `update payment_accounts set stripe_account_id = 'acct_hostflow', charges_enabled = true, card_payments = 'active', details_submitted = true
+       where idempotency_key = 'host-flow'`,
+    );
+    const limit = Number(
+      sql(
+        `update restaurants set guarantee_mode = 'deposit', guarantee_cents_per_person = 2000, guarantee_from_party_size = 6
+         where id = '${restaurantId}' returning max_party_size`,
+      )[0],
+    );
+    add(8, { first: 'Gerda', last: 'Gruppe', party: limit + 2, set: { status: 'pending', waiting_for: 'request', table_id: null, date: isoDay(1), time: '19:00' } });
+
     this.log(`world: 8 reservations today at ${slug}, special opening today`);
   },
 
@@ -292,6 +305,18 @@ export const hostFlows = {
     nodes = await this.nodes();
     this.check('request: can be confirmed and declined', findById(nodes, 'action-confirm').length > 0 && findById(nodes, 'action-cancel').length > 0);
     await this.shot('wartet-anfrage');
+
+    const gerda = this.own('Gerda');
+    await this.open(gerda);
+    await tapId(this.serial, 'action-confirm');
+    const said = await this.toastText('toast-success', 20);
+    this.check('group: after the yes the app says that the guest still has to pay', /Zugesagt\. Der Gast hat per E-Mail einen Link/.test(said), said.slice(0, 200));
+    const invited = await this.becomes(() => `${this.field(gerda, 'status')} ${this.field(gerda, 'waiting_for')}`, (v) => v === 'pending payment');
+    this.check('group: the reservation waits for the payment', invited.ok, invited.value);
+    await this.open(gerda);
+    this.check('group: the sheet says what is missing and until when', /Wartet auf .* vom Gast, Zeit bis/.test(await this.textOf('reservation-waiting')), await this.textOf('reservation-waiting'));
+    this.check('group: nothing to confirm any more', !(await this.has('action-confirm')));
+    await this.shot('wartet-zusage');
 
     const otto = this.own('Otto');
     await this.open(otto);

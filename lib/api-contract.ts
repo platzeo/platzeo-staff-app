@@ -135,12 +135,15 @@ export interface Contract {
   createResourceBooking: None<
     Reads<
       'POST /api/admin/resource-bookings',
-      A.ResourceBooking & { warnings?: { code: string; message: string }[]; guestNotified?: boolean }
+      Omit<A.ResourceBooking, 'payment'> & { warnings?: { code: string; message: string }[]; guestNotified?: boolean }
     >
   >;
   createResourceBookingBody: None<Sends<'POST /api/admin/resource-bookings', A.CreateResourceBookingInput>>;
   updateResourceBooking: None<
-    Reads<'PATCH /api/admin/resource-bookings/[id]', Omit<A.ResourceBooking, 'resource' | 'guest' | 'guestHasEmail'>>
+    Reads<'PATCH /api/admin/resource-bookings/[id]', Omit<A.ResourceBooking, 'resource' | 'guest' | 'guestHasEmail' | 'payment'>>
+  >;
+  updateResourceBookingBody: None<
+    Sends<'PATCH /api/admin/resource-bookings/[id]', { status?: A.ResourceBookingStatus; force?: boolean; keepPayment?: boolean }>
   >;
   deleteResourceBooking: None<Reads<'DELETE /api/admin/resource-bookings/[id]', { success: boolean }>>;
   pushPreferences: None<Reads<'GET /api/admin/staff-app/push/preferences', { preferences?: PushPreferences }>>;

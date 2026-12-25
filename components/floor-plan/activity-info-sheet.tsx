@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Clock, Layers, Users } from 'lucide-react-native';
 import { Sheet } from '../ui/sheet';
 import type { Resource, ResourceBooking, TableStatus } from '../../lib/api';
-import { formatPriceCents, guestName, statusLabel } from '../../lib/api';
+import { bookingStateLabel, formatPriceCents, guestName } from '../../lib/api';
 import { serverNow } from '../../lib/clock';
 import { formatDateRelative, formatInstantTime, instantToISODate } from '../../lib/dates';
 import { fonts, fontSize, spacing, tableStatusColor, type Palette } from '../../lib/theme';
@@ -68,7 +68,7 @@ export function ActivityInfoSheet({ activity, bookings, onClose }: ActivityInfoS
     const out = [
       formatBookingRange(b.startsAt, b.endsAt),
       b.partySize === 1 ? '1 Person' : `${b.partySize} Personen`,
-      statusLabel(b.status),
+      bookingStateLabel(b),
     ];
     if (b.priceCents > 0) out.push(formatPriceCents(b.priceCents));
     return out;

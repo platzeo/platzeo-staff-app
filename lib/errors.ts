@@ -117,6 +117,8 @@ const OWN_SENTENCE: Record<string, string> = {
     'Dieser Tisch ist einem Gast von der Warteliste angeboten und wartet auf dessen Antwort. Hat der Gast telefonisch zugesagt, öffnen Sie die Reservierung und nehmen Sie den Tisch für ihn an.',
   RESERVATION_AWAITS_PAYMENT:
     'Der Gast bezahlt gerade. Bis dahin können Sie diese Reservierung nur absagen.',
+  GUEST_IS_PAYING: 'Der Gast bezahlt noch. Bis dahin können Sie nur absagen.',
+  BOOKING_HAS_PAYMENT: 'Der Gast hat bezahlt. Bitte sagen Sie ab, dann ist auch das Geld geklärt.',
   CHANGE_REQUEST_NO_TABLE:
     'Zu dieser Zeit ist kein passender Tisch frei. Wenn Sie den Gast trotzdem unterbringen, ändern Sie die Reservierung selbst.',
   NO_RESTAURANT: 'Diesem Gerät ist kein Restaurant mehr zugeordnet. Bitte melden Sie sich neu an.',
@@ -195,6 +197,11 @@ const CODES: Record<string, { kind: ErrorKind; message: string }> = {
   },
   CHANGE_REQUEST_PAST: { kind: 'conflict', message: 'Die Zeit, die der Gast sich gewünscht hat, ist schon vorbei.' },
   CHANGE_REQUEST_NO_TABLE: { kind: 'conflict', message: 'Zu dieser Zeit ist kein passender Tisch frei.' },
+  GUEST_IS_PAYING: { kind: 'conflict', message: 'Der Gast bezahlt noch. Bis dahin können Sie nur absagen.' },
+  BOOKING_HAS_PAYMENT: {
+    kind: 'conflict',
+    message: 'Der Gast hat bezahlt. Bitte sagen Sie ab, dann ist auch das Geld geklärt.',
+  },
   INVALID_STATUS_CHANGE: {
     kind: 'conflict',
     message: 'Dieser Schritt ist beim jetzigen Status der Reservierung nicht möglich. Bitte laden Sie neu.',

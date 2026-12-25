@@ -132,7 +132,7 @@ interface Extra {
 }
 
 /** Asks with the given answers; the value of the pressed one, or null. */
-function ask<T>(title: string, text: string, no: string, yes: { text: string; value: T }[]): Promise<T | null> {
+export function ask<T>(title: string, text: string, no: string, yes: { text: string; value: T }[]): Promise<T | null> {
   return new Promise((resolve) => {
     Alert.alert(
       title,
@@ -169,7 +169,12 @@ export function useReservationActions(onChanged?: (updated: UpdatedReservation) 
         });
         haptics.success();
         const told = toldSentence(updated.guestNotified);
-        if (updated.offerEnded) {
+        if (status === 'confirmed' && updated.waitingFor === 'payment') {
+          // The yes is given, the reservation is not confirmed before the guest has paid.
+          toast.success(
+            'Zugesagt. Der Gast hat per E-Mail einen Link bekommen, um Karte oder Anzahlung zu hinterlegen. Bis dahin ist der Tisch gehalten.',
+          );
+        } else if (updated.offerEnded) {
           toast.success('Angebot zurückgezogen. Der Gast steht wieder auf der Warteliste.');
         } else if (extra.isUndo) {
           toast.success(`Zurückgenommen: wieder „${statusLabel(status)}“.${told}`);
@@ -238,11 +243,14 @@ export function useReservationActions(onChanged?: (updated: UpdatedReservation) 
         return yes ? apply(r, status) : null;
       }
       if (waiting === 'payment') {
+        const invited = r.payment?.state === 'invited';
         const yes = await ask(
-          'Reservierung absagen?',
-          `${who}\nDer Gast bezahlt gerade. Der Tisch wird frei, und was schon bezahlt ist, geht zurück.`,
-          'Nicht absagen',
-          [{ text: 'Absagen', value: true }],
+          invited ? 'Zusage zurücknehmen?' : 'Reservierung absagen?',
+          invited
+            ? `${who}\nDer Tisch wird frei.`
+            : `${who}\nDer Gast bezahlt gerade. Der Tisch wird frei, und was schon bezahlt ist, geht zurück.`,
+          invited ? 'Abbrechen' : 'Nicht absagen',
+          [{ text: invited ? 'Zurücknehmen' : 'Absagen', value: true }],
         );
         return yes ? apply(r, status) : null;
       }
