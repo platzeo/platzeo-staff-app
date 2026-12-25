@@ -381,8 +381,8 @@ export function ResourceForm({ visible, resource, categories, onClose, onSaved }
       />
       <Text style={styles.hint}>
         {resource && !resource.useRestaurantHours
-          ? 'Die Aktivität hat eigene Öffnungszeiten. Sie und das Bild ändern Sie im Platzeo-Dashboard.'
-          : 'Die Aktivität ist zu den Öffnungszeiten des Restaurants buchbar. Eigene Zeiten und ein Bild legen Sie im Platzeo-Dashboard fest.'}
+          ? 'Die Aktivität hat eigene Öffnungszeiten. Sie und das Bild ändern Sie in Platzeo im Browser.'
+          : 'Die Aktivität ist zu den Öffnungszeiten des Restaurants buchbar. Eigene Zeiten und ein Bild legen Sie in Platzeo im Browser fest.'}
       </Text>
     </Sheet>
   );

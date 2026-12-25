@@ -114,6 +114,12 @@ function toldSentence(notified: GuestNotified | undefined): string {
 /** Cancelling a request that was never confirmed turns it down. */
 const DECLINED_MESSAGE = 'Anfrage abgelehnt.';
 
+/** After a yes that needs a card or a deposit. */
+export const waitsForPayment = (hasTable: boolean) =>
+  `Zugesagt. Der Gast hat per E-Mail einen Link bekommen, um Karte oder Anzahlung zu hinterlegen.${
+    hasTable ? ' Bis dahin ist der Tisch gehalten.' : ' Ein Tisch ist noch nicht gewählt.'
+  }`;
+
 /** After somebody else changed the reservation: the button that goes on. */
 const AGAIN: Partial<Record<ReservationStatus, string>> = {
   pending: 'Trotzdem öffnen',
@@ -171,11 +177,7 @@ export function useReservationActions(onChanged?: (updated: UpdatedReservation) 
         const told = toldSentence(updated.guestNotified);
         if (status === 'confirmed' && updated.waitingFor === 'payment') {
           // The yes is given, the reservation is not confirmed before the guest has paid.
-          toast.success(
-            `Zugesagt. Der Gast hat per E-Mail einen Link bekommen, um Karte oder Anzahlung zu hinterlegen.${
-              updated.tableId ? ' Bis dahin ist der Tisch gehalten.' : ' Ein Tisch ist noch nicht gewählt.'
-            }`,
-          );
+          toast.success(waitsForPayment(!!updated.tableId));
         } else if (updated.offerEnded) {
           toast.success('Angebot zurückgezogen. Der Gast steht wieder auf der Warteliste.');
         } else if (extra.isUndo) {

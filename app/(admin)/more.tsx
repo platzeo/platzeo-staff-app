@@ -8,6 +8,7 @@ import {
   LogOut,
   QrCode,
   Shield,
+  Ticket,
   Gamepad2,
   User as UserIcon,
 } from 'lucide-react-native';
@@ -17,6 +18,7 @@ import { roleLabel } from '../../lib/auth';
 import { formatDateTime } from '../../lib/dates';
 import { useLayout } from '../../lib/layout';
 import { describePermissions, PERMISSION } from '../../lib/permissions';
+import { useVouchersShown } from '../../lib/use-vouchers';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
 import { Screen, ScreenScroll } from '../../components/ui/screen';
 import { Sheet } from '../../components/ui/sheet';
@@ -38,6 +40,8 @@ export default function MoreScreen() {
   const { twoPane } = useLayout();
   const { user, restaurant, device, expiresAt, permissions, can, logout } = useAuth();
 
+  const vouchersShown = useVouchersShown();
+
   // Rows the device may not use are left out.
   const rows: Row[] = [
     ...(can(PERMISSION.guestsRead)
@@ -57,6 +61,16 @@ export default function MoreScreen() {
             label: 'Aktivitäten',
             icon: Gamepad2,
             onPress: () => router.push('/(admin)/activities'),
+          },
+        ]
+      : []),
+    ...(vouchersShown
+      ? [
+          {
+            key: 'voucher',
+            label: 'Gutschein einlösen',
+            icon: Ticket,
+            onPress: () => router.push('/guest-checkin'),
           },
         ]
       : []),
@@ -95,7 +109,7 @@ export default function MoreScreen() {
   const handleLogout = () => {
     Alert.alert(
       'Abmelden?',
-      'Für die nächste Anmeldung brauchen Sie einen neuen QR-Code aus dem Dashboard.',
+      'Für die nächste Anmeldung brauchen Sie einen neuen QR-Code aus Platzeo im Browser.',
       [
         { text: 'Abbrechen', style: 'cancel' },
         {
@@ -159,7 +173,7 @@ export default function MoreScreen() {
                 ))}
               </View>
               <Text style={styles.rowHint}>
-                Die Rechte legt Ihre Restaurantleitung im Dashboard fest. Mehr zu diesem Gerät steht in den
+                Die Rechte legt Ihre Restaurantleitung in Platzeo im Browser fest. Mehr zu diesem Gerät steht in den
                 Einstellungen.
               </Text>
             </Sheet>

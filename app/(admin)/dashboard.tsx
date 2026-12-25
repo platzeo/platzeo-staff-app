@@ -20,7 +20,7 @@ import { formatDateFull, minutesUntil, todayISO } from '../../lib/dates';
 import { useTabBack } from '../../lib/back';
 import { useAppEvent } from '../../lib/events';
 import { useLayout } from '../../lib/layout';
-import { PERMISSION } from '../../lib/permissions';
+import { mayScanCodes, PERMISSION } from '../../lib/permissions';
 import { useReservationActions } from '../../lib/reservation-actions';
 import { waitsForGuest } from '../../lib/reservation-state';
 import { loadToday, orNull } from '../../lib/day-cache';
@@ -87,7 +87,7 @@ export default function DashboardScreen() {
   const allDays = can(PERMISSION.reservationsReadAll);
   const seesTables = can(PERMISSION.tablesRead);
   const mayCreate = can(PERMISSION.reservationsCreate);
-  const mayScan = can(PERMISSION.loyaltyScan) || can(PERMISSION.reservationsStatus);
+  const mayScan = mayScanCodes(can);
 
   const query = useQuery<DashboardData>(
     async () => {

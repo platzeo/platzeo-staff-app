@@ -59,6 +59,8 @@ export interface RequestOptions extends RequestInit {
   retries?: number;
   /** Send no session token and do not treat a 401 as a lost session. */
   anonymous?: boolean;
+  /** A POST that changes nothing (a lookup that keeps its code out of the address): treated like a GET. */
+  readOnly?: boolean;
   /** Do not report the outcome to the offline banner. */
   silent?: boolean;
   /** A 401 answer does not end the local session (used while logging out). */
@@ -121,9 +123,9 @@ async function whySessionEnded(token: string | null): Promise<{ locked: boolean;
  *   server's clock (lib/clock.ts).
  */
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { timeoutMs, retries, anonymous, silent, keepSessionOnAuthError, ...init } = options;
+  const { timeoutMs, retries, anonymous, silent, readOnly, keepSessionOnAuthError, ...init } = options;
   const method = (init.method || 'GET').toUpperCase();
-  const isRead = method === 'GET';
+  const isRead = method === 'GET' || !!readOnly;
   const limit = timeoutMs ?? (isRead ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS);
   const extraAttempts = retries ?? (isRead ? RETRY_DELAYS_MS.length : 0);
 
@@ -575,6 +577,10 @@ export interface Restaurant {
   primaryColor?: string | null;
   /** From so many no-shows on staff are warned. */
   noShowWarnAfter?: number;
+  /** No-show protection: whether guests can pay here, and from how many persons on they have to. */
+  guestPayments?: 'off' | 'none' | 'unusable' | 'ready';
+  guaranteeMode?: 'off' | 'card' | 'deposit';
+  guaranteeFromPartySize?: number;
   floorPlanElements: FloorPlanElement[] | null;
 }
 
@@ -840,7 +846,55 @@ export function priceLabelFor(
   }
 }
 
+/** How a voucher stands, for who takes it at the table. Cents. */
+export interface VoucherAtTill {
+  /** As it is printed: "K7QM-2XPA-9RTC". */
+  code: string;
+  value: number;
+  balance: number;
+  validUntil: string;
+  expired: boolean;
+  /** The bank is asking about the purchase: nothing can be taken. */
+  frozen: boolean;
+  /** The buyer withdrew from the purchase. */
+  withdrawn: boolean;
+  /** Redemptions that can still be taken back, the newest first. */
+  today: { entry: number; amount: number; at: string }[];
+}
+
+export interface VoucherRedeemed {
+  /** Names the redemption, to take it back. */
+  entry: number;
+  redeemed: number;
+  balance: number;
+  /** What the guest still has to pay. */
+  open: number;
+}
+
+/** Whose ticket was read at the door of an event. Also in the answer to a refused one. */
+export interface TicketFacts {
+  signup: { id: string; firstName: string; lastName: string; partySize: number; notes: string | null };
+  event: { id: string; title: string; startsAt: string };
+}
+
 export const api = {
+  /** What there is to do with vouchers in this restaurant; the rest of the answer the app has from its session. */
+  me: () => request<{ vouchers?: 'none' | 'past' | 'live' }>('/api/admin/me', { silent: true }),
+  /** Needs `vouchers.redeem`. A POST, so the code stands in no log. */
+  lookUpVoucher: (code: string) =>
+    request<VoucherAtTill>('/api/admin/vouchers/lookup', { method: 'POST', readOnly: true, body: JSON.stringify({ code }) }),
+  /** Takes the smaller of the bill and what is left. The same `actionId` is done once. */
+  redeemVoucher: (input: { code: string; bill: number; actionId: string; acceptExpired?: boolean }) =>
+    request<VoucherRedeemed>('/api/admin/vouchers/redeem', { method: 'POST', body: JSON.stringify(input) }),
+  /** Until four in the morning after it. */
+  undoRedemption: (entry: number) =>
+    request<unknown>('/api/admin/vouchers/redeem', { method: 'DELETE', body: JSON.stringify({ entry }) }),
+  /** The code from a guest's mail at the door of an event; `undo` takes the mark back. Needs `events.signups.manage`. */
+  checkInTicket: (code: string, undo = false) =>
+    request<TicketFacts & { already: string | null; payment: string | null }>('/api/admin/events/check-in', {
+      method: 'POST',
+      body: JSON.stringify({ code, undo }),
+    }),
   /**
    * Cheapest way to ask whether the server is there. Any HTTP answer counts;
    * the offline banner uses it to notice that the connection is back.
@@ -901,7 +955,8 @@ export const api = {
     }),
   /** Yes or no to the change a guest asked for. Needs `reservations.update`. */
   answerChangeRequest: (id: string, answer: 'accept' | 'decline') =>
-    request<{ status: string }>(`/api/admin/reservations/${id}/change-request`, {
+    // `waitingFor` after a yes: the guest first has to leave a card or a deposit.
+    request<{ status: string; waitingFor?: Reservation['waitingFor'] }>(`/api/admin/reservations/${id}/change-request`, {
       method: 'POST',
       body: JSON.stringify({ answer }),
     }),

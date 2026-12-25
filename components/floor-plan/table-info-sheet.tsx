@@ -14,7 +14,7 @@ import { partiesAtTable } from '../../lib/table-party';
 import { spacing, tableStatusColor } from '../../lib/theme';
 import { useTheme } from '../../lib/theme-context';
 import { useAuth } from '../../lib/auth-context';
-import { PERMISSION } from '../../lib/permissions';
+import { mayScanCodes, PERMISSION } from '../../lib/permissions';
 import { Block, DetailRow, SectionTitle, SlotRow, StatusLine } from './sheet-parts';
 
 const STATUS_ORDER: TableStatus[] = ['free', 'reserved', 'occupied', 'maintenance'];
@@ -58,7 +58,7 @@ export function TableInfoSheet({
   const { can } = useAuth();
   const inPane = useInPane();
   const maySetStatus = can(PERMISSION.tablesSetStatus);
-  const mayScan = can(PERMISSION.loyaltyScan) || can(PERMISSION.reservationsStatus);
+  const mayScan = mayScanCodes(can);
   const areaName = useMemo(() => {
     if (!table) return null;
     if (table.area) return table.area;

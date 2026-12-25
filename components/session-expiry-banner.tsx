@@ -39,7 +39,7 @@ export function SessionExpiryBanner() {
   const handlePress = () => {
     Alert.alert(
       'Jetzt abmelden?',
-      'Sie werden abgemeldet und melden sich mit einem neuen QR-Code aus dem Dashboard wieder an.',
+      'Sie werden abgemeldet und melden sich mit einem neuen QR-Code aus Platzeo im Browser wieder an.',
       [
         { text: 'Abbrechen', style: 'cancel' },
         {

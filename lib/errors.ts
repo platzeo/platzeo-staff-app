@@ -83,11 +83,11 @@ export const MESSAGES = {
   unknown: 'Das hat nicht funktioniert. Bitte versuchen Sie es erneut.',
   /** Shown on the login screen after the server ended the session. */
   sessionEnded:
-    'Die Sitzung dieses Geräts wurde beendet oder ist abgelaufen. Bitte melden Sie sich mit einem neuen QR-Code aus dem Dashboard an.',
+    'Die Sitzung dieses Geräts wurde beendet oder ist abgelaufen. Bitte melden Sie sich mit einem neuen QR-Code aus Platzeo im Browser an.',
   sessionExpired:
-    'Die Sitzung dieses Geräts ist abgelaufen. Bitte melden Sie sich mit einem neuen QR-Code aus dem Dashboard an.',
+    'Die Sitzung dieses Geräts ist abgelaufen. Bitte melden Sie sich mit einem neuen QR-Code aus Platzeo im Browser an.',
   sessionSignedOut:
-    'Dieses Gerät wurde abgemeldet. Bitte melden Sie sich mit einem neuen QR-Code aus dem Dashboard an.',
+    'Dieses Gerät wurde abgemeldet. Bitte melden Sie sich mit einem neuen QR-Code aus Platzeo im Browser an.',
   sessionRemovedFromTeam:
     'Die Person, für die dieses Gerät angemeldet war, gehört nicht mehr zum Team des Restaurants. Bitte melden Sie das Gerät mit einem neuen QR-Code an.',
   /** A write that never left the device. */

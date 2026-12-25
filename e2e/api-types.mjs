@@ -20,6 +20,11 @@ const web = resolve(option('--web', join(HERE, '..', '..', 'web')));
 const out = resolve(option('--out', join(HERE, '..', 'lib', 'api-generated.ts')));
 
 const MORE_ROUTES = [
+  'GET /api/admin/me',
+  'POST /api/admin/events/check-in',
+  'POST /api/admin/vouchers/lookup',
+  'POST /api/admin/vouchers/redeem',
+  'DELETE /api/admin/vouchers/redeem',
   'GET /api/admin/reservations/[id]/payment',
   'POST /api/admin/reservations/[id]/payment',
   'POST /api/admin/reservations/[id]/accept-offer',

@@ -7,6 +7,8 @@
 //   waitlist    offer a table, accept for the guest, remove an entry
 //   phoneform   a call from a known guest and from a new one
 //   deposit     "Anzahlung abgezogen", a no-show without a question about money
+//   voucher     redeem a part, an answer that gets lost, more than is left, take it back
+//   door        read a ticket at an event: there, there already, money back, take it back
 //   dayfacts    special opening above the list and in the calendar
 //   offline     the day stays readable, nothing pretends to be saved
 //   evening     the screens of a service one after the other
@@ -16,6 +18,7 @@
 // belongs to guests with an address at host-flow.example and is replaced by
 // the next `world`.
 
+import { createHmac, randomInt } from 'node:crypto';
 import { adb, findAll, findById, forceStop, keyboardTop, launch, openDeepLink, SCHEME, shell, sleep, swipe, tap, tapId, typeText, visibleText, waitForId, waitForText } from './adb.mjs';
 import { mintToken } from './mint-token.mjs';
 import { sql } from './flows-r2.mjs';
@@ -195,6 +198,12 @@ export const hostFlows = {
     );
     add(8, { first: 'Gerda', last: 'Gruppe', party: limit + 2, set: { status: 'pending', waiting_for: 'request', table_id: null, date: isoDay(1), time: '19:00' } });
 
+    const ida = add(9, { first: 'Ida', last: 'Waechst', set: { date: isoDay(1), time: '12:00' } });
+    sql(
+      `insert into reservation_change_requests (restaurant_id, reservation_id, date, time, party_size)
+       values ('${restaurantId}', '${ida.id}', '${isoDay(1)}', '12:00', 6)`,
+    );
+
     this.log(`world: 8 reservations today at ${slug}, special opening today`);
   },
 
@@ -325,6 +334,21 @@ export const hostFlows = {
     this.check('group: the sheet says what is missing and until when', /Wartet auf .* vom Gast, Zeit bis/.test(await this.textOf('reservation-waiting')), await this.textOf('reservation-waiting'));
     this.check('group: nothing to confirm any more', !(await this.has('action-confirm')));
     await this.shot('wartet-zusage');
+
+    // A change that needs a deposit: the yes sends the link, the reservation waits.
+    const ida = this.own('Ida');
+    await this.open(ida);
+    this.check('change with a deposit: said before the yes', /Mit Ihrer Zusage bekommt der Gast den Link/.test(await this.textOf('change-request')), await this.textOf('change-request'));
+    await this.inDetail('change-accept');
+    const moved = await this.becomes(() => `${this.field(ida, 'status')} ${this.field(ida, 'waiting_for')} ${this.field(ida, 'party_size')}`, (v) => v === 'pending payment 6');
+    this.check('change with a deposit: the reservation waits for the payment', moved.ok, moved.value);
+    await this.open(ida);
+    const only = await this.nodes();
+    this.check(
+      'change with a deposit: staff can only cancel now',
+      findById(only, 'action-cancel').length > 0 && !findById(only, 'action-seat').length && !findById(only, 'action-edit').length && !findById(only, 'action-confirm').length,
+    );
+    await this.shot('wartet-aenderung-anzahlung');
 
     const otto = this.own('Otto');
     await this.open(otto);
@@ -495,6 +519,138 @@ export const hostFlows = {
     await this.closeSheet('reservation-sheet');
   },
 
+  // ── Codes ────────────────────────────────────────────────────────
+
+  /** Type a code instead of showing it to a camera the emulator does not have. */
+  async enterCode(code) {
+    await tapId(this.serial, 'checkin-manual', { timeout: 30000 });
+    await tapId(this.serial, 'checkin-manual-input');
+    await sleep(500);
+    typeText(this.serial, code);
+    await this.hideKeyboard();
+    await tapId(this.serial, 'checkin-manual-submit');
+  },
+
+  async voucher() {
+    const [restaurantId, orgId] = sql(`select id || ' ' || org_id from restaurants where slug = '${this.slug()}'`)[0].split(' ');
+    sql(`insert into voucher_settings (restaurant_id, enabled) values ('${restaurantId}', true) on conflict (restaurant_id) do update set enabled = true`);
+    // Entries of a voucher cannot be deleted, so every run has its own.
+    const code = Array.from({ length: 12 }, () => '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'[randomInt(32)]).join('');
+    const id = sql(
+      `insert into vouchers (org_id, restaurant_id, code, value, status, sold_by, paid_with, issued_at, valid_until)
+       values ('${orgId}', '${restaurantId}', '${code}', 10000, 'active', 'counter', 'cash', now(), '${isoDay(1000)}') returning id`,
+    )[0];
+    sql(`insert into voucher_entries (voucher_id, kind, amount, restaurant_id) values ('${id}', 'issue', 10000, '${restaurantId}')`);
+    const left = () => sql(`select balance from voucher_entries where voucher_id = '${id}' order by seq desc limit 1`)[0];
+    const times = () => sql(`select count(*) from voucher_entries where voucher_id = '${id}' and kind = 'redeem'`)[0];
+
+    await this.launch();
+    await this.ensureDashboard();
+    await tapId(this.serial, 'open-menu');
+    await this.tapIdScrolling('menu-voucher', 'menu-scroll');
+    await this.enterCode(code.match(/.{4}/g).join('-').toLowerCase());
+    const shown = await waitForId(this.serial, 'voucher-balance', { timeout: 30000 }).catch(() => null);
+    this.check('voucher: what is left stands on the screen', /^100\s€$/.test(shown?.text ?? ''), shown?.text ?? '');
+    if (!shown) return this.shot('gutschein-fehler', { settle: false });
+
+    // The server books it and its answer gets lost: the second tap must not take it again.
+    adb(this.serial, ['reverse', 'tcp:3000', `tcp:${FAULT_PORT}`]);
+    try {
+      await fault('mode=slow&ms=60000&match=/vouchers/redeem');
+      await tapId(this.serial, 'voucher-bill');
+      typeText(this.serial, '63,50');
+      await sleep(600);
+      const button = findById(await this.nodes(), 'voucher-redeem')[0];
+      const top = keyboardTop(this.serial);
+      this.check('voucher: the button is above the keyboard', !!button && (top == null || button.bounds.y2 <= top), `${button?.bounds.y2} <= ${top}`);
+      await this.shot('gutschein-betrag', { settle: false });
+      if (button) tap(this.serial, button.cx, button.cy);
+      const unsure = await waitForId(this.serial, 'voucher-error', { timeout: 45000 }).catch(() => null);
+      this.check('voucher: without an answer the app says that it is not sure', /nicht sicher/.test(unsure?.text ?? ''), unsure?.text ?? '');
+      this.check('voucher: the first tap did come through', left() === '3650', left());
+      await fault('mode=ok');
+      await this.hideKeyboard();
+      await tapId(this.serial, 'voucher-redeem');
+      await waitForId(this.serial, 'voucher-redeemed', { timeout: 30000 });
+      const said = visibleText(await this.nodes()).join(' | ');
+      this.check('voucher: the second tap shows the same redemption', /63,50\s€ eingelöst/.test(said) && /Rest auf dem Gutschein: 36,50\s€/.test(said), said);
+      this.check('voucher: taken off once', left() === '3650' && times() === '1', `${left()}, ${times()} redemption(s)`);
+      await this.shot('gutschein-eingeloest', { settle: false });
+    } finally {
+      await fault('mode=ok').catch(() => {});
+      await this.prepare();
+    }
+
+    await tapId(this.serial, 'voucher-undo');
+    const back = await this.becomes(left, (v) => v === '10000');
+    this.check('voucher: taken back', back.ok, back.value);
+    await waitForId(this.serial, 'voucher-bill', { timeout: 30000 });
+    await tapId(this.serial, 'voucher-bill');
+    typeText(this.serial, '120');
+    await this.hideKeyboard();
+    await tapId(this.serial, 'voucher-redeem');
+    await waitForId(this.serial, 'voucher-redeemed', { timeout: 30000 });
+    const rest = visibleText(await this.nodes()).join(' | ');
+    this.check('voucher: a higher bill says what is still to pay', /100\s€ eingelöst/.test(rest) && /Noch 20\s€ zu bezahlen/.test(rest) && left() === '0', rest);
+    await this.shot('gutschein-aufgebraucht', { settle: false });
+
+    const log = adb(this.serial, ['logcat', '-d', '-s', 'ReactNativeJS:V'], { allowFail: true });
+    this.check('voucher: the code is in no log of the app', !new RegExp(code.match(/.{4}/g).join('-?'), 'i').test(log));
+    await tapId(this.serial, 'checkin-finish');
+    await sleep(1000);
+  },
+
+  async door() {
+    const restaurantId = sql(`select id from restaurants where slug = '${this.slug()}'`)[0];
+    sql(`delete from guest_payments where subject_type = 'signup' and subject_id in (select id from event_signups where email like '%@${DOMAIN}')`);
+    sql(`delete from events where restaurant_id = '${restaurantId}' and slug = 'host-flow'`);
+    const event = sql(
+      `insert into events (restaurant_id, title, slug, starts_at, ends_at, published, signup_enabled)
+       values ('${restaurantId}', 'Weinabend', 'host-flow', now() + interval '1 hour', now() + interval '5 hours', true, true) returning id`,
+    )[0];
+    const signUp = (first, last, party) =>
+      sql(
+        `insert into event_signups (event_id, first_name, last_name, email, party_size, status)
+         values ('${event}', '${first}', '${last}', '${first.toLowerCase()}@${DOMAIN}', ${party}, 'confirmed') returning id`,
+      )[0];
+    // lib/tickets/code.ts in web, with the key of its test server.
+    const { testServerEnv } = await import('../../web/scripts/test-env.mjs');
+    const key = createHmac('sha256', testServerEnv().AUTH_SECRET).update('platzeo:ticket:v1').digest();
+    const codeOf = (signup) => {
+      const id = Buffer.from(signup.replace(/-/g, ''), 'hex');
+      return ['PZ1', id.toString('base64url'), createHmac('sha256', key).update(id).digest().subarray(0, 12).toString('base64url')].join('.');
+    };
+    const lena = signUp('Lena', 'Kommt', 3);
+    const paul = signUp('Paul', 'Erstattet', 2);
+    sql(
+      `insert into guest_payments (restaurant_id, account_id, kind, subject_type, subject_id, amount, taken, paid, refunded, status, settled_at)
+       select '${restaurantId}', a.id, 'ticket', 'signup', '${paul}', 9000, 9000, 9000, 9000, 'paid', now()
+       from payment_accounts a where a.idempotency_key = 'host-flow'`,
+    );
+    const arrived = () => sql(`select arrived_at is not null from event_signups where id = '${lena}'`)[0];
+
+    await this.ensureDashboard();
+    await this.tapIdScrolling('quick-scan', 'dashboard-scroll');
+    const title = async () => (await waitForId(this.serial, 'ticket-title', { timeout: 30000 }).catch(() => null))?.text ?? '';
+    await this.enterCode(codeOf(lena));
+    let said = await title();
+    const seen = visibleText(await this.nodes()).join(' | ');
+    this.check('door: the guest is there, with name and number', said === 'Ist da' && /Lena Kommt, 3 Personen/.test(seen) && arrived() === 't', `${said}; ${seen}`);
+    await this.shot('einlass', { settle: false });
+    await tapId(this.serial, 'checkin-again');
+    await this.enterCode(codeOf(lena));
+    said = await title();
+    this.check('door: the same code a second time says since when', /^Schon da seit \d\d:\d\d Uhr$/.test(said), said);
+    await tapId(this.serial, 'checkin-again');
+    await this.enterCode(codeOf(paul));
+    said = await title();
+    const why = visibleText(await this.nodes()).join(' | ');
+    this.check('door: a ticket whose money went back is refused with the reason', said === 'Geld zurückgegeben' && /ging an den Gast zurück/.test(why), `${said}; ${why}`);
+    await this.shot('einlass-erstattet', { settle: false });
+    await tapId(this.serial, 'checkin-finish');
+    await sleep(1000);
+  },
+
   // ── The day ──────────────────────────────────────────────────────
 
   async dayfacts() {
@@ -627,7 +783,7 @@ export const hostFlows = {
   async host() {
     await this.world();
     // One flow that fails does not take the others with it.
-    for (const flow of ['conflict', 'waiting', 'waitlist', 'phoneform', 'deposit', 'dayfacts', 'offline', 'evening']) {
+    for (const flow of ['conflict', 'waiting', 'waitlist', 'phoneform', 'deposit', 'voucher', 'door', 'dayfacts', 'offline', 'evening']) {
       try {
         await this[flow]();
       } catch (err) {
@@ -639,4 +795,4 @@ export const hostFlows = {
   },
 };
 
-export const HOST_FLOW_NAMES = ['world', 'conflict', 'waiting', 'waitlist', 'phoneform', 'deposit', 'dayfacts', 'offline', 'evening', 'host'];
+export const HOST_FLOW_NAMES = ['world', 'conflict', 'waiting', 'waitlist', 'phoneform', 'deposit', 'voucher', 'door', 'dayfacts', 'offline', 'evening', 'host'];

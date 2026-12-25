@@ -350,8 +350,8 @@ export default function ActivitiesScreen() {
               title="Noch keine Aktivitäten angelegt"
               hint={
                 mayManage
-                  ? 'Legen Sie hier oder im Platzeo-Dashboard an, was Gäste buchen können, etwa einen Billardtisch.'
-                  : 'Aktivitäten richten Sie im Platzeo-Dashboard im Browser ein. Danach erscheinen sie hier.'
+                  ? 'Legen Sie hier oder in Platzeo im Browser an, was Gäste buchen können, etwa einen Billardtisch.'
+                  : 'Aktivitäten richten Sie in Platzeo im Browser ein. Danach erscheinen sie hier.'
               }
               action={
                 mayManage ? (

@@ -7,7 +7,7 @@ name: Emulators
 #   gh workflow run emulator.yml --ref <branch> -f flows="world evening conflict"
 #
 # or push the branch to emulator/<name>: then every flow of e2e/flows-host.mjs
-# runs, in three parts next to each other.
+# runs, in four parts next to each other.
 #
 # The debug app only holds native code, the JavaScript comes from Metro. So it
 # is built again only when a dependency, app.json or a plugin changes, and the
@@ -19,7 +19,7 @@ on:
       flows:
         description: "Flows of e2e/flows.mjs and their options, like \"world evening\". A semicolon starts another emulator next to it"
         type: string
-        default: world conflict waiting; world waitlist phoneform deposit; world dayfacts offline evening
+        default: world conflict waiting; world waitlist phoneform deposit; world dayfacts offline evening; world voucher door
       commands:
         description: "After them: other scripts of e2e/, one per line without the device, like \"flows-s4.mjs drag\""
         type: string
@@ -127,7 +127,7 @@ jobs:
     steps:
       - id: parts
         env:
-          FLOWS: ${{ inputs.flows || 'world conflict waiting; world waitlist phoneform deposit; world dayfacts offline evening' }}
+          FLOWS: ${{ inputs.flows || 'world conflict waiting; world waitlist phoneform deposit; world dayfacts offline evening; world voucher door' }}
           DEVICES: ${{ inputs.devices || 'phone tablet' }}
         run: |
           node -e '

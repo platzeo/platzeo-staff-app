@@ -75,7 +75,19 @@ export interface Contract {
       A.UpcomingReservation[] | { reservations?: A.UpcomingReservation[]; total?: number; openRequests?: number }
     >
   >;
-  answerChangeRequest: None<Reads<'POST /api/admin/reservations/[id]/change-request', { status: string }>>;
+  answerChangeRequest: None<
+    Reads<'POST /api/admin/reservations/[id]/change-request', { status: string; waitingFor?: A.Reservation['waitingFor'] }>
+  >;
+  me: None<Reads<'GET /api/admin/me', { vouchers?: 'none' | 'past' | 'live' }>>;
+  lookUpVoucher: None<Reads<'POST /api/admin/vouchers/lookup', A.VoucherAtTill>>;
+  redeemVoucher: None<Reads<'POST /api/admin/vouchers/redeem', A.VoucherRedeemed>>;
+  redeemVoucherBody: None<
+    Sends<'POST /api/admin/vouchers/redeem', { code: string; bill: number; actionId: string; acceptExpired?: boolean }>
+  >;
+  undoRedemptionBody: None<Sends<'DELETE /api/admin/vouchers/redeem', { entry: number }>>;
+  checkInTicket: None<
+    Reads<'POST /api/admin/events/check-in', A.TicketFacts & { already: string | null; payment: string | null }>
+  >;
   answerChangeRequestBody: None<Sends<'POST /api/admin/reservations/[id]/change-request', { answer: 'accept' | 'decline' }>>;
   acceptOffer: None<Reads<'POST /api/admin/reservations/[id]/accept-offer', { id: string }>>;
   markDeducted: None<Reads<'POST /api/admin/reservations/[id]/payment', { payment: A.PaymentBrief | null }>>;

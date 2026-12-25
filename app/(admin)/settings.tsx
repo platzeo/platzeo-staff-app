@@ -220,8 +220,8 @@ export default function SettingsScreen() {
           ))}
           <Text style={styles.note}>
             {device?.permissions
-              ? 'Die Rechte dieses Geräts wurden beim Koppeln eingeschränkt. Ihre Restaurantleitung kann sie im Dashboard unter „Geräte“ ändern.'
-              : 'Die Rechte folgen Ihrer Rolle im Restaurant. Ihre Restaurantleitung kann sie im Dashboard ändern.'}
+              ? 'Die Rechte dieses Geräts wurden beim Koppeln eingeschränkt. Ihre Restaurantleitung kann sie in Platzeo im Browser unter „Team-App“ ändern.'
+              : 'Die Rechte folgen Ihrer Rolle im Restaurant. Ihre Restaurantleitung kann sie in Platzeo im Browser ändern.'}
           </Text>
         </>
       ),
@@ -236,7 +236,7 @@ export default function SettingsScreen() {
           <Text style={styles.note}>
             Die Sitzung gilt 365 Tage ab der Anmeldung mit dem QR-Code. Ohne Verbindung zum Server
             endet sie nach 24 Stunden. Eine automatische Abmeldung bei Inaktivität gibt es nicht. Ihre
-            Restaurantleitung kann dieses Gerät jederzeit im Dashboard sperren.
+            Restaurantleitung kann dieses Gerät jederzeit in Platzeo im Browser sperren.
           </Text>
         </>
       ),
@@ -529,7 +529,7 @@ function PushSettings() {
           Dieses Gerät erhält keine Benachrichtigungen, weil es keine Reservierungen sehen darf.
         </Text>
         <Text style={styles.note}>
-          Ihre Restaurantleitung kann die Rechte dieses Geräts im Dashboard unter „Geräte“ ändern.
+          Ihre Restaurantleitung kann die Rechte dieses Geräts in Platzeo im Browser unter „Team-App“ ändern.
         </Text>
       </>
     );

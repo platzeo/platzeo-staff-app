@@ -38,6 +38,11 @@ Part of Platzeo. The overview of all repositories is in
 - **Two devices** (`lib/reservation-changes.ts`): every change carries the
   `revision` that was on the screen. When a colleague was faster, the app
   says what is different and the host decides. Nothing typed is lost.
+- **One scanner for every code** (`app/guest-checkin.tsx`): a reservation, a
+  loyalty card, a gift voucher (`components/checkin/voucher-till.tsx`) or a
+  ticket at the door of an event. The code of a voucher is money: it goes to
+  the server in a body, never in an address or a log. A redemption carries an
+  id, so a tap repeated after a lost answer takes the amount once.
 - **Without a connection** (`lib/day-cache.ts`): today's reservations stay
   readable, with the time they are from, for at most 24 hours. A change says
   that it was not saved.

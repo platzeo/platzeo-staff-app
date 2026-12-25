@@ -4,8 +4,6 @@ Only what is still open. What was built is in the git history.
 
 ## Waits for something else
 
-- [ ] **Gift vouchers**: scan or type a code, see what is left, redeem in
-      part. Waits for the vouchers on platzeo-web's master.
 - [ ] **Login link of the dashboard**: it still prints `platzeo-staff://`,
       which old installs claim too. The app reads `com.platzeo.staff://` as
       well. Switch the server once the new app is on the tablets

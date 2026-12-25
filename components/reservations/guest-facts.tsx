@@ -5,7 +5,7 @@
  */
 import { StyleSheet, Text, View } from 'react-native';
 import { Star, UserX, WheatOff, type LucideIcon } from 'lucide-react-native';
-import { api, type FoundGuest, type ReservationGuest } from '../../lib/api';
+import { api, type FoundGuest, type ReservationGuest, type Restaurant } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
 import { formatDateLong } from '../../lib/dates';
 import { PERMISSION } from '../../lib/permissions';
@@ -44,24 +44,27 @@ export function guestSigns(guest: Known | null | undefined, warnAfter: number): 
 }
 
 // Every list asks; one answer per restaurant is enough until the app starts again.
-const warnAfterOf = new Map<string, Promise<number>>();
+const rulesOf = new Map<string, Promise<Restaurant>>();
 
-/** From how many no-shows on staff are warned: the setting of the restaurant. */
-export function useNoShowWarnAfter(): number {
+/** The settings of the restaurant that decide what a host is told. */
+export function useRestaurantRules(): Restaurant | undefined {
   const { can, restaurant } = useAuth();
   const id = restaurant?.id ?? '';
   const query = useQuery(
     () => {
-      const known = warnAfterOf.get(id) ?? api.restaurant().then((r) => r.noShowWarnAfter ?? 2);
-      warnAfterOf.set(id, known);
-      known.catch(() => warnAfterOf.delete(id));
+      const known = rulesOf.get(id) ?? api.restaurant();
+      rulesOf.set(id, known);
+      known.catch(() => rulesOf.delete(id));
       return known;
     },
     [id],
     { enabled: can(PERMISSION.settingsRead) },
   );
-  return query.data ?? 2;
+  return query.data;
 }
+
+/** From how many no-shows on staff are warned. */
+export const useNoShowWarnAfter = (): number => useRestaurantRules()?.noShowWarnAfter ?? 2;
 
 /**
  * The signs and how often the guest was here. `full` adds the last visit and

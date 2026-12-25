@@ -36,6 +36,11 @@ export const PERMISSION = {
   loyaltyScan: 'loyalty.scan',
   loyaltyStamp: 'loyalty.stamp',
   loyaltyRedeem: 'loyalty.redeem',
+  vouchersRedeem: 'vouchers.redeem',
+  /** The books of the vouchers; decides whether they stay in the menu once nobody holds one any more. */
+  vouchersRead: 'vouchers.read',
+  /** Mark guests of an event as there. */
+  eventsCheckIn: 'events.signups.manage',
   settingsRead: 'settings.read',
 } as const;
 
@@ -51,6 +56,10 @@ export function has(granted: readonly string[] | null | undefined, key: string):
   return granted.includes(key);
 }
 
+/** A device that may do something with at least one kind of code. */
+export const mayScanCodes = (can: (key: string) => boolean): boolean =>
+  [PERMISSION.loyaltyScan, PERMISSION.reservationsStatus, PERMISSION.vouchersRedeem, PERMISSION.eventsCheckIn].some(can);
+
 /** What a refused permission means in words, for the message after a 403. */
 const REFUSED: Record<string, string> = {
   'reservations.read': 'Dieses Gerät darf keine Reservierungen ansehen.',
@@ -61,7 +70,7 @@ const REFUSED: Record<string, string> = {
   'reservations.cancel': 'Dieses Gerät darf keine Reservierungen absagen.',
   'tables.read': 'Dieses Gerät darf die Tische nicht ansehen.',
   'tables.set_status': 'Dieses Gerät darf den Tischstatus nicht ändern.',
-  'tables.manage': 'Tische werden im Platzeo-Dashboard bearbeitet, nicht in der App.',
+  'tables.manage': 'Tische werden in Platzeo im Browser bearbeitet, nicht in der App.',
   'guests.read': 'Dieses Gerät darf keine Gästedaten ansehen.',
   'guests.update': 'Dieses Gerät darf Gästedaten nicht ändern.',
   'resources.read': 'Dieses Gerät darf die Aktivitäten nicht ansehen.',
@@ -72,9 +81,11 @@ const REFUSED: Record<string, string> = {
   'loyalty.scan': 'Dieses Gerät darf keine Treuekarten scannen.',
   'loyalty.stamp': 'Dieses Gerät darf keine Stempel oder Punkte gutschreiben.',
   'loyalty.redeem': 'Dieses Gerät darf keine Belohnungen einlösen.',
+  'vouchers.redeem': 'Dieses Gerät darf keine Gutscheine einlösen.',
+  'events.signups.manage': 'Dieses Gerät darf Gäste von Veranstaltungen nicht einlassen.',
 };
 
-const ASK_MANAGER = 'Ihre Restaurantleitung kann das im Dashboard unter „Geräte“ ändern.';
+const ASK_MANAGER = 'Ihre Restaurantleitung kann das in Platzeo im Browser unter „Team-App“ ändern.';
 
 /**
  * German sentence for a 403 FORBIDDEN answer. `permission` is what the
@@ -124,6 +135,8 @@ export function describePermissions(granted: readonly string[] | null | undefine
         can(PERMISSION.loyaltyRedeem) && 'Belohnungen einlösen',
       ]),
     },
+    { label: 'Gutscheine', value: list([can(PERMISSION.vouchersRedeem) && 'einlösen']) },
+    { label: 'Veranstaltungen', value: list([can(PERMISSION.eventsCheckIn) && 'Gäste einlassen']) },
     {
       label: 'Aktivitäten',
       value: list([

@@ -36,13 +36,13 @@ import { samePhone } from '../../lib/guest-text';
 import { haptics } from '../../lib/haptics';
 import { paymentWords } from '../../lib/payment-words';
 import { PERMISSION } from '../../lib/permissions';
-import { useReservationActions, wayBack } from '../../lib/reservation-actions';
+import { useReservationActions, waitsForPayment, wayBack } from '../../lib/reservation-actions';
 import { colorStatus, stateLabel, waitingFor, waitingSentence } from '../../lib/reservation-state';
 import { toast } from '../../lib/toast';
 import { formatDateFull, formatDateRelative, formatTime } from '../../lib/dates';
 import { fonts, fontSize, reservationStatusColor, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
-import { GuestFacts, useNoShowWarnAfter } from './guest-facts';
+import { GuestFacts, useRestaurantRules } from './guest-facts';
 
 interface ReservationDetailSheetProps {
   reservationId: string | null;
@@ -73,7 +73,8 @@ export function ReservationDetailSheet({
   const working = actions.working?.status ?? null;
   const { can, restaurant } = useAuth();
   const restaurantId = restaurant?.id ?? '';
-  const warnAfter = useNoShowWarnAfter();
+  const rules = useRestaurantRules();
+  const warnAfter = rules?.noShowWarnAfter ?? 2;
   const [editing, setEditing] = useState(false);
   /** An answer to the guest or a deposit is on its way. */
   const [busy, setBusy] = useState<string | null>(null);
@@ -159,12 +160,12 @@ export function ReservationDetailSheet({
   };
 
   /** Send one of the answers below; every screen reads the reservation again. */
-  async function send(what: string, action: () => Promise<unknown>, done: string) {
+  async function send<T>(what: string, action: () => Promise<T>, done: string | ((answer: T) => string)) {
     setBusy(what);
     try {
-      await action();
+      const answer = await action();
       haptics.success();
-      toast.success(done);
+      toast.success(typeof done === 'string' ? done : done(answer));
     } catch (e) {
       haptics.warning();
       toast.error(messageFor(e, 'Die Änderung konnte nicht gespeichert werden.'));
@@ -184,6 +185,14 @@ export function ReservationDetailSheet({
 
   const wish = reservation?.changeRequest ?? null;
   const payment = reservation?.payment ?? null;
+  // As the server decides it with the yes (web/lib/payments/after-yes.ts).
+  const asksPayment =
+    !!wish &&
+    rules?.guestPayments === 'ready' &&
+    !!rules.guaranteeMode &&
+    rules.guaranteeMode !== 'off' &&
+    wish.partySize >= (rules.guaranteeFromPartySize ?? Infinity) &&
+    (!payment || payment.state === 'missing' || payment.state === 'released');
   const waiting = reservation ? waitingSentence(reservation) : null;
 
   const name = reservation
@@ -282,6 +291,7 @@ export function ReservationDetailSheet({
                   {`${formatDateFull(wish.date)}, ${formatTime(wish.time)} Uhr, ${partyLabel(wish.partySize)}`}
                 </Text>
                 {'.'}
+                {asksPayment ? ' Mit Ihrer Zusage bekommt der Gast den Link für Karte oder Anzahlung.' : ''}
               </Text>
               {can(PERMISSION.reservationsUpdate) ? (
                 <View style={styles.actionRow}>
@@ -295,7 +305,10 @@ export function ReservationDetailSheet({
                       void send(
                         'accept',
                         () => api.answerChangeRequest(reservation.id, 'accept'),
-                        'Reservierung geändert. Der Gast wurde per E-Mail informiert.',
+                        (answer) =>
+                          answer.waitingFor === 'payment'
+                            ? waitsForPayment(!!reservation.tableId)
+                            : 'Reservierung geändert. Der Gast wurde per E-Mail informiert.',
                       )
                     }
                   >

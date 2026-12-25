@@ -49,7 +49,7 @@ export default function ScanScreen() {
 
     const match = data.match(LOGIN_QR);
     if (!match) {
-      setProblem('Das ist kein Anmelde-Code von Platzeo. Bitte scannen Sie den Code aus dem Platzeo-Dashboard.');
+      setProblem('Das ist kein Anmelde-Code von Platzeo. Bitte scannen Sie den Code aus Platzeo im Browser.');
       return;
     }
 
@@ -76,7 +76,7 @@ export default function ScanScreen() {
 
       <ScanOverlay
         title="QR-Code scannen"
-        subtitle="Scannen Sie den Code aus dem Platzeo-Dashboard."
+        subtitle="Scannen Sie den Code aus Platzeo im Browser."
         onBack={back}
       >
         {processing ? (

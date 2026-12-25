@@ -7,11 +7,16 @@ import { StatusBar } from 'expo-status-bar';
 import { Check, Gift } from 'lucide-react-native';
 import { askAfterChange, changedMeanwhile } from '../lib/reservation-changes';
 import { waitingSentence, waitsForGuest } from '../lib/reservation-state';
-import { api, ApiError, guestName, LoyaltyReward, LoyaltyScanResult, Reservation, tableLabel } from '../lib/api';
+import { api, ApiError, guestName, LoyaltyReward, LoyaltyScanResult, Reservation, tableLabel, TicketFacts, VoucherAtTill } from '../lib/api';
+import { TicketCard, type TicketOutcome } from '../components/checkin/ticket-card';
+import { VoucherTill } from '../components/checkin/voucher-till';
+import { useVouchersShown } from '../lib/use-vouchers';
+import { readTicketCode, readVoucherCode } from '../lib/voucher-code';
 import { useAuth } from '../lib/auth-context';
 import { messageFor, MESSAGES } from '../lib/errors';
 import { appEvents } from '../lib/events';
 import { haptics } from '../lib/haptics';
+import { useKeyboardOverlap } from '../lib/keyboard';
 import { PERMISSION, refusedMessage } from '../lib/permissions';
 import { toast } from '../lib/toast';
 import { useQuery } from '../lib/use-query';
@@ -50,6 +55,8 @@ function extractLoyaltyToken(data: string): string | null {
 /** What the last code led to. The camera pauses while one of these shows. */
 type Outcome =
   | { kind: 'loyalty'; data: LoyaltyScanResult }
+  | { kind: 'voucher'; voucher: VoucherAtTill }
+  | { kind: 'ticket'; ticket: TicketOutcome }
   | { kind: 'seat'; reservation: Reservation }
   | { kind: 'done'; text: string }
   | { kind: 'problem'; text: string };
@@ -69,6 +76,19 @@ export default function GuestCheckinScreen() {
   const { can } = useAuth();
   const insets = useSafeAreaInsets();
   const maySeat = can(PERMISSION.reservationsStatus);
+  const vouchersShown = useVouchersShown();
+  /** What this device can read, for the words around the camera. */
+  const kinds = [
+    maySeat || can(PERMISSION.reservationsRead) ? 'Reservierung' : '',
+    can(PERMISSION.loyaltyScan) ? 'Treuekarte' : '',
+    vouchersShown ? 'Gutschein' : '',
+    can(PERMISSION.eventsCheckIn) ? 'Veranstaltung' : '',
+  ].filter(Boolean);
+  const kindsText = kinds.length > 1 ? `${kinds.slice(0, -1).join(', ')} oder ${kinds[kinds.length - 1]}` : (kinds[0] ?? 'Reservierung');
+  const [ticketWorking, setTicketWorking] = useState(false);
+  // The amount of the bill is typed on this screen: its button stays above the keyboard.
+  const [rootHeight, setRootHeight] = useState(0);
+  const keyboardOverlap = useKeyboardOverlap(rootHeight);
   const [permission, requestPermission] = useCameraPermissions();
   const [processing, setProcessing] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -108,13 +128,57 @@ export default function GuestCheckinScreen() {
     }
   }
 
+  async function checkIn(code: string, undo = false) {
+    // A device without the right is told so instead of "unknown code".
+    if (!can(PERMISSION.eventsCheckIn)) {
+      setOutcome({ kind: 'problem', text: refusedMessage(PERMISSION.eventsCheckIn) ?? MESSAGES.forbidden });
+      return;
+    }
+    setTicketWorking(true);
+    try {
+      const { already, payment, ...facts } = await api.checkInTicket(code, undo);
+      if (undo) {
+        toast.success('Zurückgenommen.');
+        return reset();
+      }
+      if (already) haptics.warning();
+      else haptics.success();
+      setOutcome({ kind: 'ticket', ticket: { ok: true, code, facts, already, payment } });
+    } catch (e) {
+      haptics.warning();
+      const body = e instanceof ApiError ? e.body : null;
+      const refused = e instanceof ApiError && !!e.code?.startsWith('TICKET_');
+      if (undo || !refused) {
+        toast.error(messageFor(e, 'Der Code konnte nicht geprüft werden.'));
+        return undo ? undefined : reset();
+      }
+      setOutcome({
+        kind: 'ticket',
+        ticket: { ok: false, reason: e.code, message: e.message, facts: body?.signup ? (body as unknown as TicketFacts) : null },
+      });
+    } finally {
+      setTicketWorking(false);
+    }
+  }
+
   async function handleCode(data: string) {
     if (processing || outcome) return;
     setProcessing(true);
 
     const resId = extractReservationId(data);
+    const ticket = readTicketCode(data);
+    const voucher = readVoucherCode(data);
 
     try {
+      if (ticket) return await checkIn(ticket);
+      if (voucher && vouchersShown !== false) {
+        setOutcome({ kind: 'voucher', voucher: await api.lookUpVoucher(voucher) });
+        return;
+      }
+      if (voucher && !can(PERMISSION.vouchersRedeem)) {
+        setOutcome({ kind: 'problem', text: refusedMessage(PERMISSION.vouchersRedeem) ?? MESSAGES.forbidden });
+        return;
+      }
       if (resId) {
         try {
           const r = await api.reservation(resId);
@@ -130,7 +194,7 @@ export default function GuestCheckinScreen() {
       if (!matched) {
         setOutcome({
           kind: 'problem',
-          text: 'Dieser Code gehört weder zu einer Reservierung noch zu einer Treuekarte dieses Restaurants.',
+          text: 'Diesen Code kennt dieses Restaurant nicht.',
         });
       }
     } catch (e) {
@@ -206,7 +270,7 @@ export default function GuestCheckinScreen() {
       visible={manualOpen}
       onClose={() => setManualOpen(false)}
       title="Code eingeben"
-      subtitle="Geben Sie den Code der Reservierung oder der Treuekarte ein."
+      subtitle={kindsText}
       testID="checkin-manual-sheet"
       footer={
         <Button onPress={submitManual} fullWidth size="lg" disabled={!manualCode.trim()} testID="checkin-manual-submit">
@@ -245,6 +309,16 @@ export default function GuestCheckinScreen() {
         onReplaced={(fresh) =>
           setOutcome((prev) => (prev && prev.kind === 'loyalty' ? { kind: 'loyalty', data: fresh } : prev))
         }
+      />
+    ) : outcome.kind === 'voucher' ? (
+      <VoucherTill voucher={outcome.voucher} onDone={back} onAgain={reset} />
+    ) : outcome.kind === 'ticket' ? (
+      <TicketCard
+        ticket={outcome.ticket}
+        working={ticketWorking}
+        onUndo={(code) => void checkIn(code, true)}
+        onAgain={reset}
+        onDone={back}
       />
     ) : outcome.kind === 'seat' ? (
       <View style={styles.card} testID="checkin-seat">
@@ -296,19 +370,20 @@ export default function GuestCheckinScreen() {
     </View>
   ) : null;
 
-  // A loyalty card has the whole screen and scrolls. Under the scan window
+  // A loyalty card and a voucher have the whole screen and scroll. Under the scan window
   // there is room for a question and two buttons, not for a list of rewards:
   // there the rows were squeezed into a narrow column and lay on top of each
   // other. The camera is not needed until "Weiterer Code".
-  if (outcome?.kind === 'loyalty') {
+  if (outcome?.kind === 'loyalty' || outcome?.kind === 'voucher') {
     return (
       // The status bar's height is outside the scrolling area, so a scrolled
       // card ends below the clock instead of running through it (S2P2-01).
       <View
         style={[
           styles.noCamera,
-          { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right },
+          { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right, paddingBottom: keyboardOverlap },
         ]}
+        onLayout={(e) => setRootHeight(e.nativeEvent.layout.height)}
       >
         <ScrollView
           contentContainerStyle={[
@@ -344,7 +419,7 @@ export default function GuestCheckinScreen() {
           <View style={styles.noCameraPanel}>{panel}</View>
         ) : (
           <CameraPermission
-            text="Die Kamera wird benötigt, um den QR-Code einer Reservierung oder Treuekarte zu scannen. Sie können den Code auch eintippen."
+            text="Die Kamera wird benötigt, um den QR-Code eines Gastes zu scannen. Sie können den Code auch eintippen."
             onAllow={requestPermission}
             onBack={back}
             extra={manualButton}
@@ -367,7 +442,7 @@ export default function GuestCheckinScreen() {
         onBarcodeScanned={processing || outcome || manualOpen ? undefined : ({ data }) => handleCode(data)}
       />
 
-      <ScanOverlay title="QR-Code scannen" subtitle="Reservierung oder Treuekarte" onBack={back}>
+      <ScanOverlay title="QR-Code scannen" subtitle={kindsText} onBack={back}>
         {panel ?? (
           <View style={styles.idle}>
             <ScanHint>Halten Sie die Kamera auf den QR-Code.</ScanHint>
