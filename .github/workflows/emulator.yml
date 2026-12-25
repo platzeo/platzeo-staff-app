@@ -6,8 +6,8 @@ name: Emulators
 #
 #   gh workflow run emulator.yml --ref <branch> -f flows="world evening conflict"
 #
-# or push the branch to emulator/<name>: then the flow `host` runs, which is
-# every one of e2e/flows-host.mjs.
+# or push the branch to emulator/<name>: then every flow of e2e/flows-host.mjs
+# runs, in three parts next to each other.
 #
 # The debug app only holds native code, the JavaScript comes from Metro. So it
 # is built again only when a dependency, app.json or a plugin changes, and the
@@ -17,9 +17,9 @@ on:
   workflow_dispatch:
     inputs:
       flows:
-        description: "Flows of e2e/flows.mjs and their options, like \"world evening\""
+        description: "Flows of e2e/flows.mjs and their options, like \"world evening\". A semicolon starts another emulator next to it"
         type: string
-        default: host
+        default: world conflict waiting; world waitlist phoneform deposit; world dayfacts offline evening
       commands:
         description: "After them: other scripts of e2e/, one per line without the device, like \"flows-s4.mjs drag\""
         type: string
@@ -120,14 +120,32 @@ jobs:
           node scripts/local.mjs up
           node scripts/test-server.mjs build
 
-  flows:
-    needs: [app, web]
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
+    steps:
+      - id: parts
+        env:
+          FLOWS: ${{ inputs.flows || 'world conflict waiting; world waitlist phoneform deposit; world dayfacts offline evening' }}
+          DEVICES: ${{ inputs.devices || 'phone tablet' }}
+        run: |
+          node -e '
+            const flows = process.env.FLOWS.split(";").map((f) => f.trim()).filter(Boolean);
+            const parts = process.env.DEVICES.split(" ").flatMap((device) =>
+              flows.map((flows, i) => ({ device, part: i + 1, flows })));
+            console.log(`parts=${JSON.stringify(parts)}`);
+          ' >> "$GITHUB_OUTPUT"
+
+  flows:
+    name: ${{ matrix.device }} ${{ matrix.part }}
+    needs: [app, web, plan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        device: ${{ fromJSON(inputs.devices == 'phone' && '["phone"]' || inputs.devices == 'tablet' && '["tablet"]' || '["phone","tablet"]') }}
+        include: ${{ fromJSON(needs.plan.outputs.parts) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -196,11 +214,10 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           DEVICE: ${{ matrix.device }}
-          FLOWS: ${{ inputs.flows || 'host' }}
-          COMMANDS: ${{ inputs.commands }}
+          FLOWS: ${{ matrix.flows }}
+          COMMANDS: ${{ matrix.part == 1 && inputs.commands || '' }}
           STAFF_E2E_DB: platzeo_test
           STAFF_E2E_TARGET_PORT: "3200"
-          STAFF_E2E_WAIT_FACTOR: "2"
         with:
           api-level: 34
           target: google_apis
@@ -217,7 +234,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: screenshots-${{ matrix.device }}
+          name: screenshots-${{ matrix.device }}-${{ matrix.part }}
           path: staff/e2e/screenshots/
           retention-days: 14
           if-no-files-found: ignore
@@ -226,7 +243,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: logs-${{ matrix.device }}
+          name: logs-${{ matrix.device }}-${{ matrix.part }}
           include-hidden-files: true
           path: |
             ${{ runner.temp }}/metro.log

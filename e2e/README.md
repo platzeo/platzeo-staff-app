@@ -11,17 +11,20 @@ platzeo-web's local stack with the seed world, boots a phone (Pixel 7) and a
 tablet (Pixel Tablet, both Android 14) and runs flows on them:
 
 ```sh
-gh workflow run emulator.yml --ref <branch>                               # the flow `host`
+gh workflow run emulator.yml --ref <branch>                               # the flows of flows-host.mjs, in three parts
 gh workflow run emulator.yml --ref <branch> -f flows="world offline" -f devices=phone
 gh workflow run emulator.yml --ref <branch> -f flows="tabs plan" -f commands="flows-s4.mjs drag"
 git push origin HEAD:emulator/<name>                                      # the same as the first line
-gh run download <id> -n screenshots-tablet
+gh run download <id> -p 'screenshots-*'
 ```
+
+A semicolon between flows starts another emulator next to the first, so long
+lists finish sooner. Every part begins with a fresh database.
 
 The debug app is cached until a dependency, `app.json`, a plugin or an asset
 changes, the web app until platzeo-web's master moves. With both in the cache
 a run takes as long as its flows and about five minutes. The logs of the app
-(`logcat.txt`), Metro and the server are in the artifact `logs-<device>`.
+(`logcat.txt`), Metro and the server are in the artifact `logs-<device>-<part>`.
 
 The rest of this file is about running the same by hand.
 
