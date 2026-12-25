@@ -37,9 +37,14 @@ if (!list) throw new Error('scripts/staff-api-types.mjs of web has no ROUTES lis
 const missing = MORE_ROUTES.filter((route) => !list.includes(`"${route}"`));
 const extended = list.replace(/\n\];$/, `\n${missing.map((route) => `  ${JSON.stringify(route)},`).join('\n')}\n];`);
 
+// The generator prints a list of two shapes as `{…} | {…}[]`, without the
+// brackets around the shapes. Until that is mended there, it is here.
+const listRule = '/[|&{]/.test(s) && !s.startsWith("{")';
+const listRuleMended = '/[|&{]/.test(s) && (!s.startsWith("{") || el.isUnion())';
+
 // Next to the original: it finds its repository from its own place.
 const script = join(web, 'scripts', 'staff-api-types.app.mjs');
-writeFileSync(script, source.replace(list, extended));
+writeFileSync(script, source.replace(list, extended).replace(listRule, listRuleMended));
 try {
   const run = spawnSync(process.execPath, [script, '--out', out, ...(args.includes('--check') ? ['--check'] : [])], {
     cwd: web,

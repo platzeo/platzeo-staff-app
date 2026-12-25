@@ -7,6 +7,7 @@
 // Checks:       back, rotation, states, theme, writes,
 //               twopane, roles, forbidden, swipe, deeplink, prefs, handover,
 //               session, signout (flows-r2.mjs)
+//               host, and each of its parts alone (flows-host.mjs)
 // Everything:   all (prepare, launch, login if needed, screens)
 //
 // Options:
@@ -63,6 +64,7 @@ import {
 } from './adb.mjs';
 import { mintToken } from './mint-token.mjs';
 import { applyR2Options, r2Flows, R2_FLOW_NAMES } from './flows-r2.mjs';
+import { hostFlows, HOST_FLOW_NAMES } from './flows-host.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 // The same factor as the helpers in adb.mjs, for the flows' own waits.
@@ -89,6 +91,7 @@ const FLOWS = [
   'tabs', 'more', 'plan', 'sheets', 'screens', 'matrix',
   'back', 'rotation', 'states', 'theme', 'writes', 'all',
   ...R2_FLOW_NAMES,
+  ...HOST_FLOW_NAMES,
 ];
 
 const LOGIN_MARKER = 'Mit QR-Code anmelden';
@@ -511,6 +514,8 @@ class Run {
     await this.shot('neue-reservierung-uhrzeit');
     await tapId(this.serial, 'new-reservation-time');
     // The keyboard must not cover the field that is being typed into.
+    await this.tapIdScrolling('form-more', await this.paneScroll('new-reservation-sheet'));
+    await sleep(700);
     await this.tapIdScrolling('field-notes', await this.paneScroll('new-reservation-sheet'));
     await sleep(1500);
     typeText(this.serial, 'Fensterplatz');
@@ -1040,16 +1045,10 @@ class Run {
     await tapId(this.serial, 'new-reservation-time');
     await sleep(600);
     await tapId(this.serial, 'party-4');
-    for (const [id, value] of [
-      ['field-first-name', 'Testgast'],
-      ['field-last-name', `E2E-${stamp}`],
-      ['field-email', `e2e-${stamp}@example.com`],
-    ]) {
-      await this.tapIdScrolling(id, await this.paneScroll('new-reservation-sheet'));
-      await sleep(600);
-      typeText(this.serial, value);
-      await sleep(400);
-    }
+    await this.fill('new-reservation-sheet', 'field-guest', `Testgast E2E-${stamp}`);
+    await this.tapIdScrolling('form-more', await this.paneScroll('new-reservation-sheet'));
+    await sleep(700);
+    await this.fill('new-reservation-sheet', 'field-email', `e2e-${stamp}@example.com`);
     // Back goes to the keyboard first; without one it would close the form.
     if (keyboardTop(this.serial) != null) pressBack(this.serial);
     await sleep(600);
@@ -1264,6 +1263,8 @@ class Run {
 
 // The flows of round 2 live in flows-r2.mjs and use the helpers above.
 Object.assign(Run.prototype, r2Flows);
+// The host's evening of version 1.2: flows-host.mjs.
+Object.assign(Run.prototype, hostFlows);
 
 const opts = parseArgs(process.argv.slice(2));
 if (!opts.serial || !opts.flows.length) usage();

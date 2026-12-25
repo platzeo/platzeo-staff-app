@@ -4,10 +4,10 @@ name: Emulators
 # boots a phone and a tablet and runs flows of e2e/ on them. The screenshots
 # are kept as an artifact per device.
 #
-#   gh workflow run emulator.yml --ref <branch> -f flows="evening conflict"
+#   gh workflow run emulator.yml --ref <branch> -f flows="world evening conflict"
 #
-# or, for a branch whose workflow file is not on master yet, push it to
-# emulator/<name>: then every flow of e2e/flows-host.mjs runs.
+# or push the branch to emulator/<name>: then the flow `host` runs, which is
+# every one of e2e/flows-host.mjs.
 #
 # The debug app only holds native code, the JavaScript comes from Metro. So it
 # is built again only when a dependency, app.json or a plugin changes, and the
@@ -17,11 +17,11 @@ on:
   workflow_dispatch:
     inputs:
       flows:
-        description: "Flows of e2e/flows-host.mjs, like \"evening conflict\" (all: every one)"
+        description: "Flows of e2e/flows.mjs and their options, like \"world evening\""
         type: string
-        default: all
+        default: host
       commands:
-        description: "Instead of them: other flows, one per line without the device, like \"flows.mjs tabs\""
+        description: "After them: other scripts of e2e/, one per line without the device, like \"flows-s4.mjs drag\""
         type: string
         default: ""
       devices:
@@ -196,7 +196,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           DEVICE: ${{ matrix.device }}
-          FLOWS: ${{ inputs.flows || 'all' }}
+          FLOWS: ${{ inputs.flows || 'host' }}
           COMMANDS: ${{ inputs.commands }}
           STAFF_E2E_DB: platzeo_test
           STAFF_E2E_TARGET_PORT: "3200"

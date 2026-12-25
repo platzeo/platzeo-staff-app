@@ -598,7 +598,7 @@ export interface Guest {
 /** One guest with their visits and loyalty card (GET /api/admin/guests/:id). */
 export interface GuestDetail extends Omit<Guest, 'reservationCount'> {
   /** The guest's visits; without guest, request flags and table area. */
-  reservations: (Omit<Reservation, 'guest' | 'declined' | 'withdrawn' | 'table'> & {
+  reservations: (Omit<Reservation, 'guest' | 'declined' | 'withdrawn' | 'table' | 'payment' | 'changeRequest'> & {
     table: { id: string; name: string } | null;
   })[];
   loyaltyCard: {
@@ -629,7 +629,7 @@ export interface GuestDetail extends Omit<Guest, 'reservationCount'> {
 export type CreateReservationInput = BodyOf<'POST /api/admin/reservations'>;
 
 /** The answer to a new reservation: the row with its guest, no table object. */
-export type CreatedReservation = Omit<Reservation, 'table' | 'declined' | 'withdrawn'> & {
+export type CreatedReservation = Omit<Reservation, 'table' | 'declined' | 'withdrawn' | 'payment' | 'changeRequest'> & {
   /** The same entry came twice within seconds; this is the first one. */
   duplicate?: boolean;
 };
@@ -784,7 +784,7 @@ export interface ResourceBooking {
   status: ResourceBookingStatus;
   priceCents: number;
   notes: string | null;
-  source: 'online' | 'phone' | 'walkin' | 'google' | 'api';
+  source: 'online' | 'phone' | 'walkin' | 'google' | 'directory' | 'api';
   createdAt: string;
   updatedAt: string;
   resource: { id: string; name: string } | null;

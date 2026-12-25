@@ -4,7 +4,7 @@
 //   node e2e/fault-proxy.mjs            (stays in the foreground)
 //
 // It listens on 127.0.0.1:<STAFF_E2E_FAULT_PORT, default 13302> and forwards
-// to [::1]:<STAFF_E2E_TARGET_PORT, default 3000>. Point a device at it with
+// to localhost:<STAFF_E2E_TARGET_PORT, default 3000>. Point a device at it with
 //
 //   adb -s <serial> reverse tcp:3000 tcp:13302
 //
@@ -46,7 +46,7 @@ function record(req, outcome) {
 
 function forward(req, res, body, holdMs = 0) {
   const upstream = http.request(
-    { host: '::1', port: TARGET_PORT, method: req.method, path: req.url, headers: req.headers },
+    { host: 'localhost', port: TARGET_PORT, method: req.method, path: req.url, headers: req.headers },
     (up) => {
       const answer = () => {
         if (res.destroyed) return record(req, `server answered ${up.statusCode}, app had given up`);

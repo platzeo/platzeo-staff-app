@@ -62,8 +62,11 @@ export interface Contract {
   createReservationBody: None<Sends<'POST /api/admin/reservations', A.CreateReservationInput>>;
   reservation: None<Reads<'GET /api/admin/reservations/[id]', A.Reservation>>;
   updateReservation: None<
-    // The route builds `guestNotified` in a ternary, which widens it to a string.
-    Reads<'PATCH /api/admin/reservations/[id]', Omit<A.UpdatedReservation, 'guestNotified'> & { guestNotified?: string | null }>
+    // The route builds `guestNotified` in a ternary and `status` of an ended offer in a literal: both widen to a string.
+    Reads<
+      'PATCH /api/admin/reservations/[id]',
+      Omit<A.UpdatedReservation, 'guestNotified' | 'status'> & { guestNotified?: string | null; status: string }
+    >
   >;
   updateReservationBody: None<Sends<'PATCH /api/admin/reservations/[id]', A.UpdateReservationInput>>;
   upcoming: None<
