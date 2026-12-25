@@ -274,11 +274,13 @@ export function EditReservationModal({ reservation, visible, onClose, onSaved, s
         <View style={{ gap: spacing.md }}>
           {/* Next to the button: it says why nothing was saved, wherever the form is scrolled to. */}
           {meanwhile ? (
-            <Notice
-              title="Nicht gespeichert: inzwischen geändert"
-              lines={[...meanwhile, 'Ihre Eingaben sind noch da.']}
-              testID="changed-meanwhile"
-            />
+            <View style={styles.meanwhile}>
+              <Notice
+                title="Nicht gespeichert: inzwischen geändert"
+                lines={[...meanwhile, 'Ihre Eingaben sind noch da.']}
+                testID="changed-meanwhile"
+              />
+            </View>
           ) : null}
           <Button
             onPress={submit}
@@ -350,6 +352,13 @@ export function EditReservationModal({ reservation, visible, onClose, onSaved, s
 
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
+    // A line to the form that scrolls behind it.
+    meanwhile: {
+      marginTop: -spacing.md,
+      paddingTop: spacing.md,
+      borderTopWidth: 1,
+      borderTopColor: colors.outlineVariant,
+    },
     notes: {
       minHeight: 72,
       textAlignVertical: 'top',

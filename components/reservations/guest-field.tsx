@@ -106,7 +106,7 @@ export function GuestField({
       />
       {searches && found.for === query && found.error ? <Text style={styles.meta}>{found.error}</Text> : null}
       {guests.length ? (
-        <View testID="guest-results">
+        <View style={styles.results} testID="guest-results">
           {guests.map((g) => (
             <Pressable
               key={g.id}
@@ -114,7 +114,7 @@ export function GuestField({
               accessibilityRole="button"
               accessibilityLabel={`${fullName(g)}, ${g.phone || g.email}`}
               testID={`guest-result-${g.id}`}
-              style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfaceContainerHigh }]}
+              style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfaceContainerLow }]}
             >
               <View style={styles.main}>
                 <Text style={styles.name} numberOfLines={1}>
@@ -130,7 +130,7 @@ export function GuestField({
             onPress={() => setAsNew(query)}
             accessibilityRole="button"
             testID="guest-new"
-            style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfaceContainerHigh }]}
+            style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surfaceContainerLow }]}
           >
             <UserPlus size={18} color={colors.onSurfaceVariant} />
             <Text style={[styles.name, styles.main]} numberOfLines={1}>{`Neuer Gast „${query}“`}</Text>
@@ -155,6 +155,10 @@ const makeStyles = (colors: Palette) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.sm,
+    },
+    // The names stand on the line of the field.
+    results: {
+      marginHorizontal: -spacing.sm,
     },
     row: {
       minHeight: 52,

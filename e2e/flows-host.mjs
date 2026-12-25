@@ -150,7 +150,7 @@ export const hostFlows = {
     };
 
     const vera = add(0, {
-      first: 'Vera', last: 'Beispiel',
+      first: 'Vera', last: 'Haller',
       guest: { vip: true, allergies: 'Haselnuss, Walnuss', no_show_count: 1, notes: 'Sitzt gern am Fenster.' },
       set: { guest_coming_at: new Date().toISOString(), source: 'directory' },
     });
@@ -160,17 +160,17 @@ export const hostFlows = {
          values ('${restaurantId}', '${vera.guestId}', '${isoDay(-days)}', '19:00', 2, 90, 'completed', 'online')`,
       );
     }
-    add(1, { first: 'Udo', last: 'Fehlt', guest: { no_show_count: 3 } });
-    add(2, { first: 'Karin', last: 'Zahlt', party: 6, set: { status: 'pending', waiting_for: 'payment' } });
-    add(3, { first: 'Emil', last: 'Unklar', set: { status: 'pending', waiting_for: 'verification' } });
-    add(4, { first: 'Rosa', last: 'Fragt', party: 3, set: { status: 'pending', waiting_for: 'request', notes: 'Kinderstuhl' } });
-    const wants = add(5, { first: 'Otto', last: 'Verschiebt' });
+    add(1, { first: 'Udo', last: 'Petersen', guest: { no_show_count: 3 } });
+    add(2, { first: 'Karin', last: 'Albrecht', party: 6, set: { status: 'pending', waiting_for: 'payment' } });
+    add(3, { first: 'Emil', last: 'Stein', set: { status: 'pending', waiting_for: 'verification' } });
+    add(4, { first: 'Rosa', last: 'Baumann', party: 3, set: { status: 'pending', waiting_for: 'request', notes: 'Kinderstuhl' } });
+    const wants = add(5, { first: 'Otto', last: 'Maurer' });
     sql(
       `insert into reservation_change_requests (restaurant_id, reservation_id, date, time, party_size)
        values ('${restaurantId}', '${wants.id}', '${isoDay()}', '${at(7)}', 4)`,
     );
-    add(6, { first: 'Carla', last: 'Doppelt' });
-    const deposit = add(7, { first: 'Anton', last: 'Angezahlt', party: 4 });
+    add(6, { first: 'Carla', last: 'Jansen' });
+    const deposit = add(7, { first: 'Anton', last: 'Franke', party: 4 });
     sql(
       `insert into payment_accounts (org_id, livemode, idempotency_key) values ('${orgId}', false, 'host-flow') on conflict do nothing`,
     );
@@ -183,11 +183,11 @@ export const hostFlows = {
     sql(`insert into payment_terms (payment_id, terms) values ('${paymentId}', ${quote(JSON.stringify(terms))}::jsonb)`);
 
     // Today has hours of its own, and the house closes for two days.
-    sql(`delete from restaurant_closures where restaurant_id = '${restaurantId}' and note in ('Weihnachtsmenü', 'Betriebsferien Test')`);
+    sql(`delete from restaurant_closures where restaurant_id = '${restaurantId}' and note in ('Live-Musik', 'Betriebsruhe')`);
     sql(
       `insert into restaurant_closures (restaurant_id, start_date, end_date, hours, note) values
-       ('${restaurantId}', '${isoDay()}', '${isoDay()}', '[{"startTime":"17:00","endTime":"25:00","guestsPerStart":2}]'::jsonb, 'Weihnachtsmenü'),
-       ('${restaurantId}', '${isoDay(4)}', '${isoDay(5)}', null, 'Betriebsferien Test')`,
+       ('${restaurantId}', '${isoDay()}', '${isoDay()}', '[{"startTime":"17:00","endTime":"25:00","guestsPerStart":2}]'::jsonb, 'Live-Musik'),
+       ('${restaurantId}', '${isoDay(4)}', '${isoDay(5)}', null, 'Betriebsruhe')`,
     );
     // A group above the online limit: after the yes it has to pay a deposit (lib/payments/after-yes.ts in web).
     sql(
@@ -200,9 +200,9 @@ export const hostFlows = {
          where id = '${restaurantId}' returning max_party_size`,
       )[0],
     );
-    add(8, { first: 'Gerda', last: 'Gruppe', party: limit + 2, set: { status: 'pending', waiting_for: 'request', table_id: null, date: isoDay(1), time: '19:00' } });
+    add(8, { first: 'Gerda', last: 'Lorenz', party: limit + 2, set: { status: 'pending', waiting_for: 'request', table_id: null, date: isoDay(1), time: '19:00' } });
 
-    const ida = add(9, { first: 'Ida', last: 'Waechst', set: { date: isoDay(1), time: '12:00' } });
+    const ida = add(9, { first: 'Ida', last: 'Busch', set: { date: isoDay(1), time: '12:00' } });
     sql(
       `insert into reservation_change_requests (restaurant_id, reservation_id, date, time, party_size)
        values ('${restaurantId}', '${ida.id}', '${isoDay(1)}', '12:00', 6)`,
@@ -238,6 +238,10 @@ export const hostFlows = {
       }
       await sleep(500);
     }
+  },
+  async inForm(id) {
+    await this.tapIdScrolling(id, await this.paneScroll('new-reservation-sheet'));
+    await this.settle();
   },
   async inDetail(id) {
     return this.tapIdScrolling(id, await this.paneScroll('reservation-sheet'));
@@ -377,7 +381,7 @@ export const hostFlows = {
     await tapId(this.serial, 'status-pending');
     await this.settle();
     const open = (await this.nodes()).filter((n) => /^reservation-[0-9a-f-]{36}$/.test(n.id)).map((n) => n.desc).join(' | ');
-    this.check('"Offen" lists the request and not the payment', /Rosa Fragt/.test(open) && !/Karin Zahlt/.test(open), open.slice(0, 300));
+    this.check('"Offen" lists the request and not the payment', /Rosa Baumann/.test(open) && !/Karin Albrecht/.test(open), open.slice(0, 300));
     await this.shot('liste-offen');
     await tapId(this.serial, 'status-all');
   },
@@ -391,7 +395,7 @@ export const hostFlows = {
     const join = (day, first, from, to, party) =>
       sql(
         `insert into waitlist_entries (restaurant_id, date, time_from, time_to, party_size, first_name, last_name, email, phone)
-         values ('${restaurantId}', '${day}', '${from}', '${to}', ${party}, '${first}', 'Wartet', '${first.toLowerCase()}@${DOMAIN}', '+49 30 555099') returning id`,
+         values ('${restaurantId}', '${day}', '${from}', '${to}', ${party}, '${first}', 'Arndt', '${first.toLowerCase()}@${DOMAIN}', '+49 30 555099') returning id`,
       )[0];
     // The next day with a table for two and enough seats, but no table, for a party larger than
     // the largest one: the server knows, and wants to hear from staff which tables to hold.
@@ -474,9 +478,9 @@ export const hostFlows = {
     await tapId(this.serial, 'party-3');
     await this.tapIdScrolling('field-guest', await this.paneScroll('new-reservation-sheet'));
     await sleep(600);
-    typeText(this.serial, 'beispi');
+    typeText(this.serial, 'haller');
     const found = await waitForId(this.serial, /^guest-result-/, { timeout: 20000 }).catch(() => null);
-    this.check('phone form: a known guest shows up while typing', /Vera Beispiel/.test(found?.desc ?? ''), found?.desc ?? '');
+    this.check('phone form: a known guest shows up while typing', /Vera Haller/.test(found?.desc ?? ''), found?.desc ?? '');
     const top = keyboardTop(this.serial);
     this.check('phone form: the match is above the keyboard', !!found && (top == null || found.bounds.y2 <= top), `${found?.bounds.y2} <= ${top}`);
     await this.shot('telefon-suche', { settle: false });
@@ -484,6 +488,8 @@ export const hostFlows = {
     tap(this.serial, found.cx, found.cy);
     await waitForId(this.serial, 'guest-picked');
     this.check('phone form: allergies and visits of the guest', /Haselnuss.*3 Besuche/s.test(await this.readSheet('new-reservation-sheet')));
+    // In a full house the form names the next time with a table.
+    if (await this.has('take-next-time')) await this.inForm('take-next-time');
     await this.shot('telefon-gast');
     const count = () => sql(`select count(*) from reservations r join guests g on g.id = r.guest_id where g.email = 'vera@${DOMAIN}' and r.source = 'phone' and r.party_size = 3`)[0];
     const before = Number(count());
@@ -661,8 +667,8 @@ export const hostFlows = {
       const id = Buffer.from(signup.replace(/-/g, ''), 'hex');
       return ['PZ1', id.toString('base64url'), createHmac('sha256', key).update(id).digest().subarray(0, 12).toString('base64url')].join('.');
     };
-    const lena = signUp('Lena', 'Kommt', 3);
-    const paul = signUp('Paul', 'Erstattet', 2);
+    const lena = signUp('Lena', 'Ritter', 3);
+    const paul = signUp('Paul', 'Voigt', 2);
     sql(
       `insert into guest_payments (restaurant_id, account_id, kind, subject_type, subject_id, amount, taken, paid, refunded, status, settled_at)
        select '${restaurantId}', a.id, 'ticket', 'signup', '${paul}', 9000, 9000, 9000, 9000, 'paid', now()
@@ -676,7 +682,7 @@ export const hostFlows = {
     await this.enterCode(codeOf(lena));
     let said = await title();
     const seen = visibleText(await this.nodes()).join(' | ');
-    this.check('door: the guest is there, with name and number', said === 'Ist da' && /Lena Kommt, 3 Personen/.test(seen) && arrived() === 't', `${said}; ${seen}`);
+    this.check('door: the guest is there, with name and number', said === 'Ist da' && /Lena Ritter, 3 Personen/.test(seen) && arrived() === 't', `${said}; ${seen}`);
     await this.shot('einlass', { settle: false });
     await tapId(this.serial, 'checkin-again');
     await this.enterCode(codeOf(lena));
@@ -699,11 +705,16 @@ export const hostFlows = {
     await this.openTab('tab-reservierungen');
     await this.settle();
     const above = await waitForId(this.serial, 'day-fact', { timeout: 20000 }).catch(() => null);
-    this.check('day: the special opening stands above the list', /Sonderöffnung: Weihnachtsmenü, 17:00–01:00 Uhr/.test(above?.text ?? ''), above?.text ?? '');
+    this.check('day: the special opening stands above the list', /Sonderöffnung: Live-Musik, 17:00–01:00 Uhr/.test(above?.text ?? ''), above?.text ?? '');
     await this.openTab('tab-kalender');
     await this.settle();
     const cell = findById(await this.nodes(), `day-${isoDay()}`)[0];
     this.check('day: the calendar says it too', /Sonderöffnung/.test(cell?.desc ?? ''), cell?.desc ?? '');
+    if (await this.twoPane()) {
+      await tapId(this.serial, `day-${isoDay(1)}`);
+      await waitForId(this.serial, 'day-sheet-title');
+      await this.settle();
+    }
     await this.shot('kalender');
   },
 
@@ -744,7 +755,7 @@ export const hostFlows = {
       await this.shot('offline-liste', { settle: false });
       // The guest of the evening is far down the list: look for the name.
       await tapId(this.serial, 'reservations-search');
-      typeText(this.serial, 'Beispiel');
+      typeText(this.serial, 'Haller');
       await this.hideKeyboard();
       const row = await waitForId(this.serial, `reservation-${id}`, { timeout: 30000 }).catch(() => null);
       this.check('offline: the list of the day is readable and searchable after a restart', !!row, row?.desc ?? '');
@@ -781,6 +792,10 @@ export const hostFlows = {
     await this.shot('abend-1-start');
     await this.openTab('tab-reservierungen');
     await this.shot('abend-2-liste');
+    // Without the guests of noon, also next to the guest below.
+    await tapId(this.serial, 'status-confirmed');
+    await sleep(800);
+    await this.shot('abend-2-bestaetigt');
     const vera = this.own('Vera');
     // The newest one may be the call of `phoneform`; the guest of tonight has said yes.
     const tonight = sql(
@@ -800,6 +815,11 @@ export const hostFlows = {
     await this.shot('abend-4-tische');
     await tapId(this.serial, 'open-floor-plan');
     await waitForId(this.serial, 'floor-plan', { timeout: 45000 });
+    if (await this.twoPane()) {
+      await tapId(this.serial, 'plan-table-T3');
+      await waitForId(this.serial, 'table-sheet-title');
+      await this.settle();
+    }
     await this.shot('abend-5-raumplan');
     await tapId(this.serial, 'back');
     await this.openTab('tab-start');
