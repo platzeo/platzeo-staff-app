@@ -7,6 +7,7 @@ import { PlatzeoIcon } from '../components/platzeo-logo';
 import { Button } from '../components/ui/button';
 import { FontScaleRemount } from '../components/ui/font-scale-remount';
 import { Input } from '../components/ui/input';
+import { Notice } from '../components/ui/notice';
 import { useAuth } from '../lib/auth-context';
 import { messageFor, MESSAGES } from '../lib/errors';
 import { useKeyboardOverlap } from '../lib/keyboard';
@@ -102,27 +103,23 @@ export default function LoginScreen() {
       {lockedMessage ? (
         <Pressable
           onPress={dismissLocked}
-          style={styles.lockedBanner}
-          accessibilityRole="alert"
           accessibilityHint="Tippen zum Ausblenden"
           testID="locked-banner"
         >
-          <Text style={styles.lockedText}>{lockedMessage}</Text>
-          <Text style={styles.lockedHint}>
-            Bitte wenden Sie sich an Ihre Restaurantleitung. Tippen Sie hier, um den Hinweis auszublenden.
-          </Text>
+          <Notice
+            title={lockedMessage}
+            lines={['Bitte wenden Sie sich an Ihre Restaurantleitung. Tippen Sie hier, um den Hinweis auszublenden.']}
+          />
         </Pressable>
       ) : null}
 
       {endedMessage && !lockedMessage ? (
         <Pressable
           onPress={dismissEnded}
-          style={styles.endedBanner}
-          accessibilityRole="alert"
           accessibilityHint="Tippen zum Ausblenden"
           testID="session-ended-banner"
         >
-          <Text style={styles.endedText}>{endedMessage}</Text>
+          <Notice lines={[endedMessage]} />
         </Pressable>
       ) : null}
 
@@ -143,16 +140,14 @@ export default function LoginScreen() {
           accessibilityLabel="Mit QR-Code anmelden"
           accessibilityHint="Öffnet die Kamera"
           testID="login-scan"
-          style={({ pressed }) => [styles.qrCard, pressed && { opacity: 0.85 }]}
+          style={({ pressed }) => [styles.qr, pressed && { opacity: 0.85 }]}
         >
-          <View style={styles.qrIconWrap}>
-            <QrCode size={22} color={colors.accent} />
-          </View>
+          <QrCode size={26} color={colors.onPrimary} />
           <View style={{ flex: 1 }}>
             <Text style={styles.qrTitle}>Mit QR-Code anmelden</Text>
             <Text style={styles.qrSub}>Scannen Sie den Code aus Platzeo im Browser.</Text>
           </View>
-          <ChevronRight size={18} color={colors.outline} />
+          <ChevronRight size={18} color={colors.onPrimary} />
         </Pressable>
       )}
 
@@ -270,33 +265,6 @@ const makeStyles = (colors: Palette) =>
       flexBasis: 0,
       gap: spacing.md,
     },
-    endedBanner: {
-      backgroundColor: colors.warningContainer,
-      borderRadius: borderRadius.md,
-      padding: spacing.md,
-    },
-    endedText: {
-      fontFamily: fonts.sansMedium,
-      fontSize: fontSize.sm,
-      lineHeight: 20,
-      color: colors.onWarningContainer,
-    },
-    lockedBanner: {
-      backgroundColor: colors.errorContainer,
-      borderRadius: borderRadius.sm,
-      padding: spacing.md,
-      gap: 2,
-    },
-    lockedText: {
-      fontFamily: fonts.sansSemibold,
-      fontSize: fontSize.sm,
-      color: colors.onErrorContainer,
-    },
-    lockedHint: {
-      fontFamily: fonts.sans,
-      fontSize: fontSize.xs,
-      color: colors.onErrorContainer,
-    },
     brand: {
       fontFamily: fonts.displayBold,
       fontSize: 28,
@@ -310,41 +278,31 @@ const makeStyles = (colors: Palette) =>
       color: colors.onSurfaceVariant,
       marginTop: spacing.xs,
     },
-    qrCard: {
+    qr: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.md,
-      backgroundColor: colors.surfaceContainerLowest,
+      backgroundColor: colors.primary,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.md,
       borderRadius: borderRadius.md,
     },
-    qrIconWrap: {
-      width: 44,
-      height: 44,
-      borderRadius: borderRadius.sm,
-      backgroundColor: colors.surfaceContainerLow,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
     qrTitle: {
       fontFamily: fonts.sansSemibold,
       fontSize: fontSize.md,
-      color: colors.onSurface,
+      color: colors.onPrimary,
     },
     qrSub: {
       fontFamily: fonts.sans,
       fontSize: fontSize.xs,
-      color: colors.onSurfaceVariant,
+      color: colors.onPrimaryMuted,
       marginTop: 2,
     },
     progress: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.md,
-      backgroundColor: colors.surfaceContainerLowest,
-      padding: spacing.md,
-      borderRadius: borderRadius.md,
+      paddingVertical: spacing.md,
     },
     progressTitle: {
       fontFamily: fonts.sansSemibold,

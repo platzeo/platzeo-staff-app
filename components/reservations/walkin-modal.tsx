@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
 import { Sheet } from '../ui/sheet';
 import { Button } from '../ui/button';
+import { Notice } from '../ui/notice';
 import { TimeField } from '../ui/pickers';
 import { api, AvailabilityTable, AvailabilityCombination, Tag } from '../../lib/api';
 import { messageFor } from '../../lib/errors';
 import { toast } from '../../lib/toast';
 import { appEvents } from '../../lib/events';
 import { haptics } from '../../lib/haptics';
-import { fonts, fontSize, spacing, borderRadius, type Palette } from '../../lib/theme';
-import { useStyles } from '../../lib/theme-context';
 import { nowHHMM, todayISO } from '../../lib/dates';
 import { TagFilter } from './tag-filter';
 import { PartySizeField, TablePicker } from './form-parts';
@@ -23,7 +21,6 @@ interface WalkinModalProps {
 }
 
 export function WalkinModal({ visible, onClose, onCreated, stacked }: WalkinModalProps) {
-  const styles = useStyles(makeStyles);
   const [partySize, setPartySize] = useState(2);
   const [time, setTime] = useState(nowHHMM());
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
@@ -215,11 +212,7 @@ export function WalkinModal({ visible, onClose, onCreated, stacked }: WalkinModa
       <TagFilter tags={tags} selectedTagIds={requiredTagIds} onChange={setRequiredTagIds} />
 
       {noTagMatch ? (
-        <View style={styles.notice}>
-          <Text style={styles.noticeText}>
-            Kein freier Tisch hat die gewählten Merkmale. Vorgeschlagen wird der nächste freie Tisch.
-          </Text>
-        </View>
+        <Notice lines={['Kein freier Tisch hat die gewählten Merkmale. Vorgeschlagen wird der nächste freie Tisch.']} />
       ) : null}
 
       <TablePicker
@@ -245,17 +238,3 @@ export function WalkinModal({ visible, onClose, onCreated, stacked }: WalkinModa
     </Sheet>
   );
 }
-
-const makeStyles = (colors: Palette) =>
-  StyleSheet.create({
-    notice: {
-      backgroundColor: colors.warningContainer,
-      borderRadius: borderRadius.sm,
-      padding: spacing.sm + 4,
-    },
-    noticeText: {
-      fontFamily: fonts.sans,
-      fontSize: fontSize.sm,
-      color: colors.onWarningContainer,
-    },
-  });

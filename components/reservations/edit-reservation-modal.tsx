@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
 import { Sheet } from '../ui/sheet';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
+import { Notice } from '../ui/notice';
 import { DateField, TimeField } from '../ui/pickers';
 import {
   api,
@@ -23,7 +24,7 @@ import { appEvents } from '../../lib/events';
 import { haptics } from '../../lib/haptics';
 import { changedMeanwhile, differences } from '../../lib/reservation-changes';
 import { toast } from '../../lib/toast';
-import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
+import { spacing, type Palette } from '../../lib/theme';
 import { useStyles } from '../../lib/theme-context';
 import { ChoiceRow, PartySizeField, TablePicker } from './form-parts';
 
@@ -270,18 +271,14 @@ export function EditReservationModal({ reservation, visible, onClose, onSaved, s
       title="Reservierung bearbeiten"
       subtitle={reservation ? guestName(reservation.guest) : undefined}
       footer={
-        <View style={{ gap: spacing.sm }}>
+        <View style={{ gap: spacing.md }}>
           {/* Next to the button: it says why nothing was saved, wherever the form is scrolled to. */}
           {meanwhile ? (
-            <View style={styles.notice} accessibilityRole="alert" testID="changed-meanwhile">
-              <Text style={[styles.noticeText, styles.noticeTitle]}>Nicht gespeichert: inzwischen geändert</Text>
-              {meanwhile.map((line) => (
-                <Text key={line} style={styles.noticeText}>
-                  {line}
-                </Text>
-              ))}
-              <Text style={styles.noticeText}>Ihre Eingaben sind noch da.</Text>
-            </View>
+            <Notice
+              title="Nicht gespeichert: inzwischen geändert"
+              lines={[...meanwhile, 'Ihre Eingaben sind noch da.']}
+              testID="changed-meanwhile"
+            />
           ) : null}
           <Button
             onPress={submit}
@@ -300,14 +297,7 @@ export function EditReservationModal({ reservation, visible, onClose, onSaved, s
       <TimeField label="Uhrzeit" value={time} onChange={setTime} testID="edit-reservation-time" />
 
       {warnings.length ? (
-        <View style={styles.notice} accessibilityRole="alert" testID="entry-warnings">
-          {warnings.map((w) => (
-            <Text key={w} style={styles.noticeText}>
-              {w}
-            </Text>
-          ))}
-          <Text style={styles.noticeText}>Sie können die Änderung trotzdem speichern.</Text>
-        </View>
+        <Notice lines={[...warnings, 'Sie können die Änderung trotzdem speichern.']} testID="entry-warnings" />
       ) : null}
 
       <PartySizeField value={partySize} onChange={setPartySize} />
@@ -363,19 +353,5 @@ const makeStyles = (colors: Palette) =>
     notes: {
       minHeight: 72,
       textAlignVertical: 'top',
-    },
-    notice: {
-      backgroundColor: colors.warningContainer,
-      borderRadius: borderRadius.sm,
-      padding: spacing.sm + 4,
-      gap: spacing.xs,
-    },
-    noticeTitle: {
-      fontFamily: fonts.sansSemibold,
-    },
-    noticeText: {
-      fontFamily: fonts.sans,
-      fontSize: fontSize.sm,
-      color: colors.onWarningContainer,
     },
   });

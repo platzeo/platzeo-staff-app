@@ -10,16 +10,16 @@ out="e2e/screenshots/$DEVICE"
 mkdir -p "$out"
 
 adb -s "$serial" install -r ../app-debug.apk || exit 1
-adb -s "$serial" shell "su 0 cmd time_zone_detector suggest_manual_time_zone --zone_id Europe/Berlin" || true
+adb -s "$serial" shell "su 0 cmd time_zone_detector suggest_manual_time_zone --zone_id $STAFF_E2E_ZONE" || true
 adb -s "$serial" shell settings put secure show_ime_with_hard_keyboard 1
 # The launcher is slow right after the boot, and "isn't responding" would cover the app.
 adb -s "$serial" shell settings put global hide_error_dialogs 1
-# A status bar for pictures: seven in the evening, full battery, no notifications.
+# A status bar for pictures: full battery, no notifications, and the clock stands still.
 adb -s "$serial" shell settings put global sysui_demo_allowed 1
 demo() { adb -s "$serial" shell am broadcast -a com.android.systemui.demo "$@" > /dev/null; }
 adb -s "$serial" shell settings put system time_12_24 24
 demo -e command enter
-demo -e command clock -e hhmm 1900
+demo -e command clock -e hhmm "$(TZ=$STAFF_E2E_ZONE date +%H%M)"
 demo -e command battery -e level 100 -e plugged false
 demo -e command network -e wifi show -e level 4 -e fully true -e mobile hide
 demo -e command notifications -e visible false

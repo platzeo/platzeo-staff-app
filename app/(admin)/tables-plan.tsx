@@ -170,7 +170,7 @@ export default function TablesPlanScreen() {
         title="Raumplan"
         subtitle={
           ready
-            ? `${counts.free} frei · ${counts.occupied} besetzt · ${counts.reserved} reserviert`
+            ? `${counts.free} frei, ${counts.occupied} besetzt, ${counts.reserved} reserviert`
             : undefined
         }
         showBack

@@ -1,17 +1,19 @@
 import { useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import { CalendarClock, Clock, Gamepad2, Mail, Phone, Plus, SearchX, Users, Wallet, FileText } from 'lucide-react-native';
 import { NewBookingModal } from '../../components/activities/new-booking-modal';
 import { ResourceForm } from '../../components/activities/resource-form';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
 import { formatBookingRange } from '../../components/floor-plan/activity-info-sheet';
-import { DetailRow, StatusLine } from '../../components/floor-plan/sheet-parts';
+import { DetailRow } from '../../components/floor-plan/sheet-parts';
 import { Button } from '../../components/ui/button';
 import { FilterTabs } from '../../components/ui/filter-tabs';
 import { IconButton } from '../../components/ui/icon-button';
 import { Screen, ScreenScroll } from '../../components/ui/screen';
+import { Row, Rows } from '../../components/ui/rows';
 import { Sheet } from '../../components/ui/sheet';
 import { EmptyState, ErrorState, NoAccessState, SkeletonRows } from '../../components/ui/states';
+import { StatusLabel } from '../../components/ui/status-label';
 import { TwoPane } from '../../components/ui/two-pane';
 import {
   api,
@@ -36,10 +38,9 @@ import { useLayout } from '../../lib/layout';
 import { onCancel, paymentWords } from '../../lib/payment-words';
 import { PERMISSION } from '../../lib/permissions';
 import { ask } from '../../lib/reservation-actions';
-import { usePreferences } from '../../lib/preferences';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/use-query';
-import { borderRadius, fonts, fontSize, reservationStatusColor, spacing, type Palette } from '../../lib/theme';
+import { fonts, fontSize, reservationStatusColor, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
 
 type Tab = 'bookings' | 'resources';
@@ -387,48 +388,40 @@ function BookingList({
 }) {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
-  const compact = usePreferences().density === 'compact';
   return (
-    <View style={[styles.list, compact && styles.listCompact]}>
+    <Rows>
       {bookings.map((b) => {
         const accent = reservationStatusColor(colors, b.status);
         const title = b.resource?.name ?? 'Aktivität';
         const when = formatBookingRange(b.startsAt, b.endsAt);
         const who = guestName(b.guest);
         return (
-          <Pressable
+          <Row
             key={b.id}
+            dense
+            selected={b.id === selectedId}
             onPress={() => onSelect(b.id)}
-            accessibilityRole="button"
-            accessibilityState={{ selected: b.id === selectedId }}
             accessibilityLabel={`${title}, ${when}, ${who}, ${partyLabel(b.partySize)}, ${bookingStateLabel(b)}`}
             testID={`booking-${b.id}`}
-            style={({ pressed }) => [
-              styles.item,
-              b.id === selectedId && { backgroundColor: colors.surfaceContainerHigh },
-              pressed && { backgroundColor: colors.surfaceContainerLow },
-            ]}
           >
-            <View style={[styles.ribbon, { backgroundColor: accent }]} />
-            <View style={[styles.itemBody, compact && styles.itemBodyCompact]}>
+            <View style={styles.itemBody}>
               <View style={styles.itemTop}>
                 <Text style={styles.itemTitle} numberOfLines={1}>
                   {title}
                 </Text>
-                <Text style={[styles.itemStatus, { color: accent }]}>{bookingStateLabel(b)}</Text>
+                <StatusLabel small color={accent} text={bookingStateLabel(b)} />
               </View>
               <Text style={styles.itemMeta}>{when}</Text>
               <Text style={styles.itemMeta} numberOfLines={1}>
-                {who}
-                {'  ·  '}
-                {b.partySize === 1 ? '1 Person' : `${b.partySize} Personen`}
-                {b.priceCents > 0 ? `  ·  ${formatPriceCents(b.priceCents)}` : ''}
+                {[who, partyLabel(b.partySize), b.priceCents > 0 ? formatPriceCents(b.priceCents) : '']
+                  .filter(Boolean)
+                  .join(', ')}
               </Text>
             </View>
-          </Pressable>
+          </Row>
         );
       })}
-    </View>
+    </Rows>
   );
 }
 
@@ -632,7 +625,7 @@ function BookingSheet({
     >
       {booking ? (
         <View style={{ gap: spacing.sm + 4 }}>
-          <StatusLine color={reservationStatusColor(colors, booking.status)} text={bookingStateLabel(booking)} />
+          <StatusLabel testID="status-line" color={reservationStatusColor(colors, booking.status)} text={bookingStateLabel(booking)} />
           <DetailRow icon={Users} label="Gast" value={guestName(booking.guest)} />
           <DetailRow
             icon={Users}
@@ -672,7 +665,7 @@ function ResourceList({
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
   return (
-    <View style={styles.list}>
+    <Rows>
       {resources.map((r) => {
         const cat = categories.find((c) => c.id === r.categoryId);
         const price = priceLabelFor(r.priceMode, r.priceCents);
@@ -688,59 +681,46 @@ function ResourceList({
           r.confirmationMode === 'request' ? 'auf Anfrage' : 'sofort bestätigt',
         ];
         return (
-          <Pressable
+          <Row
             key={r.id}
-            disabled={!onSelect}
-            onPress={() => {
-              haptics.selection();
-              onSelect?.(r);
-            }}
-            style={({ pressed }) => [
-              styles.item,
-              !r.isActive && { opacity: 0.6 },
-              r.id === selectedId && { backgroundColor: colors.surfaceContainerHigh },
-              pressed && { backgroundColor: colors.surfaceContainerLow },
-            ]}
-            accessibilityRole={onSelect ? 'button' : undefined}
-            accessibilityState={onSelect ? { selected: r.id === selectedId } : undefined}
+            onPress={
+              onSelect
+                ? () => {
+                    haptics.selection();
+                    onSelect(r);
+                  }
+                : undefined
+            }
+            selected={r.id === selectedId}
+            style={r.isActive ? undefined : { opacity: 0.6 }}
             accessibilityHint={onSelect ? 'Öffnet die Aktivität zum Bearbeiten' : undefined}
             accessibilityLabel={`${r.name}${r.isActive ? '' : ', nicht aktiv'}, ${facts.join(', ')}`}
             testID={`resource-${r.id}`}
           >
-            <View style={[styles.ribbon, { backgroundColor: r.isActive ? colors.statusConfirmed : colors.statusCancelled }]} />
             <View style={styles.itemBody}>
               <View style={styles.itemTop}>
                 <Text style={styles.itemTitle} numberOfLines={1}>
                   {r.name}
                 </Text>
-                {!r.isActive ? <Text style={[styles.itemStatus, { color: colors.outline }]}>Nicht aktiv</Text> : null}
+                {r.isActive ? null : <StatusLabel small color={colors.statusCancelled} text="Nicht aktiv" />}
               </View>
               {r.description ? (
                 <Text style={styles.itemMeta} numberOfLines={2}>
                   {r.description}
                 </Text>
               ) : null}
-              <Text style={styles.itemMeta}>{facts.join('  ·  ')}</Text>
+              <Text style={styles.itemMeta}>{facts.join(', ')}</Text>
               <Text style={styles.itemMeta}>{booking.join(', ')}</Text>
             </View>
-          </Pressable>
+          </Row>
         );
       })}
-    </View>
+    </Rows>
   );
 }
 
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
-    list: {
-      gap: spacing.sm + 4,
-    },
-    listCompact: {
-      gap: spacing.xs + 2,
-    },
-    itemBodyCompact: {
-      paddingVertical: spacing.sm,
-    },
     readOnly: {
       fontFamily: fonts.sans,
       fontSize: fontSize.sm,
@@ -749,18 +729,8 @@ const makeStyles = (colors: Palette) =>
       textAlign: 'center',
       paddingVertical: spacing.sm,
     },
-    item: {
-      flexDirection: 'row',
-      backgroundColor: colors.surfaceContainerLowest,
-      borderRadius: borderRadius.md,
-      overflow: 'hidden',
-    },
-    ribbon: {
-      width: 4,
-    },
     itemBody: {
       flex: 1,
-      padding: spacing.md,
       gap: 3,
     },
     itemTop: {
@@ -773,10 +743,6 @@ const makeStyles = (colors: Palette) =>
       fontFamily: fonts.sansSemibold,
       fontSize: fontSize.md,
       color: colors.onSurface,
-    },
-    itemStatus: {
-      fontFamily: fonts.sansSemibold,
-      fontSize: fontSize.xs,
     },
     itemMeta: {
       fontFamily: fonts.sans,

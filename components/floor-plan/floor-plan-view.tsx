@@ -968,7 +968,7 @@ export function FloorPlanView({
                 <Animated.View pointerEvents="none" style={[styles.ghost, ghostStyle]} testID="plan-drag-ghost">
                   <Users size={14} color={colors.onPrimary} />
                   <Text style={styles.ghostText} numberOfLines={1}>
-                    {guestName(lifted.party.guest)} · {lifted.party.partySize}
+                    {`${guestName(lifted.party.guest)}, ${lifted.party.partySize}`}
                   </Text>
                 </Animated.View>
               ) : null}
@@ -989,9 +989,9 @@ export function FloorPlanView({
 
       {unit > 0 && !isEmpty ? (
         <View style={styles.controls}>
-          <IconButton icon={Plus} label="Vergrößern" testID="plan-zoom-in" onPress={() => zoomBy(1.5)} />
-          <IconButton icon={Minus} label="Verkleinern" testID="plan-zoom-out" onPress={() => zoomBy(1 / 1.5)} />
-          <IconButton icon={Maximize} label="Ganzen Plan zeigen" testID="plan-fit" onPress={() => goHome(true)} />
+          <IconButton icon={Plus} label="Vergrößern" testID="plan-zoom-in" tone="floating" onPress={() => zoomBy(1.5)} />
+          <IconButton icon={Minus} label="Verkleinern" testID="plan-zoom-out" tone="floating" onPress={() => zoomBy(1 / 1.5)} />
+          <IconButton icon={Maximize} label="Ganzen Plan zeigen" testID="plan-fit" tone="floating" onPress={() => goHome(true)} />
         </View>
       ) : null}
     </View>

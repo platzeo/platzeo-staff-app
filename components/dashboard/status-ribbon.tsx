@@ -1,5 +1,4 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Users, Clock } from 'lucide-react-native';
 import { tableLabel } from '../../lib/api';
 import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
@@ -45,13 +44,7 @@ export function StatusRibbon({
   const ready = state === 'ready';
 
   return (
-    <LinearGradient
-      colors={[colors.primary, colors.primaryContainer]}
-      start={{ x: 0, y: 0 }}
-      end={{ x: 1, y: 1 }}
-      style={styles.card}
-      testID="guests-in-house"
-    >
+    <View style={styles.tile} testID="guests-in-house">
       <View style={styles.topRow}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={styles.label}>Gäste im Haus</Text>
@@ -114,27 +107,24 @@ export function StatusRibbon({
         ) : nextReservation ? (
           <Text style={styles.nextText} numberOfLines={2}>
             <Text style={styles.nextBold}>{inMinutesLabel(nextReservation.inMinutes)}</Text>
-            {'  ·  '}
-            {nextReservation.name}
-            {'  ·  '}
-            {nextReservation.partySize} Pers.
-            {nextReservation.tableName ? `  ·  ${tableLabel(nextReservation.tableName)}` : ''}
+            {`, ${nextReservation.name}, ${nextReservation.partySize} Pers.`}
+            {nextReservation.tableName ? `, ${tableLabel(nextReservation.tableName)}` : ''}
           </Text>
         ) : (
           <Text style={styles.nextText}>Keine anstehende Reservierung</Text>
         )}
       </View>
-    </LinearGradient>
+    </View>
   );
 }
 
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
-    card: {
-      borderRadius: borderRadius.lg,
+    tile: {
+      borderRadius: borderRadius.md,
       padding: spacing.lg,
       gap: spacing.md,
-      overflow: 'hidden',
+      backgroundColor: colors.primary,
     },
     topRow: {
       flexDirection: 'row',

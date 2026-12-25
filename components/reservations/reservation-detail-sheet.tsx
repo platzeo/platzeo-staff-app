@@ -18,6 +18,7 @@ import { Sheet } from '../ui/sheet';
 import { EditReservationModal } from './edit-reservation-modal';
 import { Button } from '../ui/button';
 import { ErrorState, Skeleton } from '../ui/states';
+import { StatusLabel } from '../ui/status-label';
 import {
   api,
   guestName,
@@ -222,7 +223,7 @@ export function ReservationDetailSheet({
       title={reservation ? name : 'Reservierung'}
       subtitle={
         reservation
-          ? `${formatDateRelative(reservation.date)} · ${formatTime(reservation.time)} Uhr · ${reservation.partySize} Pers.`
+          ? `${formatDateRelative(reservation.date)}, ${formatTime(reservation.time)} Uhr, ${reservation.partySize} Pers.`
           : undefined
       }
       footer={
@@ -277,18 +278,12 @@ export function ReservationDetailSheet({
 
       {reservation ? (
         <View style={{ gap: spacing.md }}>
-          <View style={styles.statusLine} testID="reservation-status">
-            <View style={[styles.dot, { backgroundColor: accent }]} />
-            <Text style={[styles.statusText, { color: accent }]}>
-              {stateLabel(reservation)}
-            </Text>
-            {reservation.source ? (
-              <Text style={styles.sourceText}>
-                {'  ·  '}
-                {sourceLabel(reservation.source)}
-              </Text>
-            ) : null}
-          </View>
+          <StatusLabel
+            color={accent}
+            text={stateLabel(reservation)}
+            aside={reservation.source ? sourceLabel(reservation.source) : undefined}
+            testID="reservation-status"
+          />
           {waiting ? (
             <Text style={styles.waiting} testID="reservation-waiting">
               {`${waiting}.`}
@@ -593,25 +588,6 @@ function InfoRow({
 
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
-    statusLine: {
-      flexDirection: 'row',
-      alignItems: 'center',
-    },
-    dot: {
-      width: 8,
-      height: 8,
-      borderRadius: 4,
-      marginRight: spacing.sm,
-    },
-    statusText: {
-      fontFamily: fonts.sansSemibold,
-      fontSize: fontSize.sm,
-    },
-    sourceText: {
-      fontFamily: fonts.sans,
-      fontSize: fontSize.sm,
-      color: colors.onSurfaceVariant,
-    },
     waiting: {
       fontFamily: fonts.sans,
       fontSize: fontSize.sm,

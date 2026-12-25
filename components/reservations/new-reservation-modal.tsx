@@ -4,6 +4,7 @@ import { ChevronDown } from 'lucide-react-native';
 import { Sheet } from '../ui/sheet';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
+import { Notice } from '../ui/notice';
 import { DateField, TimeField } from '../ui/pickers';
 import {
   api,
@@ -22,7 +23,7 @@ import { toast } from '../../lib/toast';
 import { appEvents } from '../../lib/events';
 import { splitGuestText, splitName } from '../../lib/guest-text';
 import { haptics } from '../../lib/haptics';
-import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
+import { fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
 import { addDays, formatDateRelative, nowHHMM, timeToMinutes, todayISO } from '../../lib/dates';
 import { TagFilter } from './tag-filter';
@@ -377,14 +378,7 @@ export function NewReservationModal({
       )}
 
       {warnings.length && !searching ? (
-        <View style={styles.notice} accessibilityRole="alert" testID="entry-warnings">
-          {warnings.map((w) => (
-            <Text key={w} style={styles.noticeText}>
-              {w}
-            </Text>
-          ))}
-          <Text style={styles.noticeText}>Sie können die Reservierung trotzdem anlegen.</Text>
-        </View>
+        <Notice lines={[...warnings, 'Sie können die Reservierung trotzdem anlegen.']} testID="entry-warnings" />
       ) : null}
 
       {noneFree && !searching ? (
@@ -494,9 +488,7 @@ export function NewReservationModal({
           <TagFilter tags={tags} selectedTagIds={requiredTagIds} onChange={setRequiredTagIds} />
 
           {noTagMatch ? (
-            <View style={styles.notice}>
-              <Text style={styles.noticeText}>Kein freier Tisch hat die gewählten Merkmale.</Text>
-            </View>
+            <Notice lines={['Kein freier Tisch hat die gewählten Merkmale.']} />
           ) : null}
 
           <TablePicker
@@ -541,17 +533,6 @@ const makeStyles = (colors: Palette) =>
     notes: {
       minHeight: 72,
       textAlignVertical: 'top',
-    },
-    notice: {
-      backgroundColor: colors.warningContainer,
-      borderRadius: borderRadius.sm,
-      padding: spacing.sm + 4,
-      gap: spacing.xs,
-    },
-    noticeText: {
-      fontFamily: fonts.sans,
-      fontSize: fontSize.sm,
-      color: colors.onWarningContainer,
     },
     none: {
       gap: spacing.sm,

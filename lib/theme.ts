@@ -1,4 +1,5 @@
-// Design System: The Culinary Editorial - mirrors web/app/globals.css.
+// The colours of platzeo-web (DESIGN.md and app/globals.css there): pages are
+// white and flat, no shadows, no gradients, no cards.
 //
 // Two palettes with the same token names. Components do not import a
 // palette; they read the active one through `useTheme()` / `useStyles()` in
@@ -8,9 +9,8 @@
 export type Scheme = 'light' | 'dark';
 
 export interface Palette {
-  /** Filled brand surfaces: primary buttons, the hero card, selected cells. */
+  /** Filled brand surfaces: primary buttons, the guests in the house, selected cells. */
   primary: string;
-  primaryContainer: string;
   /** Text and icons on `primary`. */
   onPrimary: string;
   onPrimaryMuted: string;
@@ -23,16 +23,14 @@ export interface Palette {
    * is readable on dark surfaces.
    */
   accent: string;
-  /** Tint behind a selected row. */
+  /** Tint behind something selected among several (a wish, a table). */
   accentContainer: string;
 
+  /** The page. Lists, sheets, headers and the tab bar lie on it without a fill of their own. */
   surface: string;
-  surfaceDim: string;
-  /** Headers and the tab bar. */
-  surfaceBright: string;
-  /** Cards and list rows: the layer the data sits on. */
-  surfaceContainerLowest: string;
+  /** A control on the page, a pressed row. */
   surfaceContainerLow: string;
+  /** A selected row, the line between rows, a banner. */
   surfaceContainer: string;
   surfaceContainerHigh: string;
   surfaceContainerHighest: string;
@@ -47,21 +45,13 @@ export interface Palette {
   outlineVariant: string;
 
   tertiary: string;
-  tertiaryContainer: string;
-  onTertiary: string;
 
   error: string;
   errorContainer: string;
   onError: string;
   onErrorContainer: string;
 
-  warningContainer: string;
-  onWarningContainer: string;
-
-  successContainer: string;
-  onSuccessContainer: string;
-
-  /** Status colours, readable as text and as a 4 px ribbon on a card. */
+  /** Status colours: the dot of a `StatusLabel`, and readable as text. */
   statusConfirmed: string;
   statusPending: string;
   statusSeated: string;
@@ -71,7 +61,6 @@ export interface Palette {
 
   /** Dimmed backdrop behind sheets. */
   scrim: string;
-  shadow: string;
 
   /** "r, g, b" of the calendar heat colour; alpha carries the intensity. */
   heatRgb: string;
@@ -88,17 +77,13 @@ export interface Palette {
 
 export const lightColors: Palette = {
   primary: '#14422b',
-  primaryContainer: '#2d5a41',
   onPrimary: '#ffffff',
   onPrimaryMuted: 'rgba(255,255,255,0.78)',
   onPrimaryFaint: 'rgba(255,255,255,0.16)',
   accent: '#14422b',
   accentContainer: 'rgba(20,66,43,0.08)',
 
-  surface: '#f7f9fb',
-  surfaceDim: '#e0e6ea',
-  surfaceBright: '#ffffff',
-  surfaceContainerLowest: '#ffffff',
+  surface: '#ffffff',
   surfaceContainerLow: '#f0f4f7',
   surfaceContainer: '#e8ecef',
   surfaceContainerHigh: '#dde3e8',
@@ -110,33 +95,24 @@ export const lightColors: Palette = {
   inverseSurface: '#1e2528',
   inverseOnSurface: '#e8ecef',
 
-  outline: '#667076',
+  outline: '#646e75',
   outlineVariant: '#bec8cf',
 
   tertiary: '#4a6572',
-  tertiaryContainer: '#cde5f0',
-  onTertiary: '#ffffff',
 
   error: '#ba1a1a',
   errorContainer: '#ffdad6',
   onError: '#ffffff',
   onErrorContainer: '#410002',
 
-  warningContainer: '#ffecc2',
-  onWarningContainer: '#3d2c00',
-
-  successContainer: '#d3ecdc',
-  onSuccessContainer: '#0b2c1b',
-
   statusConfirmed: '#14422b',
   statusPending: '#7c5800',
   statusSeated: '#1a5c96',
-  statusCancelled: '#667076',
+  statusCancelled: '#646e75',
   statusNoShow: '#ba1a1a',
   statusCompleted: '#3f484f',
 
   scrim: 'rgba(0,0,0,0.45)',
-  shadow: '#191c1e',
 
   heatRgb: '20, 66, 43',
   onHeatStrong: '#ffffff',
@@ -149,7 +125,6 @@ export const lightColors: Palette = {
 
 export const darkColors: Palette = {
   primary: '#1e5a3c',
-  primaryContainer: '#2a6f4b',
   onPrimary: '#ffffff',
   onPrimaryMuted: 'rgba(255,255,255,0.80)',
   onPrimaryFaint: 'rgba(255,255,255,0.16)',
@@ -157,9 +132,6 @@ export const darkColors: Palette = {
   accentContainer: 'rgba(143,214,173,0.14)',
 
   surface: '#0f1416',
-  surfaceDim: '#0a0e0f',
-  surfaceBright: '#161c1f',
-  surfaceContainerLowest: '#1a2124',
   surfaceContainerLow: '#20282c',
   surfaceContainer: '#262f33',
   surfaceContainerHigh: '#2e383d',
@@ -175,19 +147,11 @@ export const darkColors: Palette = {
   outlineVariant: '#3b464c',
 
   tertiary: '#a9cbdb',
-  tertiaryContainer: '#2b4955',
-  onTertiary: '#0f2731',
 
   error: '#ffb4ab',
   errorContainer: '#5a1a16',
   onError: '#690005',
   onErrorContainer: '#ffdad6',
-
-  warningContainer: '#4a3600',
-  onWarningContainer: '#ffe2a0',
-
-  successContainer: '#1d4a33',
-  onSuccessContainer: '#c8efd8',
 
   statusConfirmed: '#8fd6ad',
   statusPending: '#f2c466',
@@ -197,7 +161,6 @@ export const darkColors: Palette = {
   statusCompleted: '#b7c2c8',
 
   scrim: 'rgba(0,0,0,0.62)',
-  shadow: '#000000',
 
   heatRgb: '143, 214, 173',
   onHeatStrong: '#0c1f15',
@@ -331,14 +294,3 @@ export const fonts = {
   displaySemibold: 'Manrope_600SemiBold',
   displayBold: 'Manrope_700Bold',
 } as const;
-
-/** Ambient shadow (web --shadow-ambient) in the palette's shadow colour. */
-export function ambientShadow(colors: Palette) {
-  return {
-    shadowColor: colors.shadow,
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.06,
-    shadowRadius: 32,
-    elevation: 6,
-  } as const;
-}

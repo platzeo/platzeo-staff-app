@@ -15,7 +15,10 @@ import { spacing, tableStatusColor } from '../../lib/theme';
 import { useTheme } from '../../lib/theme-context';
 import { useAuth } from '../../lib/auth-context';
 import { mayScanCodes, PERMISSION } from '../../lib/permissions';
-import { Block, DetailRow, SectionTitle, SlotRow, StatusLine } from './sheet-parts';
+import { Rows } from '../ui/rows';
+import { SectionTitle } from '../ui/section-title';
+import { StatusLabel } from '../ui/status-label';
+import { Block, DetailRow, SlotRow } from './sheet-parts';
 
 const STATUS_ORDER: TableStatus[] = ['free', 'reserved', 'occupied', 'maintenance'];
 
@@ -107,13 +110,14 @@ export function TableInfoSheet({
     >
       {table && (
         <View style={styles.body}>
-          <StatusLine
+          <StatusLabel
+            testID="status-line"
             color={tableStatusColor(colors, table.status)}
             text={tableStatusLabel(table.status)}
           />
 
           {partition.current || partition.next ? (
-            <Block>
+            <Rows>
               {partition.current ? (
                 <SlotRow
                   label="Jetzt am Tisch"
@@ -140,7 +144,7 @@ export function TableInfoSheet({
                   onPress={onOpenReservation ? () => onOpenReservation(partition.next!.id) : undefined}
                 />
               ) : null}
-            </Block>
+            </Rows>
           ) : null}
 
           {/* A device that may not change the status sees it, in the line

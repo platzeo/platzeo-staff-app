@@ -8,6 +8,8 @@ import { ScreenHeader } from '../../components/dashboard/screen-header';
 import { ChoiceRow } from '../../components/reservations/form-parts';
 import { Button } from '../../components/ui/button';
 import { Screen, ScreenScroll } from '../../components/ui/screen';
+import { Row as ListRow, Rows } from '../../components/ui/rows';
+import { SectionTitle } from '../../components/ui/section-title';
 import { Sheet } from '../../components/ui/sheet';
 import { TwoPane } from '../../components/ui/two-pane';
 import { useAuth } from '../../lib/auth-context';
@@ -53,8 +55,6 @@ interface SectionDef {
   label: string;
   /** One line under the label in the list of a tablet. */
   hint: string;
-  /** Controls sit directly on the screen instead of on a card. */
-  bare?: boolean;
   content: ReactNode;
 }
 
@@ -102,7 +102,6 @@ export default function SettingsScreen() {
       key: 'look',
       label: 'Darstellung',
       hint: 'Farbschema, Akzentfarbe, Listen',
-      bare: true,
       content: (
         <>
           <ChoiceRow<ThemePreference>
@@ -160,7 +159,6 @@ export default function SettingsScreen() {
       key: 'use',
       label: 'Bedienung',
       hint: 'Startbildschirm, Vibration',
-      bare: true,
       content: (
         <>
           <ChoiceRow<StartScreen>
@@ -195,13 +193,12 @@ export default function SettingsScreen() {
       key: 'notify',
       label: 'Benachrichtigungen',
       hint: PUSH_HINTS[pushState.status],
-      bare: true,
       content: <PushSettings />,
     },
     {
       key: 'device',
       label: 'Konto und Gerät',
-      hint: `${roleLabel(user) || 'Teammitglied'} · ${restaurant?.name ?? ''}`,
+      hint: [roleLabel(user) || 'Teammitglied', restaurant?.name].filter(Boolean).join(', '),
       content: (
         <>
           <Row label="Name" value={user ? `${user.firstName} ${user.lastName}` : '–'} />
@@ -279,7 +276,6 @@ export default function SettingsScreen() {
       key: 'dev',
       label: 'Entwicklung',
       hint: 'Server-Adresse dieses Entwicklungs-Builds',
-      bare: true,
       content: (
         <>
           <DevServerField />
@@ -308,50 +304,43 @@ export default function SettingsScreen() {
               title={current.label}
               subtitle={current.hint}
             >
-              <View style={current.bare ? styles.sectionBare : styles.sectionBody}>{current.content}</View>
+              <View style={styles.sectionBody}>{current.content}</View>
             </Sheet>
           ) : null
         }
       >
-        <ScreenScroll testID="settings-scroll" contentStyle={{ gap: twoPane ? spacing.sm : spacing.lg }}>
-          {twoPane
-            ? sections.map((s) => {
-                const active = s.key === current.key;
-                return (
-                  <Pressable
-                    key={s.key}
-                    onPress={() => {
-                      haptics.selection();
-                      setSelected(s.key);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    accessibilityLabel={`${s.label}, ${s.hint}`}
-                    testID={`settings-section-${s.key}`}
-                    style={({ pressed }) => [
-                      styles.navRow,
-                      active && { backgroundColor: colors.surfaceContainerHigh },
-                      pressed && { backgroundColor: colors.surfaceContainerLow },
-                    ]}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.navLabel}>{s.label}</Text>
-                      <Text style={styles.navHint} numberOfLines={1}>
-                        {s.hint}
-                      </Text>
-                    </View>
-                    <ChevronRight size={18} color={colors.outline} />
-                  </Pressable>
-                );
-              })
-            : sections.map((s) => (
-                <View key={s.key} style={styles.section} testID={`settings-section-${s.key}`}>
-                  <Text style={styles.sectionLabel} accessibilityRole="header">
-                    {s.label}
-                  </Text>
-                  <View style={s.bare ? styles.sectionBare : styles.sectionBody}>{s.content}</View>
-                </View>
+        <ScreenScroll testID="settings-scroll" contentStyle={{ gap: spacing.xl }}>
+          {twoPane ? (
+            <Rows>
+              {sections.map((s) => (
+                <ListRow
+                  key={s.key}
+                  selected={s.key === current.key}
+                  onPress={() => {
+                    haptics.selection();
+                    setSelected(s.key);
+                  }}
+                  accessibilityLabel={`${s.label}, ${s.hint}`}
+                  testID={`settings-section-${s.key}`}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.navLabel}>{s.label}</Text>
+                    <Text style={styles.navHint} numberOfLines={1}>
+                      {s.hint}
+                    </Text>
+                  </View>
+                  <ChevronRight size={18} color={colors.outline} />
+                </ListRow>
               ))}
+            </Rows>
+          ) : (
+            sections.map((s) => (
+                <View key={s.key} style={styles.section} testID={`settings-section-${s.key}`}>
+                  <SectionTitle>{s.label}</SectionTitle>
+                  <View style={styles.sectionBody}>{s.content}</View>
+                </View>
+            ))
+          )}
         </ScreenScroll>
       </TwoPane>
     </Screen>
@@ -736,29 +725,8 @@ const makeStyles = (colors: Palette) =>
     section: {
       gap: spacing.sm,
     },
-    sectionLabel: {
-      fontFamily: fonts.sansMedium,
-      fontSize: fontSize.sm,
-      color: colors.onSurfaceVariant,
-    },
-    sectionBare: {
-      gap: spacing.sm,
-    },
     sectionBody: {
-      backgroundColor: colors.surfaceContainerLowest,
-      borderRadius: borderRadius.md,
-      padding: spacing.md,
       gap: spacing.sm + 4,
-    },
-    navRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.md,
-      minHeight: 60,
-      backgroundColor: colors.surfaceContainerLowest,
-      borderRadius: borderRadius.md,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm + 2,
     },
     navLabel: {
       fontFamily: fonts.sansMedium,
@@ -826,7 +794,7 @@ const makeStyles = (colors: Palette) =>
     },
     input: {
       minHeight: 48,
-      backgroundColor: colors.surfaceContainerLowest,
+      backgroundColor: colors.surface,
       borderRadius: borderRadius.md,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.outlineVariant,

@@ -12,7 +12,13 @@
  *   device's.
  */
 
-export const RESTAURANT_TIME_ZONE = 'Europe/Berlin';
+export const RESTAURANT_TIME_ZONE = zone();
+
+/** The emulator runs move the evening to where it is right now (.github/workflows/emulator.yml). Metro drops the branch from a release. */
+function zone(): string {
+  if (__DEV__) return process.env.EXPO_PUBLIC_TIME_ZONE || 'Europe/Berlin';
+  return 'Europe/Berlin';
+}
 
 // Ignore differences below this: the Date header has a resolution of one
 // second and the answer spent some time on the wire.

@@ -115,7 +115,7 @@ export function MonthGrid({
             const strong = tint?.strong ?? false;
             const background = isSelected
               ? colors.primary
-              : (tint?.background ?? colors.surfaceContainerLowest);
+              : (tint?.background ?? 'transparent');
             const foreground = isSelected
               ? colors.onPrimary
               : strong

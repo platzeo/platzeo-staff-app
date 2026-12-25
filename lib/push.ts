@@ -473,7 +473,7 @@ export async function showDevNotification(reservationId: string, restaurantId: s
     await Notifications.scheduleNotificationAsync({
       content: {
         title: 'Neue Reservierung',
-        body: 'T. Muster · heute, 19:00 Uhr · 4 Personen',
+        body: 'T. Muster, heute, 19:00 Uhr, 4 Personen',
         data: { type: 'reservation.created', reservationId, restaurantId },
       },
       trigger: { channelId: PUSH_CHANNEL_ID },

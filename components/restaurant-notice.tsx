@@ -3,6 +3,7 @@ import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { Archive, Lock } from 'lucide-react-native';
+import { Banner } from './ui/banner';
 import { Button } from './ui/button';
 import { useAuth } from '../lib/auth-context';
 import { fonts, fontSize, spacing, type Palette } from '../lib/theme';
@@ -95,27 +96,17 @@ export function RestaurantLockedScreen() {
  * cancelled, the server only refuses new entries.
  */
 export function ArchivedBanner({ topInset = true }: { topInset?: boolean }) {
-  const { colors } = useTheme();
-  const styles = useStyles(makeStyles);
-  const insets = useSafeAreaInsets();
   const { restaurant } = useAuth();
   if (!restaurant?.archived) return null;
 
   return (
-    <View
-      style={[styles.banner, { paddingTop: (topInset ? insets.top : 0) + spacing.sm }]}
-      accessibilityRole="alert"
+    <Banner
+      icon={Archive}
+      title="Dieses Restaurant ist archiviert"
+      hint="Gäste können online nicht buchen. Bestehende Buchungen können Sie weiterhin bestätigen, ändern und absagen; neue lassen sich nicht eintragen."
+      topInset={topInset}
       testID="archived-banner"
-    >
-      <Archive size={18} color={colors.onWarningContainer} />
-      <View style={styles.bannerTexts}>
-        <Text style={styles.bannerTitle}>Dieses Restaurant ist archiviert</Text>
-        <Text style={styles.bannerHint}>
-          Gäste können online nicht buchen. Bestehende Buchungen können Sie weiterhin bestätigen, ändern
-          und absagen; neue lassen sich nicht eintragen.
-        </Text>
-      </View>
-    </View>
+    />
   );
 }
 
@@ -156,28 +147,5 @@ const makeStyles = (colors: Palette) =>
     actions: {
       marginTop: spacing.md,
       gap: spacing.sm,
-    },
-    banner: {
-      flexDirection: 'row',
-      alignItems: 'flex-start',
-      gap: spacing.sm + 4,
-      backgroundColor: colors.warningContainer,
-      paddingHorizontal: spacing.md,
-      paddingBottom: spacing.sm,
-    },
-    bannerTexts: {
-      flex: 1,
-      gap: 1,
-    },
-    bannerTitle: {
-      fontFamily: fonts.sansSemibold,
-      fontSize: fontSize.sm,
-      color: colors.onWarningContainer,
-    },
-    bannerHint: {
-      fontFamily: fonts.sans,
-      fontSize: fontSize.xs,
-      lineHeight: 17,
-      color: colors.onWarningContainer,
     },
   });

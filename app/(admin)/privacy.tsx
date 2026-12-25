@@ -1,7 +1,8 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
 import { Screen, ScreenScroll } from '../../components/ui/screen';
-import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
+import { SectionTitle } from '../../components/ui/section-title';
+import { fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles } from '../../lib/theme-context';
 
 interface Section {
@@ -142,7 +143,7 @@ export default function PrivacyScreen() {
     <Screen>
       <ScreenHeader title="Datenschutz" showBack backFallback="/(admin)/more" showAvatar={false} />
 
-      <ScreenScroll testID="privacy-scroll" contentStyle={styles.content}>
+      <ScreenScroll testID="privacy-scroll">
         {/* A column of reading width: on a tablet the lines would otherwise
             run across the whole screen. */}
         <View style={styles.column}>
@@ -155,7 +156,7 @@ export default function PrivacyScreen() {
 
         {sections.map((section) => (
           <View key={section.title} style={styles.section}>
-            <Text style={styles.sectionTitle}>{section.title}</Text>
+            <SectionTitle>{section.title}</SectionTitle>
             {section.paragraphs.map((p, idx) => (
               <Text key={idx} style={styles.paragraph}>
                 {p}
@@ -181,48 +182,16 @@ const makeStyles = (colors: Palette) =>
       width: '100%',
       maxWidth: 720,
       alignSelf: 'center',
-      gap: spacing.lg,
+      gap: spacing.xl,
     },
-  root: {
-    flex: 1,
-    backgroundColor: colors.surface,
-  },
-  content: {
-    gap: spacing.lg,
-  },
-  back: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-start',
-    gap: 4,
-    paddingVertical: 6,
-    paddingRight: spacing.sm,
-  },
-  backText: {
-    fontFamily: fonts.sansMedium,
-    fontSize: fontSize.sm,
-    color: colors.onSurfaceVariant,
-  },
   lead: {
     fontFamily: fonts.sans,
     fontSize: fontSize.sm,
     lineHeight: 20,
     color: colors.onSurfaceVariant,
-    backgroundColor: colors.surfaceContainerLowest,
-    borderRadius: borderRadius.md,
-    padding: spacing.lg,
   },
   section: {
-    backgroundColor: colors.surfaceContainerLowest,
-    borderRadius: borderRadius.md,
-    padding: spacing.lg,
     gap: spacing.sm,
-  },
-  sectionTitle: {
-    fontFamily: fonts.displaySemibold,
-    fontSize: fontSize.md,
-    color: colors.onSurface,
-    marginBottom: 4,
   },
   paragraph: {
     fontFamily: fonts.sans,

@@ -5,7 +5,8 @@ import Svg, { Path } from 'react-native-svg';
 import { ArrowLeft, Camera } from 'lucide-react-native';
 import { Button } from './ui/button';
 import { IconButton } from './ui/icon-button';
-import { borderRadius, cameraColors, fonts, fontSize, spacing, type Palette } from '../lib/theme';
+import { Panel } from './ui/panel';
+import { cameraColors, fonts, fontSize, spacing, type Palette } from '../lib/theme';
 import { useStyles, useTheme } from '../lib/theme-context';
 
 const SCAN_RADIUS = 28;
@@ -102,7 +103,7 @@ export function ScanOverlay({
       )}
 
       <View style={{ position: 'absolute', top: insets.top + spacing.sm, left: insets.left + spacing.md }}>
-        <IconButton icon={ArrowLeft} label="Zurück" testID="back" onPress={onBack} />
+        <IconButton tone="floating" icon={ArrowLeft} label="Zurück" testID="back" onPress={onBack} />
       </View>
     </View>
   );
@@ -129,7 +130,7 @@ export function CameraPermission({
   const styles = useStyles(makeStyles);
   return (
     <View style={styles.permissionRoot}>
-      <View style={styles.permissionCard}>
+      <Panel style={styles.permission}>
         <Camera size={28} color={colors.accent} />
         <Text style={styles.permissionTitle}>Kamera-Zugriff</Text>
         <Text style={styles.permissionText}>{text}</Text>
@@ -140,7 +141,7 @@ export function CameraPermission({
         <Button onPress={onBack} variant="ghost" fullWidth testID="camera-back">
           Zurück
         </Button>
-      </View>
+      </Panel>
     </View>
   );
 }
@@ -188,14 +189,9 @@ const makeStyles = (colors: Palette) =>
       justifyContent: 'center',
       padding: spacing.lg,
     },
-    permissionCard: {
-      backgroundColor: colors.surfaceContainerLowest,
-      borderRadius: borderRadius.lg,
-      padding: spacing.xl,
+    permission: {
       alignItems: 'center',
-      gap: spacing.md,
       maxWidth: 380,
-      width: '100%',
     },
     permissionTitle: {
       fontFamily: fonts.displaySemibold,

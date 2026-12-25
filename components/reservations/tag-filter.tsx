@@ -102,7 +102,7 @@ const makeStyles = (colors: Palette) =>
       borderRadius: borderRadius.sm,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: colors.surfaceContainerLowest,
+      backgroundColor: colors.surfaceContainerLow,
       borderWidth: 1.5,
       borderColor: 'transparent',
     },

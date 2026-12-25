@@ -7,9 +7,10 @@ import { useAuth } from '../lib/auth-context';
 import { messageFor, MESSAGES } from '../lib/errors';
 import { homeHref } from '../lib/navigation';
 import { Button } from '../components/ui/button';
+import { Panel } from '../components/ui/panel';
 import { CameraPermission, ScanHint, ScanOverlay } from '../components/scan-overlay';
 import { goBack } from '../components/dashboard/screen-header';
-import { borderRadius, cameraColors, fonts, fontSize, spacing, type Palette } from '../lib/theme';
+import { cameraColors, fonts, fontSize, type Palette } from '../lib/theme';
 import { useStyles, useTheme } from '../lib/theme-context';
 
 // Both link forms carry the same code. `platzeo-staff://` is what the
@@ -80,17 +81,17 @@ export default function ScanScreen() {
         onBack={back}
       >
         {processing ? (
-          <View style={styles.card} accessibilityRole="progressbar" testID="login-progress">
+          <Panel style={styles.panel} accessibilityRole="progressbar" testID="login-progress">
             <ActivityIndicator color={colors.accent} />
             <Text style={styles.cardText}>Sie werden angemeldet …</Text>
-          </View>
+          </Panel>
         ) : problem ? (
-          <View style={styles.card} accessibilityRole="alert" testID="scan-problem">
+          <Panel style={styles.panel} accessibilityRole="alert" testID="scan-problem">
             <Text style={styles.cardText}>{problem}</Text>
             <Button onPress={() => setProblem(null)} fullWidth testID="scan-again">
               Erneut scannen
             </Button>
-          </View>
+          </Panel>
         ) : (
           <ScanHint>Halten Sie die Kamera auf den QR-Code.</ScanHint>
         )}
@@ -105,14 +106,9 @@ const makeStyles = (colors: Palette) =>
       flex: 1,
       backgroundColor: cameraColors.backdrop,
     },
-    card: {
-      backgroundColor: colors.surfaceContainerLowest,
-      borderRadius: borderRadius.lg,
-      padding: spacing.lg,
-      gap: spacing.md,
+    panel: {
       alignItems: 'center',
       maxWidth: 380,
-      width: '100%',
     },
     cardText: {
       fontFamily: fonts.sans,

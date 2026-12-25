@@ -3,7 +3,7 @@
 //
 //   node e2e/contrast.mjs
 //
-// Body text needs 4.5:1. Large or bold text, icons and the status ribbon
+// Body text needs 4.5:1. Large or bold text, icons and the dot of a status
 // need 3:1. Exits with 1 when a pair is below its target. Also checks the
 // tokens lib/brand.ts derives from a restaurant's own colour.
 
@@ -40,9 +40,9 @@ function luminance([r, g, b]) {
   return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
 }
 
-function ratio(fg, bg, card) {
-  // A translucent background sits on a card; translucent text on that result.
-  const [r, g, b] = rgb(bg, card);
+function ratio(fg, bg, page) {
+  // A translucent background sits on the page; translucent text on that result.
+  const [r, g, b] = rgb(bg, page);
   const solid = '#' + [r, g, b].map((c) => Math.round(c).toString(16).padStart(2, '0')).join('');
   const x = luminance(rgb(fg, solid));
   const y = luminance([r, g, b]);
@@ -52,47 +52,37 @@ function ratio(fg, bg, card) {
 // [text token, background token, minimum ratio]
 const PAIRS = [
   ['onSurface', 'surface', 4.5],
-  ['onSurface', 'surfaceContainerLowest', 4.5],
   ['onSurface', 'surfaceContainerLow', 4.5],
+  ['onSurface', 'surfaceContainer', 4.5],
   ['onSurface', 'surfaceContainerHigh', 4.5],
-  ['onSurface', 'surfaceBright', 4.5],
   ['onSurface', 'planCanvas', 4.5],
   ['onSurfaceVariant', 'surface', 4.5],
-  ['onSurfaceVariant', 'surfaceContainerLowest', 4.5],
   ['onSurfaceVariant', 'surfaceContainerLow', 4.5],
+  ['onSurfaceVariant', 'surfaceContainer', 4.5],
   ['onSurfaceVariant', 'planCanvas', 4.5],
   ['outline', 'surface', 4.5],
-  ['outline', 'surfaceContainerLowest', 4.5],
-  ['outline', 'surfaceBright', 4.5],
+  // The hint of the search box.
+  ['outline', 'surfaceContainerLow', 4.5],
   ['accent', 'surface', 4.5],
-  ['accent', 'surfaceContainerLowest', 4.5],
-  ['accent', 'surfaceBright', 4.5],
   ['accent', 'accentContainer', 4.5],
   ['onPrimary', 'primary', 4.5],
-  ['onPrimary', 'primaryContainer', 4.5],
   ['onPrimaryMuted', 'primary', 4.5],
-  ['onPrimaryMuted', 'primaryContainer', 4.5],
   ['error', 'surface', 4.5],
-  ['error', 'surfaceContainerLowest', 4.5],
+  ['error', 'surfaceContainer', 4.5],
   ['onErrorContainer', 'errorContainer', 4.5],
-  ['onWarningContainer', 'warningContainer', 4.5],
-  ['onSuccessContainer', 'successContainer', 4.5],
   ['inverseOnSurface', 'inverseSurface', 4.5],
   ['onSurface', 'heatSoftest', 4.5],
   ['onSurface', 'heatSoftMax', 4.5],
   ['onHeatStrong', 'heatStrongMin', 4.5],
   ['onHeatStrong', 'heatStrongMax', 4.5],
-  ['statusConfirmed', 'surfaceContainerLowest', 4.5],
-  ['statusPending', 'surfaceContainerLowest', 4.5],
-  ['statusSeated', 'surfaceContainerLowest', 4.5],
-  ['statusCancelled', 'surfaceContainerLowest', 4.5],
-  ['statusNoShow', 'surfaceContainerLowest', 4.5],
-  ['statusCompleted', 'surfaceContainerLowest', 4.5],
+  ['statusCancelled', 'surface', 4.5],
+  ['statusNoShow', 'surface', 4.5],
+  ['statusCompleted', 'surface', 4.5],
   ['statusConfirmed', 'surface', 4.5],
   ['statusPending', 'surface', 4.5],
   ['statusSeated', 'surface', 4.5],
   ['planWall', 'planCanvas', 3],
-  ['tertiary', 'surfaceContainerLowest', 3],
+  ['tertiary', 'surface', 3],
 ];
 
 let failures = 0;
@@ -105,7 +95,7 @@ for (const name of ['lightColors', 'darkColors']) {
   p.heatStrongMax = `rgba(${p.heatRgb}, 0.9)`;
   console.log(`\n${name}`);
   for (const [fg, bg, min] of PAIRS) {
-    const value = ratio(p[fg], p[bg], p.surfaceContainerLowest);
+    const value = ratio(p[fg], p[bg], p.surface);
     const ok = value >= min;
     if (!ok) failures++;
     console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${value.toFixed(2).padStart(5)} (min ${min})  ${fg} on ${bg}`);
@@ -128,15 +118,11 @@ const BRAND_COLOURS = [
 
 const BRAND_PAIRS = [
   ['accent', 'surface', 4.5],
-  ['accent', 'surfaceContainerLowest', 4.5],
   ['accent', 'surfaceContainerLow', 4.5],
   ['accent', 'surfaceContainerHigh', 4.5],
-  ['accent', 'surfaceBright', 4.5],
   ['accent', 'accentContainer', 4.5],
   ['onPrimary', 'primary', 4.5],
-  ['onPrimary', 'primaryContainer', 4.5],
   ['onPrimaryMuted', 'primary', 4.5],
-  ['onPrimaryMuted', 'primaryContainer', 4.5],
 ];
 
 let brandFailures = 0;
@@ -149,7 +135,7 @@ for (const [name, scheme] of [['lightColors', 'light'], ['darkColors', 'dark']])
     const p = { ...base, ...tokens };
     for (const [fg, bg, min] of BRAND_PAIRS) {
       brandChecks++;
-      const value = ratio(p[fg], p[bg], p.surfaceContainerLowest);
+      const value = ratio(p[fg], p[bg], p.surface);
       if (value < min) {
         brandFailures++;
         console.log(

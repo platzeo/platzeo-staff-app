@@ -1,10 +1,13 @@
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { ClipboardList, Printer } from 'lucide-react-native';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
 import { UpcomingList } from '../../components/dashboard/upcoming-list';
 import { ReservationDetailSheet } from '../../components/reservations/reservation-detail-sheet';
+import { Figure } from '../../components/ui/figure';
 import { IconButton } from '../../components/ui/icon-button';
+import { Row, Rows } from '../../components/ui/rows';
+import { SectionTitle } from '../../components/ui/section-title';
 import { Screen, ScreenScroll } from '../../components/ui/screen';
 import { ErrorState, NoAccessState, Skeleton } from '../../components/ui/states';
 import { TwoPane } from '../../components/ui/two-pane';
@@ -16,8 +19,8 @@ import { gridColumns, useLayout } from '../../lib/layout';
 import { PERMISSION } from '../../lib/permissions';
 import { printHandover } from '../../lib/print';
 import { useQuery } from '../../lib/use-query';
-import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
-import { useStyles, useTheme } from '../../lib/theme-context';
+import { fonts, fontSize, spacing, type Palette } from '../../lib/theme';
+import { useStyles } from '../../lib/theme-context';
 
 interface HandoverData {
   /** Today's reservations and the parties still seated from an earlier day. */
@@ -39,7 +42,6 @@ function persons(n: number) {
  */
 export default function HandoverScreen() {
   const styles = useStyles(makeStyles);
-  const { colors } = useTheme();
   const { twoPane } = useLayout();
   const { can, restaurant } = useAuth();
   const mayRead = can(PERMISSION.reservationsRead);
@@ -155,7 +157,7 @@ export default function HandoverScreen() {
       ),
       notes: summary.notes.map((r) => ({
         who: `${formatTime(r.time)} ${guestName(r.guest)}`,
-        text: [r.occasion, r.notes].filter(Boolean).join(' · '),
+        text: [r.occasion, r.notes].filter(Boolean).join(', '),
       })),
       pending,
     });
@@ -231,26 +233,20 @@ export default function HandoverScreen() {
             <>
               <View style={styles.grid} testID="handover-numbers">
                 {numbers.map((n) => (
-                  <View
+                  <Figure
                     key={n.key}
-                    style={[styles.number, { width: itemWidth }]}
-                    accessible
+                    width={itemWidth}
+                    label={n.label}
+                    value={n.value}
+                    sub={n.sub}
                     accessibilityLabel={`${n.label}: ${n.value}, ${n.sub}`}
                     testID={`handover-${n.key}`}
-                  >
-                    <Text style={styles.numberLabel} numberOfLines={2}>
-                      {n.label}
-                    </Text>
-                    <Text style={styles.numberValue}>{n.value}</Text>
-                    <Text style={styles.numberSub}>{n.sub}</Text>
-                  </View>
+                  />
                 ))}
               </View>
 
               <View style={styles.section}>
-                <Text style={styles.sectionTitle} accessibilityRole="header">
-                  Noch besetzte Tische
-                </Text>
+                <SectionTitle>Noch besetzte Tische</SectionTitle>
                 {summary.seated.length ? (
                   <UpcomingList
                     items={summary.seated}
@@ -265,9 +261,7 @@ export default function HandoverScreen() {
               </View>
 
               <View style={styles.section}>
-                <Text style={styles.sectionTitle} accessibilityRole="header">
-                  Offene Anfragen
-                </Text>
+                <SectionTitle>Offene Anfragen</SectionTitle>
                 {pending.length ? (
                   <UpcomingList items={pending} selectedId={twoPane ? detailId : null} onPressItem={setDetailId} />
                 ) : (
@@ -276,32 +270,25 @@ export default function HandoverScreen() {
               </View>
 
               <View style={styles.section}>
-                <Text style={styles.sectionTitle} accessibilityRole="header">
-                  Notizen des Tages
-                </Text>
+                <SectionTitle>Notizen des Tages</SectionTitle>
                 {summary.notes.length ? (
-                  <View style={styles.notes}>
+                  <Rows>
                     {summary.notes.map((r) => (
-                      <Pressable
+                      <Row
                         key={r.id}
                         onPress={() => setDetailId(r.id)}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: twoPane && r.id === detailId }}
+                        selected={twoPane && r.id === detailId}
                         testID={`handover-note-${r.id}`}
-                        style={({ pressed }) => [
-                          styles.note,
-                          twoPane && r.id === detailId && { backgroundColor: colors.surfaceContainerHigh },
-                          pressed && { backgroundColor: colors.surfaceContainerLow },
-                        ]}
                       >
-                        <Text style={styles.noteWho}>
-                          {formatTime(r.time)} · {guestName(r.guest)}
-                          {r.table ? ` · ${tableLabel(r.table.name)}` : ''}
-                        </Text>
-                        <Text style={styles.noteText}>{[r.occasion, r.notes].filter(Boolean).join(' · ')}</Text>
-                      </Pressable>
+                        <View style={styles.note}>
+                          <Text style={styles.noteWho}>
+                            {`${formatTime(r.time)}, ${guestName(r.guest)}${r.table ? `, ${tableLabel(r.table.name)}` : ''}`}
+                          </Text>
+                          <Text style={styles.noteText}>{[r.occasion, r.notes].filter(Boolean).join(', ')}</Text>
+                        </View>
+                      </Row>
                     ))}
-                  </View>
+                  </Rows>
                 ) : (
                   <Text style={styles.quiet}>Zu den Reservierungen von heute gibt es keine Notizen.</Text>
                 )}
@@ -324,38 +311,11 @@ const makeStyles = (colors: Palette) =>
     grid: {
       flexDirection: 'row',
       flexWrap: 'wrap',
-      gap: GAP,
-    },
-    number: {
-      backgroundColor: colors.surfaceContainerLowest,
-      borderRadius: borderRadius.md,
-      padding: spacing.md,
-      gap: 2,
-    },
-    numberLabel: {
-      fontFamily: fonts.sansMedium,
-      fontSize: fontSize.xs,
-      color: colors.onSurfaceVariant,
-    },
-    numberValue: {
-      fontFamily: fonts.displayBold,
-      fontSize: 28,
-      lineHeight: 34,
-      letterSpacing: -0.5,
-      color: colors.onSurface,
-    },
-    numberSub: {
-      fontFamily: fonts.sans,
-      fontSize: fontSize.xs,
-      color: colors.outline,
+      columnGap: GAP,
+      rowGap: spacing.lg,
     },
     section: {
       gap: spacing.sm + 4,
-    },
-    sectionTitle: {
-      fontFamily: fonts.sansMedium,
-      fontSize: fontSize.md,
-      color: colors.onSurface,
     },
     quiet: {
       fontFamily: fonts.sans,
@@ -363,14 +323,8 @@ const makeStyles = (colors: Palette) =>
       lineHeight: 20,
       color: colors.onSurfaceVariant,
     },
-    notes: {
-      gap: spacing.sm,
-    },
     note: {
-      backgroundColor: colors.surfaceContainerLowest,
-      borderRadius: borderRadius.md,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm + 4,
+      flex: 1,
       gap: 2,
     },
     noteWho: {

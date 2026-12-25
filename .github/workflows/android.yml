@@ -191,7 +191,7 @@ jobs:
       - name: Check that nothing of the development setup is in the bundle
         run: |
           unzip -q -o android/app/build/outputs/apk/release/app-release.apk assets/index.android.bundle -d "$RUNNER_TEMP/apk"
-          for needle in dev-api-base localhost:3000 EXPO_PUBLIC_API_BASE; do
+          for needle in dev-api-base localhost:3000 EXPO_PUBLIC_API_BASE EXPO_PUBLIC_TIME_ZONE; do
             if grep -a -q "$needle" "$RUNNER_TEMP/apk/assets/index.android.bundle"; then
               echo "::error::The release bundle contains \"$needle\""; exit 1
             fi

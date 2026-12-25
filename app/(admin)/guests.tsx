@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { CalendarCheck, CreditCard, Mail, Phone, SearchX, UserX, Users } from 'lucide-react-native';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
-import { DetailRow, SectionTitle } from '../../components/floor-plan/sheet-parts';
+import { DetailRow } from '../../components/floor-plan/sheet-parts';
+import { Row, Rows } from '../../components/ui/rows';
+import { SectionTitle } from '../../components/ui/section-title';
+import { StatusLabel } from '../../components/ui/status-label';
 import { ReservationDetailSheet } from '../../components/reservations/reservation-detail-sheet';
 import { Button } from '../../components/ui/button';
 import { Screen, ScreenScroll, useContentInsets } from '../../components/ui/screen';
@@ -19,7 +22,6 @@ import { useAppEvent } from '../../lib/events';
 import { haptics } from '../../lib/haptics';
 import { useLayout } from '../../lib/layout';
 import { PERMISSION } from '../../lib/permissions';
-import { usePreferences } from '../../lib/preferences';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/use-query';
 import { borderRadius, fonts, fontSize, reservationStatusColor, spacing, type Palette } from '../../lib/theme';
@@ -177,37 +179,24 @@ function GuestList({
 }) {
   const { colors } = useTheme();
   const styles = useListStyles();
-  const compact = usePreferences().density === 'compact';
   if (!guests.length) return null;
   return (
-    <View style={[styles.list, compact && styles.listCompact]}>
+    <Rows>
       {guests.map((g) => {
         const name = guestName(g, 'Ohne Namen');
-        const initial = (g.firstName?.[0] ?? g.lastName?.[0] ?? '?').toUpperCase();
-        const contact = [realEmail(g.email), g.phone].filter(Boolean).join('  ·  ') || 'Keine Kontaktdaten';
+        const contact = [realEmail(g.email), g.phone].filter(Boolean).join(', ') || 'Keine Kontaktdaten';
         const selected = g.id === selectedId;
         return (
-          <Pressable
+          <Row
             key={g.id}
+            dense
+            selected={selected}
             onPress={() => onSelect(g)}
-            accessibilityRole="button"
-            accessibilityState={{ selected }}
             accessibilityLabel={`${name}, ${countLabel(g.reservationCount ?? 0, 'Reservierung', 'Reservierungen')}${
               g.noShowCount ? `, ${countLabel(g.noShowCount, 'No-Show', 'No-Shows')}` : ''
             }`}
             testID={`guest-${g.id}`}
-            style={({ pressed }) => [
-              styles.item,
-              compact && styles.itemCompact,
-              selected && { backgroundColor: colors.surfaceContainerHigh },
-              pressed && { backgroundColor: colors.surfaceContainerLow },
-            ]}
           >
-            <View style={styles.avatar}>
-              <Text style={styles.avatarText} allowFontScaling={false}>
-                {initial}
-              </Text>
-            </View>
             <View style={styles.main}>
               <Text style={styles.name} numberOfLines={1}>
                 {name}
@@ -226,10 +215,10 @@ function GuestList({
                 </Text>
               ) : null}
             </View>
-          </Pressable>
+          </Row>
         );
       })}
-    </View>
+    </Rows>
   );
 }
 
@@ -369,35 +358,30 @@ function GuestSheet({
             ) : detail.status === 'error' ? (
               <ErrorState plain message={detail.error ?? ''} offline={detail.offline} onRetry={detail.refresh} />
             ) : visits.length ? (
-              <View style={styles.visits}>
+              <Rows>
                 {visits.map((v) => {
                   const accent = reservationStatusColor(colors, v.status);
                   return (
-                    <Pressable
+                    <Row
                       key={v.id}
+                      dense
                       onPress={() => onOpenReservation(v.id)}
-                      accessibilityRole="button"
                       accessibilityLabel={`${formatDateRelative(v.date)}, ${formatTime(v.time)} Uhr, ${partyLabel(
                         v.partySize,
                       )}, ${statusLabel(v.status)}`}
                       testID={`guest-visit-${v.id}`}
-                      style={({ pressed }) => [
-                        styles.visit,
-                        pressed && { backgroundColor: colors.surfaceContainerLow },
-                      ]}
                     >
-                      <View style={[styles.visitRibbon, { backgroundColor: accent }]} />
                       <Text style={styles.visitWhen}>
                         {formatDateRelative(v.date)}, {formatTime(v.time)}
                       </Text>
                       <Text style={styles.visitMeta} numberOfLines={1}>
-                        {v.partySize} Pers.{v.table ? `  ·  ${tableLabel(v.table.name)}` : ''}
+                        {`${v.partySize} Pers.${v.table ? `, ${tableLabel(v.table.name)}` : ''}`}
                       </Text>
-                      <Text style={[styles.visitStatus, { color: accent }]}>{statusLabel(v.status)}</Text>
-                    </Pressable>
+                      <StatusLabel small color={accent} text={statusLabel(v.status)} />
+                    </Row>
                   );
                 })}
-              </View>
+              </Rows>
             ) : (
               <Text style={styles.meta}>Noch keine Besuche.</Text>
             )}
@@ -422,39 +406,6 @@ const styles = StyleSheet.create({
 
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
-    list: {
-      gap: spacing.sm + 4,
-    },
-    listCompact: {
-      gap: spacing.xs + 2,
-    },
-    item: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.md,
-      minHeight: 60,
-      backgroundColor: colors.surfaceContainerLowest,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm + 4,
-      borderRadius: borderRadius.md,
-    },
-    itemCompact: {
-      minHeight: 48,
-      paddingVertical: spacing.xs + 2,
-    },
-    avatar: {
-      width: 36,
-      height: 36,
-      borderRadius: borderRadius.full,
-      backgroundColor: colors.surfaceContainerHigh,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    avatarText: {
-      fontFamily: fonts.sansSemibold,
-      fontSize: fontSize.sm,
-      color: colors.onSurface,
-    },
     main: {
       flex: 1,
       minWidth: 0,
@@ -482,7 +433,7 @@ const makeStyles = (colors: Palette) =>
     notesInput: {
       minHeight: 88,
       textAlignVertical: 'top',
-      backgroundColor: colors.surfaceContainerLowest,
+      backgroundColor: colors.surface,
       borderRadius: borderRadius.md,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: colors.outlineVariant,
@@ -498,23 +449,6 @@ const makeStyles = (colors: Palette) =>
       lineHeight: 20,
       color: colors.onSurface,
     },
-    visits: {
-      gap: spacing.xs + 2,
-    },
-    visit: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.sm + 4,
-      minHeight: 44,
-      backgroundColor: colors.surfaceContainerLowest,
-      borderRadius: borderRadius.md,
-      paddingRight: spacing.md,
-      overflow: 'hidden',
-    },
-    visitRibbon: {
-      width: 4,
-      alignSelf: 'stretch',
-    },
     visitWhen: {
       fontFamily: fonts.sansSemibold,
       fontSize: fontSize.sm,
@@ -525,9 +459,5 @@ const makeStyles = (colors: Palette) =>
       fontFamily: fonts.sans,
       fontSize: fontSize.xs,
       color: colors.onSurfaceVariant,
-    },
-    visitStatus: {
-      fontFamily: fonts.sansSemibold,
-      fontSize: fontSize.xs,
     },
   });

@@ -28,10 +28,13 @@ const SERVER = `http://localhost:${process.env.STAFF_E2E_TARGET_PORT || 3000}`;
 const FAULT_PORT = Number(process.env.STAFF_E2E_FAULT_PORT || 13302);
 const DOMAIN = 'host-flow.example';
 
-const berlin = (date = new Date()) =>
+/** The restaurant's time zone in this run (.github/workflows/emulator.yml). */
+export const ZONE = process.env.STAFF_E2E_ZONE || 'Europe/Berlin';
+
+const clock = (date = new Date()) =>
   Object.fromEntries(
     new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Europe/Berlin',
+      timeZone: ZONE,
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
@@ -43,7 +46,7 @@ const berlin = (date = new Date()) =>
       .map((p) => [p.type, p.value]),
   );
 const isoDay = (offset = 0) => {
-  const p = berlin();
+  const p = clock();
   return new Date(Date.UTC(+p.year, +p.month - 1, +p.day + offset)).toISOString().slice(0, 10);
 };
 const quote = (v) => (v === null ? 'null' : `'${String(v).replace(/'/g, "''")}'`);
@@ -128,7 +131,7 @@ export const hostFlows = {
        order by t.name`,
     );
     // An evening, also when the flows run in the morning; later in the day right after now.
-    const p = berlin();
+    const p = clock();
     const now = +p.hour * 60 + +p.minute;
     const start = now < 17 * 60 ? 18 * 60 + 30 : now + 15;
     const at = (i) => {

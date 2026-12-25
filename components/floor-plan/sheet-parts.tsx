@@ -1,33 +1,14 @@
 import { ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import type { LucideIcon } from 'lucide-react-native';
-import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
+import { fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
+import { Row } from '../ui/rows';
+import { StatusLabel } from '../ui/status-label';
 
 // Parts shared by the table sheet and the activity sheet.
 
-/** A coloured dot and the status in words. */
-export function StatusLine({ color, text, aside }: { color: string; text: string; aside?: string }) {
-  const styles = useStyles(makeStyles);
-  return (
-    <View style={styles.statusLine} testID="status-line">
-      <View style={[styles.dot, { backgroundColor: color }]} />
-      <Text style={[styles.statusText, { color }]}>{text}</Text>
-      {aside ? <Text style={styles.statusAside}>{`  ·  ${aside}`}</Text> : null}
-    </View>
-  );
-}
-
-export function SectionTitle({ children }: { children: string }) {
-  const styles = useStyles(makeStyles);
-  return (
-    <Text style={styles.sectionTitle} accessibilityRole="header">
-      {children}
-    </Text>
-  );
-}
-
-/** Who is at the table now, or who comes next: a row with a status ribbon. */
+/** Who is at the table now, or who comes next. */
 export function SlotRow({
   label,
   title,
@@ -47,37 +28,20 @@ export function SlotRow({
   testID?: string;
 }) {
   const styles = useStyles(makeStyles);
-  const { colors } = useTheme();
-  const spoken = `${label}: ${title}, ${lines.join(', ')}`;
-  const body = (
-    <>
-      <View style={[styles.ribbon, { backgroundColor: accent }]} />
+  return (
+    <Row
+      onPress={onPress}
+      accessibilityLabel={`${label}: ${title}, ${lines.join(', ')}`}
+      accessibilityHint={onPress ? 'Öffnet die Reservierung' : undefined}
+      testID={testID}
+    >
       <View style={styles.slotBody}>
-        <Text style={[styles.slotLabel, { color: accent }]}>{label}</Text>
+        <StatusLabel small color={accent} text={label} />
         <Text style={styles.slotTitle}>{title}</Text>
-        <Text style={styles.slotMeta}>{lines.join('  ·  ')}</Text>
+        <Text style={styles.slotMeta}>{lines.join(', ')}</Text>
         {note ? <Text style={styles.slotNote}>{`„${note}“`}</Text> : null}
       </View>
-    </>
-  );
-  if (onPress) {
-    return (
-      <Pressable
-        onPress={onPress}
-        accessibilityRole="button"
-        accessibilityLabel={spoken}
-        accessibilityHint="Öffnet die Reservierung"
-        testID={testID}
-        style={({ pressed }) => [styles.slot, pressed && { backgroundColor: colors.surfaceContainerLow }]}
-      >
-        {body}
-      </Pressable>
-    );
-  }
-  return (
-    <View style={styles.slot} accessible accessibilityLabel={spoken} testID={testID}>
-      {body}
-    </View>
+    </Row>
   );
 }
 
@@ -99,47 +63,9 @@ export function Block({ children }: { children: ReactNode }) {
 
 const makeStyles = (colors: Palette) =>
   StyleSheet.create({
-    statusLine: {
-      flexDirection: 'row',
-      alignItems: 'center',
-    },
-    dot: {
-      width: 8,
-      height: 8,
-      borderRadius: 4,
-      marginRight: spacing.sm,
-    },
-    statusText: {
-      fontFamily: fonts.sansSemibold,
-      fontSize: fontSize.sm,
-    },
-    statusAside: {
-      fontFamily: fonts.sans,
-      fontSize: fontSize.sm,
-      color: colors.onSurfaceVariant,
-    },
-    sectionTitle: {
-      fontFamily: fonts.sansMedium,
-      fontSize: fontSize.sm,
-      color: colors.onSurfaceVariant,
-    },
-    slot: {
-      flexDirection: 'row',
-      backgroundColor: colors.surfaceContainerLowest,
-      borderRadius: borderRadius.md,
-      overflow: 'hidden',
-    },
-    ribbon: {
-      width: 4,
-    },
     slotBody: {
       flex: 1,
-      padding: spacing.md,
       gap: 2,
-    },
-    slotLabel: {
-      fontFamily: fonts.sansSemibold,
-      fontSize: fontSize.xs,
     },
     slotTitle: {
       fontFamily: fonts.sansSemibold,
