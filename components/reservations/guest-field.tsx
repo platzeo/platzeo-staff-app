@@ -4,6 +4,7 @@ import { UserPlus, X } from 'lucide-react-native';
 import { api, type FoundGuest } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
 import { messageFor } from '../../lib/errors';
+import { useKeyboardVisible } from '../../lib/keyboard';
 import { PERMISSION } from '../../lib/permissions';
 import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
@@ -24,12 +25,15 @@ export function GuestField({
   onText,
   picked,
   onPick,
+  onSearching,
   error,
 }: {
   text: string;
   onText: (text: string) => void;
   picked: FoundGuest | null;
   onPick: (guest: FoundGuest | null) => void;
+  /** The keyboard is up for this field: the form makes room for the matches. */
+  onSearching: (searching: boolean) => void;
   error?: string;
 }) {
   const { colors } = useTheme();
@@ -41,6 +45,10 @@ export function GuestField({
   const [found, setFound] = useState<{ for: string; guests: FoundGuest[]; error?: string }>({ for: '', guests: [] });
   /** "Neuer Gast" was chosen for this text. */
   const [asNew, setAsNew] = useState<string | null>(null);
+  const [focused, setFocused] = useState(false);
+  const keyboard = useKeyboardVisible();
+  const searching = canSearch && !picked && focused && keyboard;
+  useEffect(() => onSearching(searching), [searching, onSearching]);
   const query = text.trim();
   const searches = canSearch && !picked && query.length >= 2 && asNew !== query;
 
@@ -91,6 +99,9 @@ export function GuestField({
         autoComplete="off"
         autoCorrect={false}
         autoCapitalize="words"
+        returnKeyType="done"
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         testID="field-guest"
       />
       {searches && found.for === query && found.error ? <Text style={styles.meta}>{found.error}</Text> : null}

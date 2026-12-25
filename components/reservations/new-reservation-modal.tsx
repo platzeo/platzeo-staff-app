@@ -24,7 +24,7 @@ import { splitGuestText, splitName } from '../../lib/guest-text';
 import { haptics } from '../../lib/haptics';
 import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
-import { addDays, nowHHMM, timeToMinutes, todayISO } from '../../lib/dates';
+import { addDays, formatDateRelative, nowHHMM, timeToMinutes, todayISO } from '../../lib/dates';
 import { TagFilter } from './tag-filter';
 import { ChoiceRow, PartySizeField, TablePicker } from './form-parts';
 import { GuestField } from './guest-field';
@@ -72,6 +72,11 @@ export function NewReservationModal({
   const [rest, setRest] = useState('');
   const [asksRest, setAsksRest] = useState(false);
   const [picked, setPicked] = useState<FoundGuest | null>(null);
+  /**
+   * While somebody types into "Gast", the keyboard leaves room for that field
+   * and its matches only: the rest of the form steps aside until it is gone.
+   */
+  const [searching, setSearching] = useState(false);
   const [more, setMore] = useState(false);
   const [email, setEmail] = useState('');
   const [occasion, setOccasion] = useState('');
@@ -110,6 +115,7 @@ export function NewReservationModal({
     setRest('');
     setAsksRest(false);
     setPicked(null);
+    setSearching(false);
     setMore(false);
     setEmail('');
     setOccasion('');
@@ -347,8 +353,9 @@ export function NewReservationModal({
       testID="new-reservation-sheet"
       stacked={stacked}
       title="Neue Reservierung"
+      subtitle={searching ? `${formatDateRelative(date)}, ${time} Uhr, ${partyLabel(partySize)}` : undefined}
       footer={
-        <Button
+        searching ? undefined : <Button
           onPress={submit}
           loading={submitting}
           disabled={submitting}
@@ -360,11 +367,15 @@ export function NewReservationModal({
         </Button>
       }
     >
-      <PartySizeField value={partySize} onChange={setPartySize} />
-      <DateField label="Datum" value={date} onChange={setDate} today={today} testID="new-reservation-date" />
-      <TimeField label="Uhrzeit" value={time} onChange={setTime} testID="new-reservation-time" />
+      {searching ? null : (
+        <>
+          <PartySizeField value={partySize} onChange={setPartySize} />
+          <DateField label="Datum" value={date} onChange={setDate} today={today} testID="new-reservation-date" />
+          <TimeField label="Uhrzeit" value={time} onChange={setTime} testID="new-reservation-time" />
+        </>
+      )}
 
-      {warnings.length ? (
+      {warnings.length && !searching ? (
         <View style={styles.notice} accessibilityRole="alert" testID="entry-warnings">
           {warnings.map((w) => (
             <Text key={w} style={styles.noticeText}>
@@ -375,7 +386,7 @@ export function NewReservationModal({
         </View>
       ) : null}
 
-      {noneFree ? (
+      {noneFree && !searching ? (
         <View style={styles.none} testID="none-free">
           <Text style={styles.noneText}>
             {fitting.length
@@ -415,9 +426,10 @@ export function NewReservationModal({
           setProblem(null);
           if (!g) setGuest('');
         }}
+        onSearching={setSearching}
         error={errorAt('guest')}
       />
-      {showsRest ? (
+      {searching ? null : showsRest ? (
         <Input
           ref={restRef}
           label={missing === 'phone' ? 'Telefon' : 'Name'}
@@ -433,7 +445,7 @@ export function NewReservationModal({
         />
       ) : null}
 
-      {more ? (
+      {searching ? null : more ? (
         <>
           {picked ? null : (
             <Input

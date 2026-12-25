@@ -28,3 +28,17 @@ export function useKeyboardOverlap(rootHeight: number): number {
   if (keyboardTop == null || !rootHeight) return 0;
   return Math.max(0, rootHeight - keyboardTop);
 }
+
+/** Whether the on-screen keyboard is up. Android's Back hides it and leaves the field focused. */
+export function useKeyboardVisible(): boolean {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => setVisible(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setVisible(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  return visible;
+}

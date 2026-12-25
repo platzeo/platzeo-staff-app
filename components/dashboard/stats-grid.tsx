@@ -130,9 +130,9 @@ export function StatsGrid({
             accessibilityLabel={
               loading
                 ? `${label}: wird geladen`
-                : unavailable
+                : unavailable || value === undefined
                   ? `${label}: nicht verfügbar`
-                  : `${label}: ${value ?? 0}${sub ? `, ${sub}` : ''}`
+                  : `${label}: ${value}${sub ? `, ${sub}` : ''}`
             }
             testID={`stat-${key}`}
           >
@@ -150,7 +150,7 @@ export function StatsGrid({
             {loading ? (
               <Skeleton width={56} height={28} style={{ marginVertical: 2 }} />
             ) : (
-              <Text style={styles.value}>{unavailable ? '–' : (value ?? 0)}</Text>
+              <Text style={styles.value}>{unavailable || value === undefined ? '–' : value}</Text>
             )}
             {sub ? <Text style={styles.sub}>{sub}</Text> : null}
           </View>

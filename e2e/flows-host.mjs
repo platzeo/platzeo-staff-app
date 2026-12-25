@@ -16,7 +16,7 @@
 // belongs to guests with an address at host-flow.example and is replaced by
 // the next `world`.
 
-import { adb, findAll, findById, forceStop, launch, openDeepLink, SCHEME, sleep, swipe, tap, tapId, typeText, visibleText, waitForId, waitForText } from './adb.mjs';
+import { adb, findAll, findById, forceStop, keyboardTop, launch, openDeepLink, SCHEME, sleep, swipe, tap, tapId, typeText, visibleText, waitForId, waitForText } from './adb.mjs';
 import { mintToken } from './mint-token.mjs';
 import { sql } from './flows-r2.mjs';
 
@@ -198,6 +198,18 @@ export const hostFlows = {
     const all = findAll(await this.nodes(), new RegExp(`^${label}$`, 'i'));
     const hit = all[all.length - 1] ?? node;
     tap(this.serial, hit.cx, hit.cy);
+  },
+  /** Until the form is gone; a question about the opening hours is answered on the way. */
+  async formCloses(sheet, confirm) {
+    for (let i = 0; i < 20; i++) {
+      const nodes = await this.nodes(2).catch(() => null);
+      if (nodes) {
+        const button = findAll(nodes, confirm).find((n) => /^android:id\/button\d$/.test(n.id));
+        if (button) tap(this.serial, button.cx, button.cy);
+        else if (!findById(nodes, `${sheet}-title`).length) return;
+      }
+      await sleep(500);
+    }
   },
   async inDetail(id) {
     return this.tapIdScrolling(id, await this.paneScroll('reservation-sheet'));
@@ -383,17 +395,18 @@ export const hostFlows = {
     typeText(this.serial, 'beispi');
     const found = await waitForId(this.serial, /^guest-result-/, { timeout: 20000 }).catch(() => null);
     this.check('phone form: a known guest shows up while typing', /Vera Beispiel/.test(found?.desc ?? ''), found?.desc ?? '');
+    const top = keyboardTop(this.serial);
+    this.check('phone form: the match is above the keyboard', !!found && (top == null || found.bounds.y2 <= top), `${found?.bounds.y2} <= ${top}`);
     await this.shot('telefon-suche', { settle: false });
     if (!found) return;
-    await this.hideKeyboard();
-    await this.tapIdScrolling(/^guest-result-/, await this.paneScroll('new-reservation-sheet'));
+    tap(this.serial, found.cx, found.cy);
     await waitForId(this.serial, 'guest-picked');
     this.check('phone form: allergies and visits of the guest', /Haselnuss.*3 Besuche/s.test(await this.readSheet('new-reservation-sheet')));
     await this.shot('telefon-gast');
     const count = () => sql(`select count(*) from reservations r join guests g on g.id = r.guest_id where g.email = 'vera@${DOMAIN}' and r.source = 'phone' and r.party_size = 3`)[0];
     const before = Number(count());
     await this.tapSubmit('new-reservation-submit', 'new-reservation-sheet');
-    await this.resultAfter(/^Anlegen$/i);
+    await this.formCloses('new-reservation-sheet', /^Anlegen$/i);
     const made = await this.becomes(count, (v) => Number(v) === before + 1);
     this.check('phone form: the reservation belongs to the known guest', made.ok, made.value);
     await sleep(1500);
@@ -411,7 +424,7 @@ export const hostFlows = {
     await this.fill('new-reservation-sheet', 'field-guest-rest', '030 5550123');
     await this.shot('telefon-neuer-gast', { settle: false });
     await this.tapSubmit('new-reservation-submit', 'new-reservation-sheet');
-    await this.resultAfter(/^Anlegen$/i);
+    await this.formCloses('new-reservation-sheet', /^Anlegen$/i);
     const row = await this.becomes(
       () => sql(`select first_name || ' ' || last_name || ' ' || phone from guests where last_name = '${name}'`)[0] ?? '',
       (v) => v !== '',
@@ -482,6 +495,8 @@ export const hostFlows = {
       await waitForId(this.serial, 'offline-banner', { timeout: 120000 });
       await sleep(4000);
       const asOf = await waitForId(this.serial, 'offline-as-of', { timeout: 60000 }).catch(() => null);
+      const guess = findById(await this.nodes(), 'stat-pending')[0]?.desc ?? '';
+      this.check('offline: no made-up number of open requests', !/\d/.test(guess), guess);
       this.check('offline: the banner says from when the day is', /Stand von \d\d:\d\d Uhr/.test(asOf?.text ?? ''), asOf?.text ?? '');
       await this.shot('offline-start', { settle: false });
       await this.openTab('tab-reservierungen');
@@ -496,6 +511,7 @@ export const hostFlows = {
         this.check('offline: seating a guest says that nothing was saved', /Nicht gespeichert/.test(said), said.slice(0, 200));
         this.check('offline: the reservation is unchanged', this.field(id, 'status') === 'confirmed', this.field(id, 'status'));
         await this.shot('offline-nicht-gespeichert', { settle: false });
+        await this.closeSheet('reservation-sheet');
       }
       await fault('mode=ok');
       let back = false;

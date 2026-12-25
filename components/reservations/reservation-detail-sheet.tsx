@@ -36,7 +36,7 @@ import { haptics } from '../../lib/haptics';
 import { paymentWords } from '../../lib/payment-words';
 import { PERMISSION } from '../../lib/permissions';
 import { useReservationActions, wayBack } from '../../lib/reservation-actions';
-import { stateLabel, waitingFor, waitingSentence } from '../../lib/reservation-state';
+import { colorStatus, stateLabel, waitingFor, waitingSentence } from '../../lib/reservation-state';
 import { toast } from '../../lib/toast';
 import { formatDateFull, formatDateRelative, formatTime } from '../../lib/dates';
 import { fonts, fontSize, reservationStatusColor, spacing, type Palette } from '../../lib/theme';
@@ -188,7 +188,7 @@ export function ReservationDetailSheet({
   const name = reservation
     ? guestName(reservation.guest, reservation.guest ? 'Ohne Namen' : 'Gast unbekannt')
     : '';
-  const accent = reservation ? reservationStatusColor(colors, reservation.status) : colors.outline;
+  const accent = reservation ? reservationStatusColor(colors, colorStatus(reservation)) : colors.outline;
 
   return (
     <>

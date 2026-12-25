@@ -21,7 +21,7 @@ import { haptics } from '../../lib/haptics';
 import { usePreferences } from '../../lib/preferences';
 import { paymentShort } from '../../lib/payment-words';
 import { ACTION_LABEL, canBeCancelled } from '../../lib/reservation-actions';
-import { nextStep, stateLabel, waitingSentence, waitsForGuest } from '../../lib/reservation-state';
+import { colorStatus, nextStep, stateLabel, waitingSentence, waitsForGuest } from '../../lib/reservation-state';
 import { GuestFacts, guestSigns, useNoShowWarnAfter } from '../reservations/guest-facts';
 
 interface UpcomingListProps {
@@ -116,7 +116,7 @@ export function UpcomingList({
     >
       {items.map((r) => {
         const late = isLate(r);
-        const accent = late ? colors.error : reservationStatusColor(colors, r.status);
+        const accent = late ? colors.error : reservationStatusColor(colors, colorStatus(r));
         const name = guestName(r.guest, r.guest ? 'Ohne Namen' : 'Gast unbekannt');
         const where = r.table ? tableLabel(r.table.name) : 'Kein Tisch';
         const status = late ? 'Verspätet' : stateLabel(r);

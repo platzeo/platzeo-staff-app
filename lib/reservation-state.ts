@@ -40,6 +40,9 @@ export function stateLabel(r: Row & Partial<Pick<Reservation, 'declined' | 'decl
   return statusLabel(r.status);
 }
 
+/** The status whose colour it gets: a guest who wants to change waits like a request. */
+export const colorStatus = (r: Row): ReservationStatus => (r.changeRequest ? 'pending' : r.status);
+
 /** Who has to do what, when the word is not enough. Null: nothing to add. */
 export function waitingSentence(r: Row): string | null {
   switch (waitingFor(r)) {
