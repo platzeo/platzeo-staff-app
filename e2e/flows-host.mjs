@@ -495,16 +495,31 @@ export const hostFlows = {
       await waitForId(this.serial, 'offline-banner', { timeout: 120000 });
       await sleep(4000);
       const asOf = await waitForId(this.serial, 'offline-as-of', { timeout: 60000 }).catch(() => null);
-      const guess = findById(await this.nodes(), 'stat-pending')[0]?.desc ?? '';
-      this.check('offline: no made-up number of open requests', !/\d/.test(guess), guess);
       this.check('offline: the banner says from when the day is', /Stand von \d\d:\d\d Uhr/.test(asOf?.text ?? ''), asOf?.text ?? '');
       await this.shot('offline-start', { settle: false });
+      // On a phone the card is below the fold.
+      let pending = null;
+      for (let i = 0; i < 4 && !pending; i++) {
+        const nodes = await this.nodes();
+        pending = findById(nodes, 'stat-pending')[0] ?? null;
+        const area = findById(nodes, 'dashboard-scroll')[0]?.bounds;
+        if (pending || !area) break;
+        const h = area.y2 - area.y1;
+        swipe(this.serial, (area.x1 + area.x2) / 2, area.y1 + h * 0.7, (area.x1 + area.x2) / 2, area.y1 + h * 0.35, 400);
+        await sleep(900);
+      }
+      this.check('offline: no made-up number of open requests', /nicht verfügbar/.test(pending?.desc ?? ''), pending?.desc ?? 'card not found');
       await this.openTab('tab-reservierungen');
-      const row = await waitForId(this.serial, `reservation-${id}`, { timeout: 60000 }).catch(() => null);
-      this.check('offline: the list of the day is readable after a restart', !!row);
+      await waitForId(this.serial, /^reservation-[0-9a-f-]{36}$/, { timeout: 60000 }).catch(() => null);
       await this.shot('offline-liste', { settle: false });
+      // The guest of the evening is far down the list: look for the name.
+      await tapId(this.serial, 'reservations-search');
+      typeText(this.serial, 'Beispiel');
+      await this.hideKeyboard();
+      const row = await waitForId(this.serial, `reservation-${id}`, { timeout: 30000 }).catch(() => null);
+      this.check('offline: the list of the day is readable and searchable after a restart', !!row, row?.desc ?? '');
       if (row) {
-        await this.tapIdScrolling(`reservation-${id}`, 'reservations-scroll');
+        tap(this.serial, row.cx, row.cy);
         await waitForId(this.serial, 'action-seat', { timeout: 60000 });
         await tapId(this.serial, 'action-seat');
         const said = await this.toastText('toast-error', 40);
@@ -521,6 +536,7 @@ export const hostFlows = {
       }
       this.check('offline: the banner goes when the server is back', back);
       if (await this.has('reservation-sheet-close')) await this.closeSheet('reservation-sheet');
+      if (await this.has('reservations-search-clear')) await tapId(this.serial, 'reservations-search-clear');
     } finally {
       await fault('mode=ok').catch(() => {});
       await this.prepare();
