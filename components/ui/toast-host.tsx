@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { initialWindowMetrics, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlertCircle, CheckCircle2, Info } from 'lucide-react-native';
 import { toast, useToast } from '../../lib/toast';
 import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
@@ -13,6 +13,9 @@ import { useStyles, useTheme } from '../../lib/theme-context';
 export function ToastHost() {
   const message = useToast();
   const insets = useSafeAreaInsets();
+  // Below a banner the inset is 0, and a sheet lies above the banner: the
+  // message would cover the clock.
+  const top = Math.max(insets.top, initialWindowMetrics?.insets.top ?? 0);
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
 
@@ -26,7 +29,7 @@ export function ToastHost() {
         : { bg: colors.inverseSurface, fg: colors.inverseOnSurface, Icon: Info };
 
   return (
-    <View pointerEvents="box-none" style={[styles.wrap, { top: insets.top + spacing.sm }]}>
+    <View pointerEvents="box-none" style={[styles.wrap, { top: top + spacing.sm }]}>
       <Pressable
         onPress={toast.dismiss}
         accessibilityRole="alert"

@@ -88,7 +88,8 @@ export function GuestFacts({ guest, warnAfter, full }: { guest: Known | null | u
         return (
           <View key={key} style={styles.sign}>
             <Icon size={full ? 15 : 12} color={color} />
-            <Text style={[styles.signText, { color, fontSize: size }]} numberOfLines={full ? undefined : 1}>
+            <Text style={[styles.signText, { color, fontSize: size }]} // An allergy is never cut off.
+              numberOfLines={full || key === 'allergies' ? undefined : 1}>
               {text}
             </Text>
           </View>
