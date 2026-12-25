@@ -390,35 +390,23 @@ export const hostFlows = {
         `insert into waitlist_entries (restaurant_id, date, time_from, time_to, party_size, first_name, last_name, email, phone)
          values ('${restaurantId}', '${day}', '${from}', '${to}', ${party}, '${first}', 'Wartet', '${first.toLowerCase()}@${DOMAIN}', '+49 30 555099') returning id`,
       )[0];
-    // The next day the restaurant is open and has a table: the server knows.
+    // The next day with a table for two and enough seats, but no table, for a party larger than
+    // the largest one: the server knows, and wants to hear from staff which tables to hold.
+    const largest = Number(sql(`select max(max_capacity) from tables where restaurant_id = '${restaurantId}'`)[0]);
     let day = null;
     let mia = null;
+    let nina = null;
     for (let d = 1; d <= 10 && !day; d++) {
       mia = join(isoDay(d), 'Mia', '18:00', '20:00', 2);
+      nina = join(isoDay(d), 'Nina', '18:00', '20:00', largest + 1);
       const { entries } = await this.colleague(`/api/admin/waitlist?date=${isoDay(d)}`);
-      if (entries.find((e) => e.id === mia)?.fitsAt) day = isoDay(d);
-      else sql(`delete from waitlist_entries where id = '${mia}'`);
+      const [two, party] = [mia, nina].map((id) => entries.find((e) => e.id === id));
+      if (two?.fitsAt && party?.fitsAt && party.seatsOnly.includes(party.fitsAt)) day = isoDay(d);
+      else sql(`delete from waitlist_entries where id in ('${mia}', '${nina}')`);
     }
-    this.check('waitlist: a day with a free table', !!day, day ?? 'none in ten days');
+    this.check('waitlist: a day with a free table, and seats for a large party', !!day, day ?? 'none in ten days');
     if (!day) return;
     const jan = join(day, 'Jan', '18:00', '20:00', 60);
-    // A party no table is large enough for, in a house that answers such parties itself and
-    // joins no tables: the server offers seats and wants to know which tables to hold.
-    const [largest, above] = sql(
-      `select max(t.max_capacity) || ' ' || coalesce(min(x.request_mode_above_party_size)::text, 'null') from tables t
-       join restaurants x on x.id = t.restaurant_id where x.id = '${restaurantId}'`,
-    )[0].split(' ');
-    const joined = sql(`select id from tables where restaurant_id = '${restaurantId}' and is_combinable`);
-    const houseBack = () => {
-      sql(`update restaurants set request_mode_above_party_size = ${above} where id = '${restaurantId}'`);
-      if (joined.length) sql(`update tables set is_combinable = true where id in (${joined.map(quote)})`);
-    };
-    sql(`update restaurants set request_mode_above_party_size = 4 where id = '${restaurantId}'`);
-    sql(`update tables set is_combinable = false where restaurant_id = '${restaurantId}'`);
-    const nina = join(day, 'Nina', '18:00', '20:00', Number(largest) + 1);
-    const seats = (await this.colleague(`/api/admin/waitlist?date=${day}`)).entries.find((e) => e.id === nina)?.seatsOnly ?? [];
-    this.check('waitlist: the server offers a large party seats without a table', seats.length > 0, seats.join(', '));
-    if (!seats.length) sql(`delete from waitlist_entries where id = '${nina}'`);
 
     await this.openTab('tab-kalender');
     await this.settle();
@@ -435,21 +423,18 @@ export const hostFlows = {
     this.check('waitlist: offered, and the row says until when the guest can answer', /wartet auf den Gast bis/.test(offered?.text ?? ''), offered?.text ?? '');
     await this.settle();
     await this.shot('warteliste-angeboten');
-    if (seats.length) {
-      await this.tapIdScrolling(`waitlist-offer-${nina}`, await this.paneScroll('day-sheet'));
-      await waitForId(this.serial, 'waitlist-pick', { timeout: 30000 });
-      const pane = await this.paneScroll('day-sheet');
-      await this.tapIdScrolling(/^tag-/, pane);
-      await sleep(600);
-      await this.shot('warteliste-tische-waehlen', { settle: false });
-      await this.tapIdScrolling('waitlist-offer-picked', pane);
-      const held = await this.becomes(
-        () => sql(`select count(r.table_id) from waitlist_entries w join reservations r on r.id = w.reservation_id where w.id = '${nina}'`)[0],
-        (v) => v === '1',
-      );
-      this.check('waitlist: a large party is offered the picked table', held.ok, held.value);
-    }
-    houseBack();
+    await this.tapIdScrolling(`waitlist-offer-${nina}`, await this.paneScroll('day-sheet'));
+    await waitForId(this.serial, 'waitlist-pick', { timeout: 30000 });
+    const pane = await this.paneScroll('day-sheet');
+    await this.tapIdScrolling(/^tag-/, pane);
+    await sleep(600);
+    await this.shot('warteliste-tische-waehlen', { settle: false });
+    await this.tapIdScrolling('waitlist-offer-picked', pane);
+    const held = await this.becomes(
+      () => sql(`select count(r.table_id) from waitlist_entries w join reservations r on r.id = w.reservation_id where w.id = '${nina}'`)[0],
+      (v) => v === '1',
+    );
+    this.check('waitlist: a large party is offered the picked table', held.ok, held.value);
 
     const id = sql(`select reservation_id from waitlist_entries where id = '${mia}'`)[0];
     await this.open(id);
