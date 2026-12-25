@@ -4,7 +4,7 @@ import { useStyles } from '../../lib/theme-context';
 import type { Tag } from '../../lib/api';
 
 interface TagFilterProps {
-  tags: Tag[];
+  tags: Pick<Tag, 'id' | 'name'>[];
   selectedTagIds: string[];
   onChange: (ids: string[]) => void;
   label?: string;
@@ -37,7 +37,7 @@ export function TagFilter({
             onPress={() => onChange([])}
             hitSlop={10}
             accessibilityRole="button"
-            accessibilityLabel="Merkmale zurücksetzen"
+            accessibilityLabel={`${label} zurücksetzen`}
             testID="tags-clear"
           >
             <Text style={styles.clear}>Zurücksetzen</Text>

@@ -72,7 +72,7 @@ export function QuickActions({
       ? {
           key: 'scan',
           label: 'QR-Code scannen',
-          spoken: 'QR-Code einer Reservierung oder Treuekarte scannen',
+          spoken: 'QR-Code eines Gastes scannen',
           icon: QrCode,
           onPress: onScanQr,
         }

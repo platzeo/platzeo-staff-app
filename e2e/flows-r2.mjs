@@ -629,9 +629,7 @@ export const r2Flows = {
     const slug = this.opts.slug || 'alte-muehle';
     await this.tapIdScrolling('quick-reservation', 'dashboard-scroll');
     await waitForId(this.serial, 'new-reservation-sheet-title');
-    await this.fill('new-reservation-sheet', 'field-first-name', 'Wisch');
-    await this.fill('new-reservation-sheet', 'field-last-name', `E2E-${stamp}`);
-    await this.fill('new-reservation-sheet', 'field-phone', '04012345678');
+    await this.fill('new-reservation-sheet', 'field-guest', `Wisch E2E-${stamp} 04012345678`);
     await this.tapSubmit('new-reservation-submit', 'new-reservation-sheet');
     await this.resultAfter(/^Anlegen$/i);
     for (let i = 0; i < 20 && (await this.has('new-reservation-sheet-title').catch(() => true)); i++) await sleep(1000);
@@ -1177,9 +1175,7 @@ export const r2Flows = {
     // which the server rightly refuses (S2P2-04).
     // --writes2-time books another time: the flow as it runs at another hour.
     const booked = await this.pickTimeNow('new-reservation-time', this.opts.writes2Time);
-    await this.fill('new-reservation-sheet', 'field-first-name', 'Telefon');
-    await this.fill('new-reservation-sheet', 'field-last-name', `R2-${stamp}`);
-    await this.fill('new-reservation-sheet', 'field-phone', '04012345678');
+    await this.fill('new-reservation-sheet', 'field-guest', `Telefon R2-${stamp} 04012345678`);
     await this.shot('schreiben2-nur-telefon', { settle: false });
     await this.tapSubmit('new-reservation-submit', 'new-reservation-sheet');
     // A time outside the opening hours is a question, not a refusal. The

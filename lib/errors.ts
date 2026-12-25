@@ -35,6 +35,8 @@ export class ApiError extends Error {
   locked: boolean;
   /** Field errors of a 400 "Validation failed" answer, keyed by field. */
   fields: Record<string, string> | null;
+  /** The answer of the server, for the few codes that carry more than a sentence. */
+  body: Record<string, unknown> | null;
   /** What the runtime said about a failed request, for the diagnostics log. Never shown as the message. */
   detail: string | null;
 
@@ -46,6 +48,7 @@ export class ApiError extends Error {
       code?: string | null;
       locked?: boolean;
       fields?: Record<string, string> | null;
+      body?: Record<string, unknown> | null;
       detail?: string | null;
     } = {},
   ) {
@@ -56,6 +59,7 @@ export class ApiError extends Error {
     this.code = opts.code ?? null;
     this.locked = opts.locked ?? false;
     this.fields = opts.fields ?? null;
+    this.body = opts.body ?? null;
     this.detail = opts.detail ?? null;
   }
 
@@ -79,13 +83,15 @@ export const MESSAGES = {
   unknown: 'Das hat nicht funktioniert. Bitte versuchen Sie es erneut.',
   /** Shown on the login screen after the server ended the session. */
   sessionEnded:
-    'Die Sitzung dieses Geräts wurde beendet oder ist abgelaufen. Bitte melden Sie sich mit einem neuen QR-Code aus dem Dashboard an.',
+    'Die Sitzung dieses Geräts wurde beendet oder ist abgelaufen. Bitte melden Sie sich mit einem neuen QR-Code aus Platzeo im Browser an.',
   sessionExpired:
-    'Die Sitzung dieses Geräts ist abgelaufen. Bitte melden Sie sich mit einem neuen QR-Code aus dem Dashboard an.',
+    'Die Sitzung dieses Geräts ist abgelaufen. Bitte melden Sie sich mit einem neuen QR-Code aus Platzeo im Browser an.',
   sessionSignedOut:
-    'Dieses Gerät wurde abgemeldet. Bitte melden Sie sich mit einem neuen QR-Code aus dem Dashboard an.',
+    'Dieses Gerät wurde abgemeldet. Bitte melden Sie sich mit einem neuen QR-Code aus Platzeo im Browser an.',
   sessionRemovedFromTeam:
     'Die Person, für die dieses Gerät angemeldet war, gehört nicht mehr zum Team des Restaurants. Bitte melden Sie das Gerät mit einem neuen QR-Code an.',
+  /** A write that never left the device. */
+  writeOffline: 'Nicht gespeichert: keine Verbindung zum Server. Bitte versuchen Sie es erneut, sobald die Verbindung steht.',
   /** A write that timed out may or may not have reached the server. */
   writeUncertain:
     'Der Server hat nicht geantwortet. Bitte prüfen Sie, ob die Änderung gespeichert wurde, bevor Sie es erneut versuchen.',
@@ -106,6 +112,15 @@ const OWN_SENTENCE: Record<string, string> = {
   NOT_A_MEMBER: MESSAGES.sessionRemovedFromTeam,
   NOT_FOUND: MESSAGES.not_found,
   RATE_LIMITED: MESSAGES.rate_limited,
+  // The server's sentences name buttons of the web admin.
+  OFFER_WAITS_FOR_GUEST:
+    'Dieser Tisch ist einem Gast von der Warteliste angeboten und wartet auf dessen Antwort. Hat der Gast telefonisch zugesagt, öffnen Sie die Reservierung und nehmen Sie den Tisch für ihn an.',
+  RESERVATION_AWAITS_PAYMENT:
+    'Der Gast bezahlt gerade. Bis dahin können Sie diese Reservierung nur absagen.',
+  GUEST_IS_PAYING: 'Der Gast bezahlt noch. Bis dahin können Sie nur absagen.',
+  BOOKING_HAS_PAYMENT: 'Der Gast hat bezahlt. Bitte sagen Sie ab, dann ist auch das Geld geklärt.',
+  CHANGE_REQUEST_NO_TABLE:
+    'Zu dieser Zeit ist kein passender Tisch frei. Wenn Sie den Gast trotzdem unterbringen, ändern Sie die Reservierung selbst.',
   NO_RESTAURANT: 'Diesem Gerät ist kein Restaurant mehr zugeordnet. Bitte melden Sie sich neu an.',
   BILLING_PAUSED:
     'Das Abonnement des Restaurants ist pausiert. Neue Reservierungen und Walk-ins können erst wieder eingetragen werden, wenn ein Tarif aktiv ist. Bestehende Reservierungen bleiben bearbeitbar.',
@@ -163,6 +178,33 @@ const CODES: Record<string, { kind: ErrorKind; message: string }> = {
   TABLE_OCCUPIED: {
     kind: 'conflict',
     message: 'An diesem Tisch sitzt noch eine Gruppe. Die Reservierung muss zuerst abgeschlossen werden.',
+  },
+  RESERVATION_CHANGED: { kind: 'conflict', message: 'Diese Reservierung wurde inzwischen geändert.' },
+  RESERVATION_AWAITS_PAYMENT: {
+    kind: 'conflict',
+    message: 'Der Gast bezahlt gerade. Bis dahin können Sie diese Reservierung nur absagen.',
+  },
+  OFFER_WAITS_FOR_GUEST: { kind: 'conflict', message: 'Dieser Tisch ist einem Gast von der Warteliste angeboten.' },
+  OFFER_EXPIRED: {
+    kind: 'conflict',
+    message: 'Die Zeit zum Annehmen ist abgelaufen. Der Gast steht wieder auf der Warteliste.',
+  },
+  WAITLIST_NO_TABLE: { kind: 'conflict', message: 'Inzwischen ist in dieser Zeit kein Tisch mehr frei.' },
+  WAITLIST_PICK_TABLES: {
+    kind: 'conflict',
+    message: 'Es sind genug Plätze frei, aber kein Tisch, der für diese Gruppe passt. Bitte wählen Sie die Tische aus.',
+  },
+  WAITLIST_NO_QUOTA: { kind: 'conflict', message: 'Der Tarif lässt gerade keine weitere Online-Reservierung zu.' },
+  CHANGE_REQUEST_GONE: {
+    kind: 'conflict',
+    message: 'Der Gast hat diese Änderung zurückgenommen, oder sie ist schon beantwortet.',
+  },
+  CHANGE_REQUEST_PAST: { kind: 'conflict', message: 'Die Zeit, die der Gast sich gewünscht hat, ist schon vorbei.' },
+  CHANGE_REQUEST_NO_TABLE: { kind: 'conflict', message: 'Zu dieser Zeit ist kein passender Tisch frei.' },
+  GUEST_IS_PAYING: { kind: 'conflict', message: 'Der Gast bezahlt noch. Bis dahin können Sie nur absagen.' },
+  BOOKING_HAS_PAYMENT: {
+    kind: 'conflict',
+    message: 'Der Gast hat bezahlt. Bitte sagen Sie ab, dann ist auch das Geld geklärt.',
   },
   INVALID_STATUS_CHANGE: {
     kind: 'conflict',
@@ -258,7 +300,7 @@ export function errorFromResponse(status: number, body: unknown): ApiError {
     }
   }
 
-  return new ApiError(kind, message, { status, code, locked, fields });
+  return new ApiError(kind, message, { status, code, locked, fields, body: data });
 }
 
 /** Build the error for a request that got no HTTP answer. */

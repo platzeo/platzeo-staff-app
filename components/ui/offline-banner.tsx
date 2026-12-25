@@ -3,6 +3,8 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CloudOff, TriangleAlert } from 'lucide-react-native';
 import { api } from '../../lib/api';
+import { useDayLoadedAt } from '../../lib/day-cache';
+import { untilLabel } from '../../lib/payment-words';
 import { netStatus, useNetState } from '../../lib/net-status';
 import { fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles, useTheme } from '../../lib/theme-context';
@@ -21,6 +23,7 @@ export function OfflineBanner({ topInset = true }: { topInset?: boolean }) {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
   const [busy, setBusy] = useState(false);
+  const loadedAt = useDayLoadedAt();
 
   useEffect(() => {
     if (state === 'online') return;
@@ -57,7 +60,11 @@ export function OfflineBanner({ topInset = true }: { topInset?: boolean }) {
         <Text style={styles.title}>
           {offline ? 'Keine Verbindung zum Server' : 'Der Server meldet einen Fehler'}
         </Text>
-        <Text style={styles.hint}>Die angezeigten Daten sind möglicherweise nicht aktuell.</Text>
+        <Text style={styles.hint} testID="offline-as-of">
+          {loadedAt
+            ? `Stand von ${untilLabel(loadedAt)}. Änderungen werden nicht gespeichert.`
+            : 'Änderungen werden nicht gespeichert.'}
+        </Text>
       </View>
       <Pressable
         onPress={retry}

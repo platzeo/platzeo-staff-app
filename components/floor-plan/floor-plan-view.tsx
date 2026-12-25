@@ -982,7 +982,7 @@ export function FloorPlanView({
           <Armchair size={36} color={colors.outline} />
           <Text style={styles.emptyTitle}>Noch keine Tische platziert</Text>
           <Text style={styles.emptyText}>
-            Den Raumplan zeichnen Sie im Platzeo-Dashboard im Browser.
+            Den Raumplan zeichnen Sie in Platzeo im Browser.
           </Text>
         </View>
       ) : null}

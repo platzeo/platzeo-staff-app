@@ -52,6 +52,8 @@ export interface DayInfo {
   noteLabel?: string;
   /** 0..1: how strongly the cell is tinted. */
   heat?: number;
+  /** A closed day, or one with opening hours of its own: a bar at the bottom of the cell. */
+  mark?: 'closed' | 'special';
 }
 
 interface MonthGridProps {
@@ -155,6 +157,16 @@ export function MonthGrid({
                       {info.note}
                     </Text>
                   ) : null}
+                  {info?.mark ? (
+                    <View
+                      style={[
+                        styles.mark,
+                        {
+                          backgroundColor: isSelected || strong ? foreground : info.mark === 'closed' ? colors.error : colors.accent,
+                        },
+                      ]}
+                    />
+                  ) : null}
                 </Pressable>
               </View>
             );
@@ -194,6 +206,13 @@ const makeStyles = (colors: Palette) =>
       alignItems: 'center',
       justifyContent: 'center',
       gap: 1,
+    },
+    mark: {
+      position: 'absolute',
+      bottom: 3,
+      width: 18,
+      height: 3,
+      borderRadius: 2,
     },
     dayNum: {
       fontFamily: fonts.displaySemibold,

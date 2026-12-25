@@ -201,7 +201,7 @@ export function NewBookingModal({ visible, resources, onClose, onCreated }: NewB
           options={bookable.map((r) => ({ value: r.id, label: r.name }))}
         />
       ) : (
-        <Text style={styles.note}>Es ist keine Aktivität aktiv. Aktivitäten richten Sie im Dashboard ein.</Text>
+        <Text style={styles.note}>Es ist keine Aktivität aktiv. Aktivitäten richten Sie in Platzeo im Browser ein.</Text>
       )}
 
       <DateField label="Datum" value={date} onChange={setDate} today={today} minDate={today} testID="new-booking-date" />

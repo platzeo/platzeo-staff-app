@@ -6,6 +6,7 @@ import { Sheet } from '../ui/sheet';
 import { Button } from '../ui/button';
 import { useInPane } from '../ui/two-pane';
 import { ChoiceRow } from '../reservations/form-parts';
+import { guestSigns, useNoShowWarnAfter } from '../reservations/guest-facts';
 import type { Area, Reservation, Table, TableStatus, Tag as TagRow } from '../../lib/api';
 import { guestName, tableLabel, tableStatusLabel } from '../../lib/api';
 import { formatSince, formatTime, todayISO } from '../../lib/dates';
@@ -13,7 +14,7 @@ import { partiesAtTable } from '../../lib/table-party';
 import { spacing, tableStatusColor } from '../../lib/theme';
 import { useTheme } from '../../lib/theme-context';
 import { useAuth } from '../../lib/auth-context';
-import { PERMISSION } from '../../lib/permissions';
+import { mayScanCodes, PERMISSION } from '../../lib/permissions';
 import { Block, DetailRow, SectionTitle, SlotRow, StatusLine } from './sheet-parts';
 
 const STATUS_ORDER: TableStatus[] = ['free', 'reserved', 'occupied', 'maintenance'];
@@ -57,7 +58,7 @@ export function TableInfoSheet({
   const { can } = useAuth();
   const inPane = useInPane();
   const maySetStatus = can(PERMISSION.tablesSetStatus);
-  const mayScan = can(PERMISSION.loyaltyScan) || can(PERMISSION.reservationsStatus);
+  const mayScan = mayScanCodes(can);
   const areaName = useMemo(() => {
     if (!table) return null;
     if (table.area) return table.area;
@@ -87,6 +88,9 @@ export function TableInfoSheet({
     return table.tags.map((id) => byId.get(id)).filter((n): n is string => Boolean(n));
   }, [table, tags]);
 
+  const warnAfter = useNoShowWarnAfter();
+  /** Allergies, VIP and no-shows before what the guest wrote. */
+  const known = (r: Reservation) => guestSigns(r.guest, warnAfter).map((s) => s.text);
   const slot = (r: Reservation) => [
     `${formatTime(r.time)} Uhr`,
     r.partySize === 1 ? '1 Person' : `${r.partySize} Personen`,
@@ -116,8 +120,8 @@ export function TableInfoSheet({
                   title={guestName(partition.current.guest)}
                   lines={
                     partition.current.date < todayISO()
-                      ? [formatSince(partition.current), slot(partition.current)[1]]
-                      : slot(partition.current)
+                      ? [formatSince(partition.current), slot(partition.current)[1], ...known(partition.current)]
+                      : [...slot(partition.current), ...known(partition.current)]
                   }
                   note={partition.current.notes}
                   accent={colors.statusSeated}
@@ -129,7 +133,7 @@ export function TableInfoSheet({
                 <SlotRow
                   label="Nächste Reservierung"
                   title={guestName(partition.next.guest)}
-                  lines={slot(partition.next)}
+                  lines={[...slot(partition.next), ...known(partition.next)]}
                   note={partition.next.notes}
                   accent={colors.statusPending}
                   testID="table-next"

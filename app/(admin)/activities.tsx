@@ -24,6 +24,7 @@ import {
   ResourceBooking,
   ResourceBookingStatus,
   ResourceCategory,
+  bookingStateLabel,
   statusLabel,
 } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
@@ -32,7 +33,9 @@ import { ApiError, messageFor } from '../../lib/errors';
 import { useAppEvent } from '../../lib/events';
 import { haptics } from '../../lib/haptics';
 import { useLayout } from '../../lib/layout';
+import { onCancel, paymentWords } from '../../lib/payment-words';
 import { PERMISSION } from '../../lib/permissions';
+import { ask } from '../../lib/reservation-actions';
 import { usePreferences } from '../../lib/preferences';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/use-query';
@@ -347,8 +350,8 @@ export default function ActivitiesScreen() {
               title="Noch keine Aktivitäten angelegt"
               hint={
                 mayManage
-                  ? 'Legen Sie hier oder im Platzeo-Dashboard an, was Gäste buchen können, etwa einen Billardtisch.'
-                  : 'Aktivitäten richten Sie im Platzeo-Dashboard im Browser ein. Danach erscheinen sie hier.'
+                  ? 'Legen Sie hier oder in Platzeo im Browser an, was Gäste buchen können, etwa einen Billardtisch.'
+                  : 'Aktivitäten richten Sie in Platzeo im Browser ein. Danach erscheinen sie hier.'
               }
               action={
                 mayManage ? (
@@ -398,7 +401,7 @@ function BookingList({
             onPress={() => onSelect(b.id)}
             accessibilityRole="button"
             accessibilityState={{ selected: b.id === selectedId }}
-            accessibilityLabel={`${title}, ${when}, ${who}, ${partyLabel(b.partySize)}, ${statusLabel(b.status)}`}
+            accessibilityLabel={`${title}, ${when}, ${who}, ${partyLabel(b.partySize)}, ${bookingStateLabel(b)}`}
             testID={`booking-${b.id}`}
             style={({ pressed }) => [
               styles.item,
@@ -412,7 +415,7 @@ function BookingList({
                 <Text style={styles.itemTitle} numberOfLines={1}>
                   {title}
                 </Text>
-                <Text style={[styles.itemStatus, { color: accent }]}>{statusLabel(b.status)}</Text>
+                <Text style={[styles.itemStatus, { color: accent }]}>{bookingStateLabel(b)}</Text>
               </View>
               <Text style={styles.itemMeta}>{when}</Text>
               <Text style={styles.itemMeta} numberOfLines={1}>
@@ -457,15 +460,20 @@ function BookingSheet({
   const mayDelete = can(PERMISSION.resourceBookingsDelete);
   const [working, setWorking] = useState<string | null>(null);
 
-  async function setStatus(status: ResourceBookingStatus, force = false) {
+  async function setStatus(status: ResourceBookingStatus, force = false, keepPayment?: boolean) {
     if (!booking) return;
     setWorking(status);
     try {
-      const updated = await api.updateResourceBooking(booking.id, force ? { status, force: true } : { status });
+      const updated = await api.updateResourceBooking(booking.id, { status, force: force || undefined, keepPayment });
       // The answer has no resource and guest objects; keep the ones we have.
       onUpdated({ ...booking, ...updated, resource: booking.resource, guest: booking.guest });
       haptics.success();
-      toast.success(DONE_MESSAGE[status]);
+      toast.success(
+        // The yes is given, the booking is not confirmed before the guest has paid.
+        status === 'confirmed' && updated.waitingFor === 'payment'
+          ? 'Zugesagt. Der Gast hat per E-Mail einen Link zum Bezahlen bekommen.'
+          : DONE_MESSAGE[status],
+      );
     } catch (e) {
       if (e instanceof ApiError && e.code === 'RESOURCE_FULL' && !force) {
         // Bringing a cancelled booking back while its place is taken: staff
@@ -493,6 +501,23 @@ function BookingSheet({
     ]);
   }
 
+  /** Cancelling a paid booking gives the money back; after the deadline the restaurant decides. */
+  async function cancelBooking() {
+    if (!booking) return;
+    const money = onCancel(booking.payment);
+    if (!money) return confirmThen('Buchung absagen?', 'Absagen', () => void setStatus('cancelled'));
+    const text = `${booking.resource?.name ?? 'Aktivität'}, ${guestName(booking.guest)}.\n${money.text}`;
+    if (!money.mayKeep) {
+      const yes = await ask('Buchung absagen?', text, 'Nicht absagen', [{ text: 'Absagen', value: true }]);
+      return yes ? setStatus('cancelled') : undefined;
+    }
+    const answer = await ask('Buchung absagen?', text, 'Nicht absagen', [
+      { text: 'Zurückgeben', value: 'back' },
+      { text: 'Behalten', value: 'keep' },
+    ]);
+    return answer ? setStatus('cancelled', false, answer === 'keep') : undefined;
+  }
+
   async function remove() {
     if (!booking) return;
     setWorking('delete');
@@ -512,6 +537,8 @@ function BookingSheet({
   const busy = working !== null;
   const status = booking?.status;
   const open = status === 'pending' || status === 'confirmed';
+  /** Nothing to confirm: only the guest can go on, or the restaurant cancels. */
+  const paying = status === 'pending' && booking?.waitingFor === 'payment';
 
   return (
     <Sheet
@@ -527,7 +554,7 @@ function BookingSheet({
           </Text>
         ) : booking ? (
           <View style={{ gap: spacing.sm }}>
-            {!mayUpdate ? null : status === 'pending' ? (
+            {!mayUpdate || paying ? null : status === 'pending' ? (
               <Button
                 fullWidth
                 onPress={() => setStatus('confirmed')}
@@ -551,20 +578,22 @@ function BookingSheet({
             ) : null}
             {!mayUpdate ? null : open ? (
               <View style={styles.actionRow}>
-                <Button
-                  variant="secondary"
-                  style={{ flex: 1 }}
-                  onPress={() => confirmThen('Als No-Show markieren?', 'No-Show', () => setStatus('no_show'))}
-                  loading={working === 'no_show'}
-                  disabled={busy}
-                  testID="booking-noshow"
-                >
-                  No-Show
-                </Button>
+                {paying ? null : (
+                  <Button
+                    variant="secondary"
+                    style={{ flex: 1 }}
+                    onPress={() => confirmThen('Als No-Show markieren?', 'No-Show', () => setStatus('no_show'))}
+                    loading={working === 'no_show'}
+                    disabled={busy}
+                    testID="booking-noshow"
+                  >
+                    No-Show
+                  </Button>
+                )}
                 <Button
                   variant="destructive"
                   style={{ flex: 1 }}
-                  onPress={() => confirmThen('Buchung absagen?', 'Absagen', () => setStatus('cancelled'))}
+                  onPress={() => void cancelBooking()}
                   loading={working === 'cancelled'}
                   disabled={busy}
                   testID="booking-cancel"
@@ -603,7 +632,7 @@ function BookingSheet({
     >
       {booking ? (
         <View style={{ gap: spacing.sm + 4 }}>
-          <StatusLine color={reservationStatusColor(colors, booking.status)} text={statusLabel(booking.status)} />
+          <StatusLine color={reservationStatusColor(colors, booking.status)} text={bookingStateLabel(booking)} />
           <DetailRow icon={Users} label="Gast" value={guestName(booking.guest)} />
           <DetailRow
             icon={Users}
@@ -618,6 +647,7 @@ function BookingSheet({
           {booking.priceCents > 0 ? (
             <DetailRow icon={Wallet} label="Preis" value={formatPriceCents(booking.priceCents)} />
           ) : null}
+          {booking.payment ? <DetailRow icon={Wallet} label="Zahlung" value={paymentWords(booking.payment)} /> : null}
           {booking.notes ? <DetailRow icon={FileText} label="Notizen" value={booking.notes} /> : null}
         </View>
       ) : null}

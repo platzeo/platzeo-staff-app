@@ -5,7 +5,8 @@
  * picks.
  */
 import * as Print from 'expo-print';
-import { guestName, statusLabel, tableLabel, type UpcomingReservation } from './api';
+import { guestName, tableLabel, type UpcomingReservation } from './api';
+import { stateLabel } from './reservation-state';
 import { formatDateFull, formatDateRelative, formatDateTime, formatTime } from './dates';
 import { messageFor } from './errors';
 import { serverNow } from './clock';
@@ -63,7 +64,7 @@ export function reservationTableHtml(reservations: UpcomingReservation[], withDa
         }</td>
         <td class="num">${escapeHtml(r.partySize)}</td>
         <td>${escapeHtml(r.table ? tableLabel(r.table.name) : '–')}</td>
-        <td>${escapeHtml(statusLabel(r.status))}</td>
+        <td>${escapeHtml(stateLabel(r))}</td>
         <td class="note">${escapeHtml(note)}</td>
       </tr>`;
     })

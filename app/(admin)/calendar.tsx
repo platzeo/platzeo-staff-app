@@ -4,17 +4,20 @@ import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { ScreenHeader } from '../../components/dashboard/screen-header';
 import { UpcomingList } from '../../components/dashboard/upcoming-list';
 import { ReservationDetailSheet } from '../../components/reservations/reservation-detail-sheet';
+import { DayFact } from '../../components/reservations/day-fact';
+import { WaitlistDay } from '../../components/reservations/waitlist-day';
 import { NewReservationModal } from '../../components/reservations/new-reservation-modal';
 import { Sheet } from '../../components/ui/sheet';
 import { Button } from '../../components/ui/button';
 import { IconButton } from '../../components/ui/icon-button';
-import { MonthGrid, monthLabel, monthWeeks, type DayInfo } from '../../components/ui/month-grid';
+import { isoDate, MonthGrid, monthLabel, monthWeeks, type DayInfo } from '../../components/ui/month-grid';
 import { Screen, ScreenScroll, useContentInsets } from '../../components/ui/screen';
 import { ErrorState, NoAccessState, Skeleton } from '../../components/ui/states';
 import { TwoPane } from '../../components/ui/two-pane';
 import { api, Reservation } from '../../lib/api';
 import { useAuth } from '../../lib/auth-context';
-import { formatDateFull, todayISO } from '../../lib/dates';
+import { formatDateFull, formatDateShort, todayISO } from '../../lib/dates';
+import { specialDayOn, specialDayText, useSpecialDays } from '../../lib/day-facts';
 import { useTabBack } from '../../lib/back';
 import { useAppEvent } from '../../lib/events';
 import { useLayout } from '../../lib/layout';
@@ -52,6 +55,11 @@ export default function CalendarScreen() {
 
   const summary = useQuery(() => api.reservationSummary(year, month), [year, month], { enabled: mayRead });
   const counts = summary.data;
+  const specialDays = useSpecialDays(
+    isoDate(year, month, 1),
+    isoDate(year, month, new Date(year, month, 0).getDate()),
+    mayRead,
+  );
 
   const day = useQuery<Reservation[]>(
     () => api.reservationsByDate(selectedDate as string),
@@ -64,11 +72,17 @@ export default function CalendarScreen() {
 
   const dayInfo = (iso: string): DayInfo | undefined => {
     const count = counts?.[iso] ?? 0;
-    if (!count) return undefined;
+    const special = specialDayOn(specialDays, iso);
+    if (!count && !special) return undefined;
+    const spoken = [
+      count ? (count === 1 ? '1 Reservierung' : `${count} Reservierungen`) : '',
+      special ? specialDayText(special) : '',
+    ];
     return {
-      note: String(count),
-      noteLabel: count === 1 ? '1 Reservierung' : `${count} Reservierungen`,
+      note: count ? String(count) : undefined,
+      noteLabel: spoken.filter(Boolean).join(', '),
       heat: count / maxCount,
+      mark: special ? (special.hours ? 'special' : 'closed') : undefined,
     };
   };
 
@@ -138,6 +152,12 @@ export default function CalendarScreen() {
                 ) : undefined
               }
             >
+              {selectedDate ? (
+                <>
+                  <DayFact date={selectedDate} />
+                  {selectedDate >= today ? <WaitlistDay date={selectedDate} /> : null}
+                </>
+              ) : null}
               {day.status === 'error' ? (
                 <ErrorState plain message={day.error ?? ''} offline={day.offline} onRetry={day.refresh} />
               ) : (
@@ -224,9 +244,11 @@ export default function CalendarScreen() {
               onRetry={summary.refresh}
             />
           ) : (
-            <Text style={styles.footnoteText}>
-              Die Zahl im Feld zeigt die Reservierungen des Tages. Tippen Sie auf einen Tag, um sie zu sehen.
-            </Text>
+            specialDays.map((d) => (
+              <Text key={d.id} style={styles.footnoteText} testID="month-special-day">
+                {`${formatDateShort(d.startDate)}${d.endDate === d.startDate ? '' : ` bis ${formatDateShort(d.endDate)}`}  ${specialDayText(d)}`}
+              </Text>
+            ))
           )}
         </ScreenScroll>
       </View>

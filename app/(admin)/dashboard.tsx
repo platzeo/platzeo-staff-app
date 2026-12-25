@@ -20,8 +20,10 @@ import { formatDateFull, minutesUntil, todayISO } from '../../lib/dates';
 import { useTabBack } from '../../lib/back';
 import { useAppEvent } from '../../lib/events';
 import { useLayout } from '../../lib/layout';
-import { PERMISSION } from '../../lib/permissions';
+import { mayScanCodes, PERMISSION } from '../../lib/permissions';
 import { useReservationActions } from '../../lib/reservation-actions';
+import { waitsForGuest } from '../../lib/reservation-state';
+import { loadToday, orNull } from '../../lib/day-cache';
 import { useTableStatus } from '../../lib/table-actions';
 import { tableAlerts, type TableAlert, type TableAlertKind } from '../../lib/table-alerts';
 import { useQuery } from '../../lib/use-query';
@@ -36,6 +38,7 @@ import { FontScaleRemount } from '../../components/ui/font-scale-remount';
 import { ErrorState, NoAccessState } from '../../components/ui/states';
 import { Button } from '../../components/ui/button';
 import { TwoPane } from '../../components/ui/two-pane';
+import { DayFact } from '../../components/reservations/day-fact';
 import { ReservationDetailSheet } from '../../components/reservations/reservation-detail-sheet';
 import { WalkinModal } from '../../components/reservations/walkin-modal';
 import { NewReservationModal } from '../../components/reservations/new-reservation-modal';
@@ -48,7 +51,8 @@ const PREVIOUS_DAY_GRACE_MIN = 180;
 type ListMode = 'upcoming' | 'seated';
 
 interface DashboardData {
-  summary: DashboardSummary;
+  /** Null without a connection: the day comes from the device then (lib/day-cache.ts). */
+  summary: DashboardSummary | null;
   /**
    * Today's reservations, filtered by the server, and before them the
    * parties seated on an earlier day that are still at their tables.
@@ -56,8 +60,8 @@ interface DashboardData {
   today: Reservation[];
   /** The next reservations, today's and later days'. */
   upcoming: UpcomingReservation[];
-  /** Requests that wait for an answer, from today on. */
-  openRequests: number;
+  /** What waits for an answer of the restaurant, from today on. Undefined without a connection. */
+  openRequests: number | undefined;
   tables: Table[];
   areas: Area[];
   tags: Tag[];
@@ -75,6 +79,7 @@ export default function DashboardScreen() {
   const { colors } = useTheme();
   const styles = useStyles(makeStyles);
   const { user, restaurant, can } = useAuth();
+  const restaurantId = restaurant?.id ?? '';
   const { wide, gutter, sideTabs, twoPane } = useLayout();
   const insets = useSafeAreaInsets();
 
@@ -82,30 +87,29 @@ export default function DashboardScreen() {
   const allDays = can(PERMISSION.reservationsReadAll);
   const seesTables = can(PERMISSION.tablesRead);
   const mayCreate = can(PERMISSION.reservationsCreate);
-  const mayScan = can(PERMISSION.loyaltyScan) || can(PERMISSION.reservationsStatus);
+  const mayScan = mayScanCodes(can);
 
   const query = useQuery<DashboardData>(
     async () => {
-      const today = todayISO();
-      const [summary, todays, upcoming, tables, areas, tags] = await Promise.all([
-        api.dashboard(),
-        api.reservationsByDate(today, { withSeated: true }),
+      const [todays, summary, coming, open, tables, areas, tags] = await Promise.all([
+        loadToday(restaurantId),
+        orNull(api.dashboard()),
         // A device that only sees today's plan gets nothing else here.
-        allDays ? api.upcoming(25, true) : Promise.resolve([] as UpcomingReservation[]),
+        allDays ? orNull(api.upcoming(25, true)) : Promise.resolve(null),
+        // Not counted in the list above, which is cut after 25 rows.
+        orNull(api.openRequests()),
         // Tables, areas and tags feed "Tische im Blick" and the table
         // sheet; Start works without them.
         seesTables ? api.tables().catch(() => [] as Table[]) : Promise.resolve([] as Table[]),
         seesTables ? api.areas().catch(() => [] as Area[]) : Promise.resolve([] as Area[]),
         seesTables ? api.tags().catch(() => [] as Tag[]) : Promise.resolve([] as Tag[]),
       ]);
-      // The server counts the open requests. The list above is cut after
-      // 25 rows; counted in it, a request for next week was missing.
-      const openRequests = await api
-        .openRequestCount(summary)
-        .catch(() => (allDays ? upcoming : todays).filter((r) => r.status === 'pending').length);
-      return { summary, today: todays, upcoming: allDays ? upcoming : todays, openRequests, tables, areas, tags };
+      // The coming reservations do not say who wants to change a visit.
+      const answers = new Map((open ?? []).map((r) => [r.id, r]));
+      const upcoming = (coming ?? todays).map((r) => answers.get(r.id) ?? r);
+      return { summary, today: todays, upcoming, openRequests: open?.length, tables, areas, tags };
     },
-    [allDays, seesTables],
+    [allDays, seesTables, restaurantId],
     { refreshMs: REFRESH_MS, live: seesTables ? ['reservation', 'table'] : ['reservation'], enabled: mayRead },
   );
   const { data, status, reload } = query;
@@ -177,7 +181,7 @@ export default function DashboardScreen() {
   const nextReservation = useMemo(() => {
     let best: { r: UpcomingReservation; inMinutes: number } | null = null;
     for (const r of upcoming) {
-      if (r.status !== 'confirmed' && r.status !== 'pending') continue;
+      if ((r.status !== 'confirmed' && r.status !== 'pending') || waitsForGuest(r)) continue;
       const inMinutes = minutesUntil(r.date, r.time);
       if (inMinutes < 0 || inMinutes > 24 * 60) continue;
       if (!best || inMinutes < best.inMinutes) best = { r, inMinutes };
@@ -314,6 +318,8 @@ export default function DashboardScreen() {
           showsVerticalScrollIndicator={false}
           testID="dashboard-scroll"
         >
+          <DayFact date={today} />
+
           {wide && quick ? (
             <View style={styles.topRow}>
               <View style={styles.topLeft}>{hero}</View>

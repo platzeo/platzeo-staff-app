@@ -13,8 +13,7 @@
 // reservation, a table rename through the status call).
 //
 // Shapes (SB-21): lib/api-generated.ts holds what each route sends and
-// accepts, written by web/scripts/staff-api-types.mjs from the route
-// handlers, and lib/api-contract.ts holds the app's types against it in the
+// accepts, written by e2e/api-types.mjs from the route handlers, and lib/api-contract.ts holds the app's types against it in the
 // type check. This script fails when a call of the app has no entry in that
 // file, or when the file is out of step with the route handlers of the web
 // checkout (it runs the generator with --check; --no-types skips that).
@@ -143,14 +142,8 @@ console.log(
 // The generated types must be the ones the route handlers give today.
 let stale = false;
 if (!args.includes('--no-types')) {
-  const generator = join(webDir, 'scripts', 'staff-api-types.mjs');
-  if (!existsSync(generator)) {
-    console.log(`\nno scripts/staff-api-types.mjs in ${webDir}: cannot check lib/api-generated.ts`);
-    stale = true;
-  } else {
-    const run = spawnSync(process.execPath, [generator, '--check', '--out', GENERATED], { cwd: webDir, encoding: 'utf8' });
-    process.stdout.write(`\n${run.stdout}${run.stderr}`);
-    stale = run.status !== 0;
-  }
+  const run = spawnSync(process.execPath, [join(HERE, 'api-types.mjs'), '--check', '--web', webDir], { encoding: 'utf8' });
+  process.stdout.write(`\n${run.stdout}${run.stderr}`);
+  stale = run.status !== 0;
 }
 process.exit(missing || stale ? 1 : 0);

@@ -374,7 +374,7 @@ async function privacyFlow() {
       sawPush = true;
       shot('datenschutz-push');
     }
-    if (texts.includes('Stand: 15. Oktober 2026')) {
+    if (texts.includes('Stand: 25. Dezember 2026')) {
       shot('datenschutz-ende');
       break;
     }

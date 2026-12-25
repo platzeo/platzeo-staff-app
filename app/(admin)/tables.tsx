@@ -204,7 +204,7 @@ export default function TablesScreen() {
           <EmptyState
             icon={Armchair}
             title="Noch keine Tische angelegt"
-            hint="Tische und Bereiche richten Sie im Platzeo-Dashboard im Browser ein. Danach erscheinen sie hier."
+            hint="Tische und Bereiche richten Sie in Platzeo im Browser ein. Danach erscheinen sie hier."
             action={
               <Button variant="secondary" onPress={query.refresh} testID="empty-refresh">
                 Erneut laden

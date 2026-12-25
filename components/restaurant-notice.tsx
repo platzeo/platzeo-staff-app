@@ -34,7 +34,7 @@ export function RestaurantLockedScreen() {
   const signOut = () => {
     Alert.alert(
       'Abmelden?',
-      'Für die nächste Anmeldung brauchen Sie einen neuen QR-Code aus dem Dashboard.',
+      'Für die nächste Anmeldung brauchen Sie einen neuen QR-Code aus Platzeo im Browser.',
       [
         { text: 'Abbrechen', style: 'cancel' },
         {

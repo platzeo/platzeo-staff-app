@@ -7,9 +7,10 @@
  *
  * Same rules and sentences as web/lib/staff-entry-warnings.ts.
  */
-import type { Shift } from './api';
+import type { Shift, SpecialDay } from './api';
 import { restaurantMinutesNow } from './clock';
 import { addDays, parseISODate, todayISO } from './dates';
+import { specialDayOn } from './day-facts';
 
 const WEEKDAYS = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 
@@ -29,13 +30,24 @@ function weekday(date: string): number {
   return js === 0 ? 6 : js - 1;
 }
 
+/** More guests at one start time than the restaurant takes online: the kitchen gets them all at once. */
+export function startLimitWarning(
+  limit: { time: string; limit: number; guests: number } | null | undefined,
+  partySize: number,
+): string | null {
+  if (!limit || limit.guests + partySize <= limit.limit) return null;
+  return `Um ${limit.time} Uhr kommen damit ${limit.guests + partySize} Gäste. Online sind höchstens ${limit.limit} je Startzeit möglich.`;
+}
+
 export function entryWarnings(input: {
   date: string;
   time: string;
   /** null while the opening hours are not known: no statement about them. */
   shifts: Shift[] | null;
+  /** Closed days and days with hours of their own around `date`. */
+  specialDays?: readonly SpecialDay[];
 }): string[] {
-  const { date, time, shifts } = input;
+  const { date, time, shifts, specialDays = [] } = input;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}/.test(time)) return [];
   const out: string[] = [];
   const at = minutes(time);
@@ -46,15 +58,24 @@ export function entryWarnings(input: {
     out.push('Dieser Termin liegt in der Vergangenheit.');
   }
 
-  if (shifts) {
-    const active = shifts.filter((s) => s.isActive);
+  // A closed day says more than the weekly hours of its weekday.
+  const special = specialDayOn(specialDays, date);
+  if (special && !special.hours) {
+    const reason = special.note?.trim();
+    out.push(`An diesem Tag ist das Restaurant geschlossen${reason ? ` (${reason})` : ''}.`);
+    return out;
+  }
+
+  if (shifts || special) {
     const dow = weekday(date);
-    const todays = active.filter((s) => s.dayOfWeek === dow);
+    const hoursOf = (day: string): { startTime: string; endTime: string }[] => {
+      const own = specialDayOn(specialDays, day);
+      if (own) return own.hours ?? [];
+      return (shifts ?? []).filter((s) => s.isActive && s.dayOfWeek === weekday(day));
+    };
+    const todays = hoursOf(date);
     // A shift of the evening before that runs past midnight still counts.
-    const before = weekday(addDays(date, -1));
-    const lateNight = active.some(
-      (s) => s.dayOfWeek === before && minutes(s.endTime) > 1440 && at + 1440 < minutes(s.endTime),
-    );
+    const lateNight = hoursOf(addDays(date, -1)).some((s) => at + 1440 < minutes(s.endTime));
     const inside = todays.some((s) => at >= minutes(s.startTime) && at < minutes(s.endTime));
     if (!inside && !lateNight) {
       if (todays.length === 0) {

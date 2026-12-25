@@ -15,11 +15,13 @@ import {
   Shift,
   UpdateReservationInput,
 } from '../../lib/api';
-import { formatTime, todayISO } from '../../lib/dates';
+import { addDays, formatTime, todayISO } from '../../lib/dates';
+import { useSpecialDays } from '../../lib/day-facts';
 import { entryWarnings } from '../../lib/entry-warnings';
 import { messageFor } from '../../lib/errors';
 import { appEvents } from '../../lib/events';
 import { haptics } from '../../lib/haptics';
+import { changedMeanwhile, differences } from '../../lib/reservation-changes';
 import { toast } from '../../lib/toast';
 import { borderRadius, fonts, fontSize, spacing, type Palette } from '../../lib/theme';
 import { useStyles } from '../../lib/theme-context';
@@ -66,6 +68,13 @@ export function EditReservationModal({ reservation, visible, onClose, onSaved, s
   const [tablesError, setTablesError] = useState<string | null>(null);
   const [shifts, setShifts] = useState<Shift[] | null>(null);
   const [saving, setSaving] = useState(false);
+  /**
+   * The reservation the form was filled from. It is loaded again behind the
+   * open form; what counts as changed here is measured against this.
+   */
+  const [base, setBase] = useState<Reservation | null>(null);
+  /** What a colleague changed while the form was open. */
+  const [meanwhile, setMeanwhile] = useState<string[] | null>(null);
 
   const id = reservation?.id ?? null;
   const today = todayISO();
@@ -74,6 +83,8 @@ export function EditReservationModal({ reservation, visible, onClose, onSaved, s
   useEffect(() => {
     if (!visible || !reservation) return;
     const own = currentTableIds(reservation);
+    setBase(reservation);
+    setMeanwhile(null);
     setDate(reservation.date);
     setTime(formatTime(reservation.time));
     setPartySize(reservation.partySize);
@@ -132,14 +143,14 @@ export function EditReservationModal({ reservation, visible, onClose, onSaved, s
 
   const original = useMemo(
     () => ({
-      date: reservation?.date ?? '',
-      time: formatTime(reservation?.time),
-      partySize: reservation?.partySize ?? 0,
-      occasion: reservation?.occasion ?? '',
-      notes: reservation?.notes ?? '',
-      tables: currentTableIds(reservation).sort().join('+'),
+      date: base?.date ?? '',
+      time: formatTime(base?.time),
+      partySize: base?.partySize ?? 0,
+      occasion: base?.occasion ?? '',
+      notes: base?.notes ?? '',
+      tables: currentTableIds(base).sort().join('+'),
     }),
-    [reservation],
+    [base],
   );
 
   const chosenTables = (comboIds ?? (tableId ? [tableId] : [])).slice().sort().join('+');
@@ -152,10 +163,14 @@ export function EditReservationModal({ reservation, visible, onClose, onSaved, s
     chosenTables !== original.tables;
 
   // The guest is told about a new date or time, if there is an address.
-  const canMail = whenChanged && !!realEmail(reservation?.guest?.email) && reservation?.source !== 'walkin';
+  const canMail =
+    whenChanged &&
+    (reservation?.guest?.hasEmail ?? !!realEmail(reservation?.guest?.email)) &&
+    reservation?.source !== 'walkin';
+  const specialDays = useSpecialDays(addDays(date, -1), date, visible);
   const warnings = useMemo(
-    () => (whenChanged ? entryWarnings({ date, time, shifts }) : []),
-    [whenChanged, date, time, shifts],
+    () => (whenChanged ? entryWarnings({ date, time, shifts, specialDays }) : []),
+    [whenChanged, date, time, shifts, specialDays],
   );
 
   const displayTables = useMemo(
@@ -194,6 +209,7 @@ export function EditReservationModal({ reservation, visible, onClose, onSaved, s
       }
     }
     if (canMail && !notifyGuest) input.notifyGuest = false;
+    input.revision = base?.revision;
 
     setSaving(true);
     try {
@@ -201,13 +217,34 @@ export function EditReservationModal({ reservation, visible, onClose, onSaved, s
       haptics.success();
       appEvents.emit('reservations-changed');
       toast.success(
-        `Reservierung geändert.${updated.guestNotified ? ' Der Gast wurde per E-Mail informiert.' : ''}`,
+        updated.offerEnded
+          ? 'Das Angebot ist beendet, weil sich der Termin geändert hat. Der Gast steht wieder auf der Warteliste.'
+          : `Reservierung geändert.${updated.guestNotified ? ' Der Gast wurde per E-Mail informiert.' : ''}`,
       );
       onSaved?.(updated);
       onClose();
     } catch (e) {
       haptics.warning();
-      toast.error(messageFor(e, 'Die Änderung konnte nicht gespeichert werden.'));
+      const now = changedMeanwhile(e);
+      if (now && base) {
+        // What was typed stays, everything else follows the new state.
+        // Saving once more is then a decision about what is on the screen.
+        const own = currentTableIds(now);
+        if (input.date === undefined) setDate(now.date);
+        if (input.time === undefined) setTime(formatTime(now.time));
+        if (input.partySize === undefined) setPartySize(now.partySize);
+        if (input.occasion === undefined) setOccasion(now.occasion ?? '');
+        if (input.notes === undefined) setNotes(now.notes ?? '');
+        if (input.tableId === undefined) {
+          setTableId(own.length === 1 ? own[0] : null);
+          setComboIds(own.length > 1 ? own : null);
+        }
+        setMeanwhile(differences(base, now, tables));
+        setBase(now);
+        appEvents.emit('reservations-changed');
+      } else {
+        toast.error(messageFor(e, 'Die Änderung konnte nicht gespeichert werden.'));
+      }
     } finally {
       setSaving(false);
     }
@@ -233,16 +270,30 @@ export function EditReservationModal({ reservation, visible, onClose, onSaved, s
       title="Reservierung bearbeiten"
       subtitle={reservation ? guestName(reservation.guest) : undefined}
       footer={
-        <Button
-          onPress={submit}
-          loading={saving}
-          disabled={saving || !changed}
-          fullWidth
-          size="lg"
-          testID="edit-reservation-submit"
-        >
-          Änderungen speichern
-        </Button>
+        <View style={{ gap: spacing.sm }}>
+          {/* Next to the button: it says why nothing was saved, wherever the form is scrolled to. */}
+          {meanwhile ? (
+            <View style={styles.notice} accessibilityRole="alert" testID="changed-meanwhile">
+              <Text style={[styles.noticeText, styles.noticeTitle]}>Nicht gespeichert: inzwischen geändert</Text>
+              {meanwhile.map((line) => (
+                <Text key={line} style={styles.noticeText}>
+                  {line}
+                </Text>
+              ))}
+              <Text style={styles.noticeText}>Ihre Eingaben sind noch da.</Text>
+            </View>
+          ) : null}
+          <Button
+            onPress={submit}
+            loading={saving}
+            disabled={saving || !changed}
+            fullWidth
+            size="lg"
+            testID="edit-reservation-submit"
+          >
+            {meanwhile ? 'Trotzdem speichern' : 'Änderungen speichern'}
+          </Button>
+        </View>
       }
     >
       <DateField label="Datum" value={date} onChange={setDate} today={today} testID="edit-reservation-date" />
@@ -318,6 +369,9 @@ const makeStyles = (colors: Palette) =>
       borderRadius: borderRadius.sm,
       padding: spacing.sm + 4,
       gap: spacing.xs,
+    },
+    noticeTitle: {
+      fontFamily: fonts.sansSemibold,
     },
     noticeText: {
       fontFamily: fonts.sans,

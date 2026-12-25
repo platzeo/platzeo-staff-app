@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Check } from 'lucide-react-native';
+import { Input } from '../ui/input';
 import { Skeleton } from '../ui/states';
 import {
   AvailabilityCombination,
@@ -79,22 +81,48 @@ export function ChoiceRow<T extends string | number>({
 
 const PARTY_SIZES = Array.from({ length: 12 }, (_, i) => i + 1);
 
+/** Staff can enter parties far above the online limit (a wedding, a bus). */
+const MAX_PARTY = 200;
+const MORE = 0;
+
 export function PartySizeField({ value, onChange }: { value: number; onChange: (n: number) => void }) {
-  // A party larger than the row offers keeps its own cell.
-  const sizes = PARTY_SIZES.includes(value) ? PARTY_SIZES : [...PARTY_SIZES, value];
+  const [typing, setTyping] = useState(false);
+  const large = typing || !PARTY_SIZES.includes(value);
   return (
-    <ChoiceRow
-      label="Personen"
-      compact
-      testID="party"
-      value={value}
-      onChange={onChange}
-      options={sizes.map((n) => ({
-        value: n,
-        label: String(n),
-        spoken: n === 1 ? '1 Person' : `${n} Personen`,
-      }))}
-    />
+    <View style={{ gap: spacing.sm }}>
+      <ChoiceRow
+        label="Personen"
+        compact
+        testID="party"
+        value={large ? MORE : value}
+        onChange={(n) => {
+          setTyping(n === MORE);
+          if (n !== MORE) onChange(n);
+        }}
+        options={[
+          ...PARTY_SIZES.map((n) => ({
+            value: n,
+            label: String(n),
+            spoken: n === 1 ? '1 Person' : `${n} Personen`,
+          })),
+          { value: MORE, label: '13+', spoken: 'Mehr als 12 Personen' },
+        ]}
+      />
+      {large ? (
+        <Input
+          label="Wie viele Personen?"
+          defaultValue={value > 12 ? String(value) : ''}
+          autoFocus={typing}
+          keyboardType="number-pad"
+          maxLength={3}
+          onChangeText={(text) => {
+            const n = Number(text);
+            if (Number.isInteger(n) && n >= 1 && n <= MAX_PARTY) onChange(n);
+          }}
+          testID="party-typed"
+        />
+      ) : null}
+    </View>
   );
 }
 

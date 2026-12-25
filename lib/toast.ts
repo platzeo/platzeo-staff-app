@@ -25,6 +25,8 @@ export interface ToastMessage {
 const DURATION_MS: Record<ToastTone, number> = { error: 6000, success: 3000, info: 4000 };
 // A toast that offers something stays long enough to read it and reach it.
 const ACTION_DURATION_MS = 8000;
+// Long enough to read it in the middle of a service, but not forever.
+const readingMs = (text: string) => Math.min(10_000, text.length * 60);
 
 let current: ToastMessage | null = null;
 let nextId = 1;
@@ -48,7 +50,7 @@ function show(tone: ToastTone, text: string, action?: ToastAction) {
       timer = null;
       emit();
     },
-    action ? ACTION_DURATION_MS : DURATION_MS[tone],
+    Math.max(action ? ACTION_DURATION_MS : DURATION_MS[tone], readingMs(text)),
   );
   emit();
 }

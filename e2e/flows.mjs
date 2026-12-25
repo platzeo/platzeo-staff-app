@@ -7,6 +7,7 @@
 // Checks:       back, rotation, states, theme, writes,
 //               twopane, roles, forbidden, swipe, deeplink, prefs, handover,
 //               session, signout (flows-r2.mjs)
+//               host, and each of its parts alone (flows-host.mjs)
 // Everything:   all (prepare, launch, login if needed, screens)
 //
 // Options:
@@ -63,6 +64,7 @@ import {
 } from './adb.mjs';
 import { mintToken } from './mint-token.mjs';
 import { applyR2Options, r2Flows, R2_FLOW_NAMES } from './flows-r2.mjs';
+import { hostFlows, HOST_FLOW_NAMES } from './flows-host.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 // The same factor as the helpers in adb.mjs, for the flows' own waits.
@@ -89,6 +91,7 @@ const FLOWS = [
   'tabs', 'more', 'plan', 'sheets', 'screens', 'matrix',
   'back', 'rotation', 'states', 'theme', 'writes', 'all',
   ...R2_FLOW_NAMES,
+  ...HOST_FLOW_NAMES,
 ];
 
 const LOGIN_MARKER = 'Mit QR-Code anmelden';
@@ -272,6 +275,12 @@ class Run {
         const nodes = await dumpUi(this.serial, { retries: 2 });
         if (findAll(nodes, LOGIN_MARKER).length) return 'login';
         if (findById(nodes, 'screen-title').length) return 'dashboard';
+        // A dev build that does not reach Metro in its first second gives up: start it again.
+        if (findAll(nodes, 'loadJSBundleFromAssets').length) {
+          this.log('the app did not find Metro, starting it again');
+          forceStop(this.serial);
+          launch(this.serial);
+        }
       } catch {
         // UI not idle yet (splash, spinner)
       }
@@ -511,6 +520,8 @@ class Run {
     await this.shot('neue-reservierung-uhrzeit');
     await tapId(this.serial, 'new-reservation-time');
     // The keyboard must not cover the field that is being typed into.
+    await this.tapIdScrolling('form-more', await this.paneScroll('new-reservation-sheet'));
+    await sleep(700);
     await this.tapIdScrolling('field-notes', await this.paneScroll('new-reservation-sheet'));
     await sleep(1500);
     typeText(this.serial, 'Fensterplatz');
@@ -783,24 +794,16 @@ class Run {
       await sleep(2500);
       let nodes = await this.nodes();
       let texts = visibleText(nodes);
-      this.check('hanging server: Start shows loading, not "Heute keine Reservierungen"',
-        findById(nodes, 'loading').length > 0 && !texts.includes('Heute keine Reservierungen'));
+      // Loading at first, then the day as it was stored, with the banner above it.
+      this.check('hanging server: Start does not say "Heute keine Reservierungen"',
+        (findById(nodes, 'loading').length > 0 || findById(nodes, 'offline-banner').length > 0) &&
+          !texts.includes('Heute keine Reservierungen'));
       await this.shot('zustand-laedt', { settle: false });
 
       // 2. After the timeouts and retries: an error state and the banner.
       await waitForId(this.serial, 'offline-banner', { timeout: 90000 });
-      // The list section with the error state is below the fold on a phone.
-      for (let i = 0; i < 12; i++) {
-        nodes = await this.nodes();
-        if (findById(nodes, 'offline-state').length) break;
-        const area = findById(nodes, 'dashboard-scroll')[0];
-        if (area && !findById(nodes, 'loading').length) {
-          const h = area.bounds.y2 - area.bounds.y1;
-          swipe(this.serial, area.cx, area.bounds.y1 + h * 0.8, area.cx, area.bounds.y1 + h * 0.25, 400);
-        }
-        await sleep(2500);
-      }
-      await waitForId(this.serial, 'offline-state', { timeout: 30000 });
+      // Today comes from the device (lib/day-cache.ts); what is not stored shows the error state below.
+      await waitForId(this.serial, /^stat-/, { timeout: 60000 });
       texts = visibleText(await this.nodes());
       this.check('hanging server: offline banner and retry appear', texts.includes('Keine Verbindung zum Server'));
       this.check('hanging server: no raw error text', !texts.some((t) => /Aborted|Network request failed|HTTP \d+/.test(t)));
@@ -837,9 +840,9 @@ class Run {
         texts.includes('Der Server meldet einen Fehler') && findById(nodes, /^stat-/).length > 0);
       await this.shot('zustand-serverfehler', { settle: false });
 
-      // 5. Server refuses connections, cold start: error state with retry.
+      // 5. Server refuses connections, a screen that was not open yet: error state with retry.
       await setFault('mode=down');
-      await this.openTab('tab-reservierungen');
+      await this.openTab('tab-kalender');
       await waitForId(this.serial, 'offline-state', { timeout: 90000 });
       await this.shot('zustand-server-aus', { settle: false });
       await setFault('mode=ok');
@@ -1040,16 +1043,10 @@ class Run {
     await tapId(this.serial, 'new-reservation-time');
     await sleep(600);
     await tapId(this.serial, 'party-4');
-    for (const [id, value] of [
-      ['field-first-name', 'Testgast'],
-      ['field-last-name', `E2E-${stamp}`],
-      ['field-email', `e2e-${stamp}@example.com`],
-    ]) {
-      await this.tapIdScrolling(id, await this.paneScroll('new-reservation-sheet'));
-      await sleep(600);
-      typeText(this.serial, value);
-      await sleep(400);
-    }
+    await this.fill('new-reservation-sheet', 'field-guest', `Testgast E2E-${stamp}`);
+    await this.tapIdScrolling('form-more', await this.paneScroll('new-reservation-sheet'));
+    await sleep(700);
+    await this.fill('new-reservation-sheet', 'field-email', `e2e-${stamp}@example.com`);
     // Back goes to the keyboard first; without one it would close the form.
     if (keyboardTop(this.serial) != null) pressBack(this.serial);
     await sleep(600);
@@ -1264,6 +1261,8 @@ class Run {
 
 // The flows of round 2 live in flows-r2.mjs and use the helpers above.
 Object.assign(Run.prototype, r2Flows);
+// The host's evening of version 1.2: flows-host.mjs.
+Object.assign(Run.prototype, hostFlows);
 
 const opts = parseArgs(process.argv.slice(2));
 if (!opts.serial || !opts.flows.length) usage();
@@ -1278,6 +1277,7 @@ try {
 } catch (err) {
   failed = true;
   console.error(`[${opts.serial}] ${err.stack || err}`);
+  await run.shot('abbruch', { settle: false }).catch(() => {});
 } finally {
   if (opts.fontScale) shell(opts.serial, 'settings put system font_scale 1.0');
 }

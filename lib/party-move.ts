@@ -11,9 +11,10 @@
 import { useCallback, useState } from 'react';
 import { Alert } from 'react-native';
 import { api, tableLabel, type Reservation, type Table } from './api';
-import { messageFor } from './errors';
+import { ApiError, messageFor } from './errors';
 import { appEvents } from './events';
 import { haptics } from './haptics';
+import { askAfterChange, changedMeanwhile } from './reservation-changes';
 import { partyLine, tablesLabel, tablesOf } from './table-party';
 import { toast } from './toast';
 
@@ -33,12 +34,13 @@ export function usePartyMove(tables: readonly Table[], onMoved?: () => void) {
   const [moving, setMoving] = useState<string | null>(null);
 
   const send = useCallback(
-    async (party: Reservation, ids: string[], undo: string[] | null) => {
+    async (party: Reservation, ids: string[], undo: string[] | null): Promise<boolean> => {
       setMoving(party.id);
       try {
-        await api.updateReservation(party.id, {
+        const updated = await api.updateReservation(party.id, {
           tableId: ids[0] ?? null,
           ...(ids.length > 1 ? { combinedTableIds: ids } : {}),
+          revision: party.revision,
         });
         haptics.success();
         appEvents.emit('reservations-changed');
@@ -47,7 +49,11 @@ export function usePartyMove(tables: readonly Table[], onMoved?: () => void) {
         if (undo) {
           toast.success(`Umgesetzt an ${where}.`, {
             label: 'Rückgängig',
-            onPress: () => void send({ ...party, tableId: ids[0] ?? null, combinedTableIds: ids }, undo, null),
+            onPress: () => void send(
+                { ...party, tableId: ids[0] ?? null, combinedTableIds: ids, revision: updated.revision },
+                undo,
+                null,
+              ),
           });
         } else {
           toast.success(`Zurückgenommen: wieder an ${where}.`);
@@ -55,8 +61,21 @@ export function usePartyMove(tables: readonly Table[], onMoved?: () => void) {
         return true;
       } catch (e) {
         haptics.warning();
-        toast.error(messageFor(e, 'Die Gruppe konnte nicht umgesetzt werden.'));
-        return false;
+        const now = changedMeanwhile(e);
+        if (now || (e instanceof ApiError && e.kind === 'conflict')) appEvents.emit('reservations-changed');
+        if (!now) {
+          toast.error(messageFor(e, 'Die Gruppe konnte nicht umgesetzt werden.'));
+          return false;
+        }
+        // Somebody else moved or changed the party since the plan was drawn.
+        const open = ['pending', 'confirmed', 'seated'].includes(now.status);
+        const goOn = await askAfterChange(
+          party,
+          now,
+          open && !tablesOf(now).includes(ids[0]) ? `Trotzdem an ${tablesLabel(ids, tables)}` : null,
+          tables,
+        );
+        return goOn ? send(now, ids, tablesOf(now)) : false;
       } finally {
         setMoving(null);
       }

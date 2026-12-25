@@ -1,0 +1,253 @@
+name: Emulators
+
+# Builds a debug app, starts platzeo-web's local stack with the seed world,
+# boots a phone and a tablet and runs flows of e2e/ on them. The screenshots
+# are kept as an artifact per device.
+#
+#   gh workflow run emulator.yml --ref <branch> -f flows="world evening conflict"
+#
+# or push the branch to emulator/<name>: then every flow of e2e/flows-host.mjs
+# runs, in four parts next to each other.
+#
+# The debug app only holds native code, the JavaScript comes from Metro. So it
+# is built again only when a dependency, app.json or a plugin changes, and the
+# web app only when platzeo-web's master moved.
+
+on:
+  workflow_dispatch:
+    inputs:
+      flows:
+        description: "Flows of e2e/flows.mjs and their options, like \"world evening\". A semicolon starts another emulator next to it"
+        type: string
+        default: world conflict waiting; world waitlist phoneform deposit; world dayfacts offline evening; world voucher door
+      commands:
+        description: "After them: other scripts of e2e/, one per line without the device, like \"flows-s4.mjs drag\""
+        type: string
+        default: ""
+      devices:
+        description: "phone, tablet or both"
+        type: choice
+        options: ["phone tablet", phone, tablet]
+        default: "phone tablet"
+      web:
+        description: "Branch or commit of platzeo-web"
+        type: string
+        default: master
+  push:
+    branches: ["emulator/**"]
+
+concurrency:
+  group: emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  EXPO_NO_TELEMETRY: "1"
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: key
+        run: echo "key=debug-apk-${{ hashFiles('package-lock.json', 'app.json', 'plugins/**', 'assets/**') }}" >> "$GITHUB_OUTPUT"
+      - id: apk
+        uses: actions/cache@v4
+        with:
+          path: app-debug.apk
+          key: ${{ steps.key.outputs.key }}
+
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - if: steps.apk.outputs.cache-hit != 'true'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - if: steps.apk.outputs.cache-hit != 'true'
+        name: Build the debug app
+        run: |
+          npm ci --legacy-peer-deps
+          CI=1 npx expo prebuild --platform android --no-install
+          cd android
+          NODE_ENV=development ./gradlew --no-daemon assembleDebug -PreactNativeArchitectures=x86_64
+          cp app/build/outputs/apk/debug/app-debug.apk ..
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: platzeo/platzeo-web
+          ref: ${{ inputs.web || 'master' }}
+          path: web
+      - id: sha
+        run: echo "sha=$(git -C web rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - id: build
+        uses: actions/cache@v4
+        with:
+          path: |
+            web/node_modules
+            web/.next
+            web/tests/.cache
+            !web/.next/cache
+          key: web-build-${{ steps.sha.outputs.sha }}
+      - if: steps.build.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - if: steps.build.outputs.cache-hit != 'true'
+        name: Build the web app
+        working-directory: web
+        run: |
+          npm ci --prefer-offline --no-audit --no-fund
+          node scripts/local.mjs up
+          node scripts/test-server.mjs build
+
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
+    steps:
+      - id: parts
+        env:
+          FLOWS: ${{ inputs.flows || 'world conflict waiting; world waitlist phoneform deposit; world dayfacts offline evening; world voucher door' }}
+          DEVICES: ${{ inputs.devices || 'phone tablet' }}
+        run: |
+          node -e '
+            const flows = process.env.FLOWS.split(";").map((f) => f.trim()).filter(Boolean);
+            const parts = process.env.DEVICES.split(" ").flatMap((device) =>
+              flows.map((flows, i) => ({ device, part: i + 1, flows })));
+            console.log(`parts=${JSON.stringify(parts)}`);
+          ' >> "$GITHUB_OUTPUT"
+
+  flows:
+    name: ${{ matrix.device }} ${{ matrix.part }}
+    needs: [app, web, plan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.parts) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: staff
+      # Next to staff/, where e2e/mint-token.mjs looks for it.
+      - uses: actions/checkout@v4
+        with:
+          repository: platzeo/platzeo-web
+          ref: ${{ needs.web.outputs.sha }}
+          path: web
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: staff/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/cache/restore@v4
+        with:
+          path: app-debug.apk
+          key: ${{ needs.app.outputs.key }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            web/node_modules
+            web/.next
+            web/tests/.cache
+            !web/.next/cache
+          key: web-build-${{ needs.web.outputs.sha }}
+          fail-on-cache-miss: true
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/metro-cache
+          key: metro-${{ hashFiles('staff/package-lock.json') }}-${{ github.sha }}
+          restore-keys: metro-${{ hashFiles('staff/package-lock.json') }}-
+
+      - name: Install the app's dependencies
+        working-directory: staff
+        run: npm ci --legacy-peer-deps
+
+      - name: Start the web app with the seed world
+        working-directory: web
+        run: |
+          node scripts/local.mjs fresh --db platzeo_test
+          TEST_NO_BUILD=1 node scripts/test-server.mjs start
+
+      - name: Start Metro
+        working-directory: staff
+        run: |
+          CI=1 nohup npx expo start --port 8081 --offline > "$RUNNER_TEMP/metro.log" 2>&1 &
+          for i in $(seq 60); do curl -sf http://localhost:8081/status && break; sleep 1; done
+          # The first bundle takes a minute; the app would wait for it.
+          curl -sf -o /dev/null --max-time 400 'http://localhost:8081/.expo/.virtual-metro-entry.bundle?platform=android&dev=true&lazy=true&minify=false&app=com.platzeo.staff&modulesOnly=false&runModule=true&excludeSource=true&sourcePaths=url-server&transform.engine=hermes&transform.bytecode=1&transform.routerRoot=app&unstable_transformProfile=hermes-stable' \
+            || echo "::warning::Metro did not build the bundle ahead"
+
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run the flows
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          DEVICE: ${{ matrix.device }}
+          FLOWS: ${{ matrix.flows }}
+          COMMANDS: ${{ matrix.part == 1 && inputs.commands || '' }}
+          STAFF_E2E_DB: platzeo_test
+          STAFF_E2E_TARGET_PORT: "3200"
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: ${{ matrix.device == 'phone' && 'pixel_7' || 'pixel_tablet' }}
+          cores: 3
+          ram-size: 4096M
+          disable-animations: false
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -timezone Europe/Berlin
+          script: bash staff/e2e/ci.sh
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-${{ matrix.device }}-${{ matrix.part }}
+          path: staff/e2e/screenshots/
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ matrix.device }}-${{ matrix.part }}
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/metro.log
+            ${{ runner.temp }}/logcat.txt
+            web/tests/.output/server/server.log
+          retention-days: 7
+          if-no-files-found: ignore

@@ -73,7 +73,7 @@ const TOPIC_EVENTS: Record<string, AppEvent | undefined> = {
   resource: 'bookings-changed',
   guest: 'guests-changed',
 };
-const ALL_EVENTS: AppEvent[] = ['reservations-changed', 'tables-changed', 'bookings-changed', 'guests-changed'];
+const ALL_EVENTS: AppEvent[] = ['reservations-changed', 'tables-changed', 'bookings-changed', 'guests-changed', 'settings-changed'];
 
 let snapshot: StreamSnapshot = { state: 'off', topics: [] };
 const listeners = new Set<() => void>();
@@ -214,8 +214,8 @@ function handleFrame(frame: Frame): boolean {
       return false;
     }
     case 'settings':
-      // Opening hours do not show in this app, but the platform locking or
-      // releasing the restaurant does: the session says which.
+      queueEvent('settings-changed');
+      // The platform may have locked or released the restaurant: the session says so.
       handlers?.onAccessChanged();
       return true;
     default: {

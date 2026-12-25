@@ -32,6 +32,7 @@ const sections: Section[] = [
       'Zur Nutzung der App ist eine Anmeldung per QR-Code-Login erforderlich: Ihr Arbeitgeber erzeugt im platzeo Dashboard einen einmalig gültigen Login-Code, den Sie mit der App scannen (alternativ kann der Login-Link bzw. das Token manuell eingegeben werden). Dabei wird das Gerät dem Restaurant zugeordnet; der Betreiber kann es jederzeit im Dashboard sperren. Login-Codes löschen wir 30 Tage nach ihrem Ablauf oder ihrer Verwendung.',
       'Meldet sich ein Mitglied des Restaurant-Teams mit der App an, speichern wir zu dem Gerät: eine von der App erzeugte zufällige Kennung, den Gerätenamen, das Betriebssystem, die App-Version, die erteilten Berechtigungen, den Zeitpunkt der ersten und der letzten Nutzung sowie gegebenenfalls eine Sperre des Geräts. Die Anmeldung eines Geräts gilt bis zu 365 Tage. Diesen Eintrag behalten wir, solange das Gerät mit dem Restaurant gekoppelt ist; er wird gelöscht, wenn der Betreiber das Gerät im Dashboard entfernt oder die angemeldete Person aus dem Team nimmt.',
       'Auf Ihrem Gerät speichert die App das Sitzungs-Token, die Gerätekennung sowie Basisinformationen zu Ihrem Konto (Vor- und Nachname, E-Mail, zugeordnete Rolle und Berechtigungen, Restaurant) im sicheren Speicher des Betriebssystems (Android Keystore über expo-secure-store).',
+      'Damit der Tag auch ohne Verbindung lesbar bleibt, speichert die App außerdem die zuletzt geladenen Reservierungen von heute im privaten Speicher der App: Name, Telefonnummer, Uhrzeit, Personenzahl, Tisch, Anmerkungen und, soweit die Berechtigungen des Geräts es zulassen, die Angaben des Restaurants zum Gast. E-Mail-Adressen sind nicht dabei. Beim Abmelden und beim Sperren des Geräts löscht die App diese Daten, sobald sie davon erfährt; ältere als 24 Stunden oder solche eines anderen Tages zeigt sie nicht mehr an und löscht sie beim nächsten Öffnen.',
       'Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO (Durchführung des Arbeits- bzw. Nutzungsverhältnisses) sowie unser berechtigtes Interesse an der Sicherheit der Konten (Art. 6 Abs. 1 lit. f DSGVO).',
     ],
   },
@@ -43,8 +44,12 @@ const sections: Section[] = [
     bullets: [
       'Reservierungsdaten (Name, Kontaktdaten, Personenzahl, Datum und Uhrzeit, Tisch, Anlass und Anmerkungen)',
       'Walk-ins: Gäste ohne Reservierung, die das Team direkt an einen Tisch setzt, legt die App ohne Namen und Kontaktdaten an',
+      'Warteliste: Name, Telefonnummer, Personenzahl und gewünschte Zeit',
+      'Stand einer hinterlegten Karte oder Anzahlung, ohne Kartendaten',
+      'Gutscheine: Code, Wert, Rest und Einlösungen des Tages, ohne den Namen des Käufers',
+      'Einlass bei Veranstaltungen: Name, Personenzahl, Anmerkung und Zahlungsstand der Anmeldung',
       'Tisch- und Raumpläne des Betriebs, Aktivitäten und deren Buchungen',
-      'Gästeprofile (Besuche, No-Shows, Treuekarte und die Notizen, die das Restaurant selbst zu einem Gast schreibt)',
+      'Gästeprofile (Besuche, No-Shows, Treuekarte sowie Allergien, VIP-Vermerk und Notizen, die das Restaurant selbst zu einem Gast einträgt)',
       'Interne Statusangaben (Check-in, No-Show usw.)',
     ],
   },
@@ -57,7 +62,7 @@ const sections: Section[] = [
   {
     title: '6. Kameranutzung (QR-Code-Scan)',
     paragraphs: [
-      'Für den QR-Code-Login sowie den Check-in von Gästen über einen Reservierungs- oder Treuekarten-QR-Code benötigt die App Zugriff auf die Kamera Ihres Gerätes. Die Kamera wird ausschließlich lokal auf dem Gerät zur Erkennung des QR-Codes verwendet; es findet keine Aufzeichnung, keine Speicherung und keine Übertragung von Bild- oder Videodaten an uns oder Dritte statt.',
+      'Für den QR-Code-Login sowie den Check-in von Gästen über den QR-Code einer Reservierung, einer Treuekarte, eines Gutscheins oder einer Anmeldung zu einer Veranstaltung benötigt die App Zugriff auf die Kamera Ihres Gerätes. Die Kamera wird ausschließlich lokal auf dem Gerät zur Erkennung des QR-Codes verwendet; es findet keine Aufzeichnung, keine Speicherung und keine Übertragung von Bild- oder Videodaten an uns oder Dritte statt.',
       'Sie können die Kamera-Berechtigung jederzeit in den Systemeinstellungen Ihres Gerätes widerrufen. In diesem Fall stehen die Funktionen „QR-Login" und „QR-Check-in" nicht mehr zur Verfügung; der Code kann dann eingetippt werden.',
       'Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO.',
     ],
@@ -112,7 +117,7 @@ const sections: Section[] = [
     title: '13. Speicherdauer',
     paragraphs: [
       'Das Sitzungs-Token bleibt bis zum manuellen Abmelden oder bis zur Sperrung des Gerätes durch den Betreiber, maximal jedoch 365 Tage ab Anmeldung, auf Ihrem Gerät gespeichert. Kann die App den Server länger als 24 Stunden nicht erreichen, wird die zwischengespeicherte Sitzung verworfen und eine erneute Anmeldung ist erforderlich. Eine automatische Abmeldung bei Inaktivität findet nicht statt. Beim Abmelden werden das Token und alle zugehörigen Profildaten aus dem sicheren Speicher entfernt.',
-      'Wie lange wir den Eintrag des Geräts, Login-Codes, Meldungen der Echtzeit-Aktualisierung und Push-Benachrichtigungen aufbewahren, steht in den Abschnitten 3, 7 und 8. Reservierungs- und Gästedaten werden serverseitig entsprechend den Einstellungen des jeweiligen Restaurants aufbewahrt; die App selbst speichert keine dauerhaften Kopien.',
+      'Wie lange wir den Eintrag des Geräts, Login-Codes, Meldungen der Echtzeit-Aktualisierung und Push-Benachrichtigungen aufbewahren, steht in den Abschnitten 3, 7 und 8. Reservierungs- und Gästedaten werden serverseitig entsprechend den Einstellungen des jeweiligen Restaurants aufbewahrt; die App selbst speichert davon nur die Reservierungen des Tages, wie in Abschnitt 3 beschrieben.',
     ],
   },
   {
@@ -126,7 +131,7 @@ const sections: Section[] = [
     title: '15. Änderungen',
     paragraphs: [
       'Diese Datenschutzerklärung wird bei Änderungen unserer Verarbeitung oder der rechtlichen Rahmenbedingungen aktualisiert. Die jeweils aktuelle Fassung ist in der App unter „Mehr → Datenschutz" sowie unter www.platzeo.de/datenschutz (Abschnitt 10) abrufbar.',
-      'Stand: 15. Oktober 2026',
+      'Stand: 25. Dezember 2026',
     ],
   },
 ];

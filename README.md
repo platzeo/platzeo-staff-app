@@ -6,7 +6,7 @@ new bookings, cancellations and arrivals. It talks to the same backend as the
 restaurant admin in [platzeo-web](https://github.com/platzeo/platzeo-web).
 
 - App id `com.platzeo.staff`, URL scheme `platzeo-staff`
-- Version 1.1.0 (`app.json` and `package.json`); release builds get their
+- Version 1.2.0 (`app.json` and `package.json`); release builds get their
   version code from CI
 - Expo SDK 55, React Native 0.83 (New Architecture), React 19, expo-router,
   TypeScript
@@ -31,6 +31,21 @@ Part of Platzeo. The overview of all repositories is in
   settings.
 - **Actions**: walk-in, new and edited reservations, confirm, seat, cancel,
   no-show, move to another table, guest and loyalty check-in by QR, printing.
+- **Who has to act** (`lib/reservation-state.ts`): a pending reservation can
+  wait for an answer, for the guest's payment, for the click in the mail, or
+  for a guest from the waitlist who was offered the table. Only the first is
+  something to confirm.
+- **Two devices** (`lib/reservation-changes.ts`): every change carries the
+  `revision` that was on the screen. When a colleague was faster, the app
+  says what is different and the host decides. Nothing typed is lost.
+- **One scanner for every code** (`app/guest-checkin.tsx`): a reservation, a
+  loyalty card, a gift voucher (`components/checkin/voucher-till.tsx`) or a
+  ticket at the door of an event. The code of a voucher is money: it goes to
+  the server in a body, never in an address or a log. A redemption carries an
+  id, so a tap repeated after a lost answer takes the amount once.
+- **Without a connection** (`lib/day-cache.ts`): today's reservations stay
+  readable, with the time they are from, for at most 24 hours. A change says
+  that it was not saved.
 
 ## How it talks to the backend
 
@@ -49,11 +64,13 @@ Part of Platzeo. The overview of all repositories is in
   `PUT /api/admin/staff-app/push/token` (`lib/push.ts`). Android channel
   `reservations`. A build without `google-services.json` gets no push.
 
-`e2e/check-api.mjs` compares every request the app makes with the routes in
-platzeo-web, so a renamed route fails before a release. The API types in
-`lib/api-generated.ts` are generated from web's route handlers
-(`node scripts/staff-api-types.mjs` in web), and `lib/api-contract.ts` makes
-the type check fail when a route and the app disagree on a field.
+CI compares every request the app makes with the routes in platzeo-web's
+master (`e2e/check-api.mjs`), so a renamed route fails before a release. The
+API types in `lib/api-generated.ts` are generated from web's route handlers
+(`e2e/api-types.mjs`), and `lib/api-contract.ts` makes the type check fail
+when a route and the app disagree on a field. CI does that with types it
+generates anew and keeps them as the artifact `api-types`; commit that file
+when the app needs a new field.
 
 ## Running it
 
@@ -79,7 +96,12 @@ contrast check of the colours.
 ## CI and releases
 
 - **CI** (`.github/workflows/ci.yml`), on every push to master and every pull
-  request: type check and the colour contrast check.
+  request: type check, the colour contrast check, and the app's requests
+  against the routes of platzeo-web.
+- **Emulators** (`.github/workflows/emulator.yml`), by hand or by pushing a
+  branch to `emulator/<name>`: a debug build on a phone and a tablet emulator
+  against platzeo-web's local stack with its seed world, the flows of `e2e/`,
+  and the screenshots as artifacts. See [e2e/README.md](e2e/README.md).
 - **Android release** (`.github/workflows/android.yml`), on a tag `v*` or by
   hand with a `track` input (`none`, `internal`, `alpha`, `beta`,
   `production`; default `none`):
@@ -116,7 +138,7 @@ lib/          api, auth and session store, config, permissions, stream,
 plugins/      Expo config plugins applied at prebuild
 assets/       icons, splash
 e2e/          emulator scripts and their guide
-TODO.md       open items by priority
+TODO.md       what is still open
 ```
 
 ## Licence

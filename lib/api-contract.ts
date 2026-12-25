@@ -62,8 +62,11 @@ export interface Contract {
   createReservationBody: None<Sends<'POST /api/admin/reservations', A.CreateReservationInput>>;
   reservation: None<Reads<'GET /api/admin/reservations/[id]', A.Reservation>>;
   updateReservation: None<
-    // The route builds `guestNotified` in a ternary, which widens it to a string.
-    Reads<'PATCH /api/admin/reservations/[id]', Omit<A.UpdatedReservation, 'guestNotified'> & { guestNotified?: string | null }>
+    // The route builds `guestNotified` in a ternary and `status` of an ended offer in a literal: both widen to a string.
+    Reads<
+      'PATCH /api/admin/reservations/[id]',
+      Omit<A.UpdatedReservation, 'guestNotified' | 'status'> & { guestNotified?: string | null; status: string }
+    >
   >;
   updateReservationBody: None<Sends<'PATCH /api/admin/reservations/[id]', A.UpdateReservationInput>>;
   upcoming: None<
@@ -72,6 +75,28 @@ export interface Contract {
       A.UpcomingReservation[] | { reservations?: A.UpcomingReservation[]; total?: number; openRequests?: number }
     >
   >;
+  answerChangeRequest: None<
+    Reads<'POST /api/admin/reservations/[id]/change-request', { status: string; waitingFor?: A.Reservation['waitingFor'] }>
+  >;
+  me: None<Reads<'GET /api/admin/me', { vouchers?: 'none' | 'past' | 'live' }>>;
+  lookUpVoucher: None<Reads<'POST /api/admin/vouchers/lookup', A.VoucherAtTill>>;
+  redeemVoucher: None<Reads<'POST /api/admin/vouchers/redeem', A.VoucherRedeemed>>;
+  redeemVoucherBody: None<
+    Sends<'POST /api/admin/vouchers/redeem', { code: string; bill: number; actionId: string; acceptExpired?: boolean }>
+  >;
+  undoRedemptionBody: None<Sends<'DELETE /api/admin/vouchers/redeem', { entry: number }>>;
+  checkInTicket: None<
+    Reads<'POST /api/admin/events/check-in', A.TicketFacts & { already: string | null; payment: string | null }>
+  >;
+  answerChangeRequestBody: None<Sends<'POST /api/admin/reservations/[id]/change-request', { answer: 'accept' | 'decline' }>>;
+  acceptOffer: None<Reads<'POST /api/admin/reservations/[id]/accept-offer', { id: string }>>;
+  markDeducted: None<Reads<'POST /api/admin/reservations/[id]/payment', { payment: A.PaymentBrief | null }>>;
+  markDeductedBody: None<Sends<'POST /api/admin/reservations/[id]/payment', { deducted: boolean }>>;
+  waitlist: None<Reads<'GET /api/admin/waitlist', { enabled: boolean; entries: A.WaitlistEntry[] }>>;
+  offerWaitlistTable: None<Reads<'POST /api/admin/waitlist/[id]/offer', { time: string; until: string | null }>>;
+  endWaitlistOffer: None<Reads<'DELETE /api/admin/waitlist/[id]/offer', { ok: boolean }>>;
+  removeFromWaitlist: None<Reads<'DELETE /api/admin/waitlist/[id]', { ok: boolean }>>;
+  specialDays: None<Reads<'GET /api/admin/shifts/closures', A.SpecialDay[]>>;
   reservationSummary: None<Reads<'GET /api/admin/reservations/summary', Record<string, number>>>;
   tables: None<Reads<'GET /api/admin/tables', RawTable[]>>;
   setTableStatus: None<
@@ -85,8 +110,9 @@ export interface Contract {
   >;
   tags: None<Reads<'GET /api/admin/tags', A.Tag[]>>;
   shifts: None<Reads<'GET /api/admin/shifts', A.Shift[]>>;
-  guests: None<Reads<'GET /api/admin/guests', A.Guest[]>>;
-  guestByEmail: None<Reads<'GET /api/admin/guests', A.KnownGuest[]>>;
+  // One route, three answers (the list, `?q=`, `?email=`): only the names of the fields can be compared.
+  guests: None<UnknownKeys<A.Guest[], ResponseOf<'GET /api/admin/guests'>>>;
+  findGuests: None<UnknownKeys<A.FoundGuest[], ResponseOf<'GET /api/admin/guests'>>>;
   guest: None<Reads<'GET /api/admin/guests/[id]', A.GuestDetail>>;
   updateGuest: None<Reads<'PUT /api/admin/guests/[id]', Omit<A.Guest, 'reservationCount'>>>;
   updateGuestBody: None<Sends<'PUT /api/admin/guests/[id]', { notes?: string | null }>>;
@@ -121,12 +147,15 @@ export interface Contract {
   createResourceBooking: None<
     Reads<
       'POST /api/admin/resource-bookings',
-      A.ResourceBooking & { warnings?: { code: string; message: string }[]; guestNotified?: boolean }
+      Omit<A.ResourceBooking, 'payment'> & { warnings?: { code: string; message: string }[]; guestNotified?: boolean }
     >
   >;
   createResourceBookingBody: None<Sends<'POST /api/admin/resource-bookings', A.CreateResourceBookingInput>>;
   updateResourceBooking: None<
-    Reads<'PATCH /api/admin/resource-bookings/[id]', Omit<A.ResourceBooking, 'resource' | 'guest' | 'guestHasEmail'>>
+    Reads<'PATCH /api/admin/resource-bookings/[id]', Omit<A.ResourceBooking, 'resource' | 'guest' | 'guestHasEmail' | 'payment'>>
+  >;
+  updateResourceBookingBody: None<
+    Sends<'PATCH /api/admin/resource-bookings/[id]', { status?: A.ResourceBookingStatus; force?: boolean; keepPayment?: boolean }>
   >;
   deleteResourceBooking: None<Reads<'DELETE /api/admin/resource-bookings/[id]', { success: boolean }>>;
   pushPreferences: None<Reads<'GET /api/admin/staff-app/push/preferences', { preferences?: PushPreferences }>>;

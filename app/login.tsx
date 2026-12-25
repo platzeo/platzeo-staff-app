@@ -150,7 +150,7 @@ export default function LoginScreen() {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.qrTitle}>Mit QR-Code anmelden</Text>
-            <Text style={styles.qrSub}>Scannen Sie den Code aus dem Platzeo-Dashboard.</Text>
+            <Text style={styles.qrSub}>Scannen Sie den Code aus Platzeo im Browser.</Text>
           </View>
           <ChevronRight size={18} color={colors.outline} />
         </Pressable>

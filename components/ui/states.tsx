@@ -134,7 +134,7 @@ export function NoAccessState({ what }: { what: string }) {
       <EmptyState
         icon={Lock}
         title={`Dieses Gerät darf ${what} nicht ansehen`}
-        hint="Ihre Restaurantleitung kann das im Dashboard unter „Geräte“ ändern."
+        hint="Ihre Restaurantleitung kann das in Platzeo im Browser unter „Team-App“ ändern."
         testID="no-access"
       />
     </View>

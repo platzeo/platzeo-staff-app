@@ -7,6 +7,25 @@
 
 /* eslint-disable */
 export type Words1 =
+  | "card"
+  | "collected"
+  | "collecting"
+  | "deposit"
+  | "dispute_lost"
+  | "disputed"
+  | "invited"
+  | "kept"
+  | "missing"
+  | "not_collected"
+  | "paying"
+  | "refund_failed"
+  | "refund_sent"
+  | "refunded"
+  | "released"
+  | "ticket"
+  | "waits_for_guest";
+
+export type Words2 =
   | ""
   | "ag"
   | "eg"
@@ -21,10 +40,14 @@ export type Words1 =
   | "other"
   | "ug";
 
-export type Words2 =
+export type Words3 =
   | "analytics.read"
   | "api.availability.read"
+  | "api.guests.read"
+  | "api.reservations.read"
+  | "api.reservations.write"
   | "api.restaurants.read"
+  | "api.webhooks.manage"
   | "apikeys.manage"
   | "apikeys.read"
   | "audit.read"
@@ -40,6 +63,7 @@ export type Words2 =
   | "floorplan.edit"
   | "guests.delete"
   | "guests.export"
+  | "guests.manage"
   | "guests.read"
   | "guests.update"
   | "integrations.oauth.authorize"
@@ -54,6 +78,7 @@ export type Words2 =
   | "loyalty.scan"
   | "loyalty.stamp"
   | "org.memberships.manage"
+  | "org.payments.manage"
   | "org.read"
   | "org.restaurants.create"
   | "org.restaurants.enter"
@@ -61,6 +86,8 @@ export type Words2 =
   | "org.users.manage"
   | "org.users.read"
   | "org.users.set_password"
+  | "payments.manage"
+  | "payments.read"
   | "platform.audit.read"
   | "platform.billing.manage"
   | "platform.billing.read"
@@ -101,6 +128,10 @@ export type Words2 =
   | "tables.manage"
   | "tables.read"
   | "tables.set_status"
+  | "vouchers.manage"
+  | "vouchers.read"
+  | "vouchers.redeem"
+  | "vouchers.sell"
   | "webhooks.manage"
   | "webhooks.read";
 
@@ -108,6 +139,11 @@ export interface ServerRoutes {
   "GET /api/health": {
     response: {
       ok: boolean;
+      mail: {
+        state: "delayed" | "ok";
+        waiting: number;
+        oldestMinutes: number;
+      } | null;
     };
     body: never;
   };
@@ -144,28 +180,6 @@ export interface ServerRoutes {
     response: {
       declined: boolean;
       withdrawn: boolean;
-      guest: {
-        id: string;
-        restaurantId: string;
-        firstName: string;
-        lastName: string;
-        email: string;
-        phone: string | null;
-        notes: string | null;
-        marketingConsent: boolean;
-        marketingConsentAt: string | null;
-        marketingConsentText: string | null;
-        noShowCount: number;
-        accountId: string | null;
-        createdAt: string;
-        updatedAt: string;
-        hasEmail: boolean;
-      } | {
-        id: string;
-        firstName: string;
-        lastName: string;
-        hasEmail: boolean;
-      } | null;
       table: {
         id: string;
         restaurantId: string;
@@ -197,37 +211,251 @@ export interface ServerRoutes {
         };
         createdAt: string;
       } | null;
-      id: string;
-      restaurantId: string;
-      guestId: string;
-      tableId: string | null;
-      combinedTableIds: string[] | null;
+      guest: {
+        id: string;
+        firstName: string;
+        lastName: string;
+        hasEmail: boolean;
+      } | {
+        sameNumberAs: {
+          name: string;
+          noShowCount: number;
+        } | null;
+        visits: number;
+        lastVisit: string | null;
+        phone: string | null;
+        id: string;
+        createdAt: string;
+        updatedAt: string;
+        email: string;
+        firstName: string;
+        lastName: string;
+        restaurantId: string;
+        notes: string | null;
+        marketingConsent: boolean;
+        marketingConsentAt: string | null;
+        marketingConsentText: string | null;
+        noShowCount: number;
+        vip: boolean;
+        allergies: string | null;
+        accountId: string | null;
+        reviewAskedAt: string | null;
+        reviewEndedAt: string | null;
+        mergedIds: string[];
+        hasEmail: boolean;
+      } | {
+        sameNumberAs: {
+          name: string;
+          noShowCount: number;
+        } | null;
+        visits: number;
+        lastVisit: string | null;
+        id: string;
+        firstName: string;
+        lastName: string;
+        hasEmail: boolean;
+      } | null;
       date: string;
-      time: string;
-      partySize: number;
-      durationMinutes: number;
+      id: string;
+      createdAt: string;
+      updatedAt: string;
       status: "cancelled" | "completed" | "confirmed" | "no_show" | "pending" | "seated";
-      occasion: string | null;
-      notes: string | null;
       customFields: {
         id?: string;
         label: string;
         value: string;
       }[] | null;
-      source: "api" | "google" | "online" | "phone" | "walkin";
+      restaurantId: string;
+      notes: string | null;
+      guestId: string;
+      tableId: string | null;
+      combinedTableIds: string[] | null;
+      time: string;
+      partySize: number;
+      durationMinutes: number;
+      waitingFor: "payment" | "request" | "verification" | null;
+      occasion: string | null;
+      source: "api" | "directory" | "google" | "online" | "phone" | "walkin";
       lang: string | null;
       reminderSentAt: string | null;
       declinedAt: string | null;
       seatedAt: string | null;
       completedAt: string | null;
+      guestComingAt: string | null;
+      offeredUntil: string | null;
+      reviewNotice: string | null;
+      revision: number;
+      fieldRevisions: {
+        [key: string]: number | undefined;
+      };
+      seriesId: string | null;
+      seriesException: boolean;
+      autoNoShowOff: boolean;
+      phone?: string | null;
+      payment: {
+        id: string;
+        kind: "card" | "deposit" | "ticket";
+        state: Words1;
+        amount: number;
+        paid: number;
+        refunded: number;
+        stateAmount: number;
+        until: string | null;
+        deadline: string | null;
+        freeUntil: string | null;
+        deducted: boolean;
+      } | null;
+    }[] | {
+      changeRequest: {
+        date: string;
+        time: string;
+        partySize: number;
+      } | null;
+      declined: boolean;
+      withdrawn: boolean;
+      table: {
+        id: string;
+        restaurantId: string;
+        areaId: string | null;
+        name: string;
+        minCapacity: number;
+        maxCapacity: number;
+        isOnlineBookable: boolean;
+        isCombinable: boolean;
+        status: "free" | "maintenance" | "occupied" | "reserved";
+        tags: string[] | null;
+        sortOrder: number;
+        posX: number | null;
+        posY: number | null;
+        rotation: number;
+        shape: "rect" | "round";
+        size: "lg" | "md" | "sm";
+        floorWidth: number | null;
+        floorHeight: number | null;
+        seatLayout: {
+          top: number;
+          bottom: number;
+          left: number;
+          right: number;
+        } | null;
+        combinableWith: string[];
+        combiSeatsLost: {
+          [key: string]: number;
+        };
+        createdAt: string;
+      } | null;
+      guest: {
+        id: string;
+        firstName: string;
+        lastName: string;
+        hasEmail: boolean;
+      } | {
+        sameNumberAs: {
+          name: string;
+          noShowCount: number;
+        } | null;
+        visits: number;
+        lastVisit: string | null;
+        phone: string | null;
+        id: string;
+        createdAt: string;
+        updatedAt: string;
+        email: string;
+        firstName: string;
+        lastName: string;
+        restaurantId: string;
+        notes: string | null;
+        marketingConsent: boolean;
+        marketingConsentAt: string | null;
+        marketingConsentText: string | null;
+        noShowCount: number;
+        vip: boolean;
+        allergies: string | null;
+        accountId: string | null;
+        reviewAskedAt: string | null;
+        reviewEndedAt: string | null;
+        mergedIds: string[];
+        hasEmail: boolean;
+      } | {
+        sameNumberAs: {
+          name: string;
+          noShowCount: number;
+        } | null;
+        visits: number;
+        lastVisit: string | null;
+        id: string;
+        firstName: string;
+        lastName: string;
+        hasEmail: boolean;
+      } | null;
+      date: string;
+      id: string;
       createdAt: string;
       updatedAt: string;
+      status: "cancelled" | "completed" | "confirmed" | "no_show" | "pending" | "seated";
+      customFields: {
+        id?: string;
+        label: string;
+        value: string;
+      }[] | null;
+      restaurantId: string;
+      notes: string | null;
+      guestId: string;
+      tableId: string | null;
+      combinedTableIds: string[] | null;
+      time: string;
+      partySize: number;
+      durationMinutes: number;
+      waitingFor: "payment" | "request" | "verification" | null;
+      occasion: string | null;
+      source: "api" | "directory" | "google" | "online" | "phone" | "walkin";
+      lang: string | null;
+      reminderSentAt: string | null;
+      declinedAt: string | null;
+      seatedAt: string | null;
+      completedAt: string | null;
+      guestComingAt: string | null;
+      offeredUntil: string | null;
+      reviewNotice: string | null;
+      revision: number;
+      fieldRevisions: {
+        [key: string]: number | undefined;
+      };
+      seriesId: string | null;
+      seriesException: boolean;
+      autoNoShowOff: boolean;
+      phone?: string | null;
+      payment: {
+        id: string;
+        kind: "card" | "deposit" | "ticket";
+        state: Words1;
+        amount: number;
+        paid: number;
+        refunded: number;
+        stateAmount: number;
+        until: string | null;
+        deadline: string | null;
+        freeUntil: string | null;
+        deducted: boolean;
+      } | null;
     }[];
     body: never;
   };
   "POST /api/admin/reservations": {
     response: {
+      duplicate: boolean;
       guest: {
+        id: string;
+        firstName: string;
+        lastName: string;
+        hasEmail: boolean;
+      } | {
+        sameNumberAs: {
+          name: string;
+          noShowCount: number;
+        } | null;
+        visits: number;
+        lastVisit: string | null;
         phone: string | null;
         id: string;
         createdAt: string;
@@ -241,15 +469,25 @@ export interface ServerRoutes {
         marketingConsentAt: string | null;
         marketingConsentText: string | null;
         noShowCount: number;
+        vip: boolean;
+        allergies: string | null;
         accountId: string | null;
+        reviewAskedAt: string | null;
+        reviewEndedAt: string | null;
+        mergedIds: string[];
         hasEmail: boolean;
       } | {
+        sameNumberAs: {
+          name: string;
+          noShowCount: number;
+        } | null;
+        visits: number;
+        lastVisit: string | null;
         id: string;
         firstName: string;
         lastName: string;
         hasEmail: boolean;
       } | null;
-      duplicate: boolean;
       date: string;
       id: string;
       createdAt: string;
@@ -268,15 +506,38 @@ export interface ServerRoutes {
       time: string;
       partySize: number;
       durationMinutes: number;
+      waitingFor: "payment" | "request" | "verification" | null;
       occasion: string | null;
-      source: "api" | "google" | "online" | "phone" | "walkin";
+      source: "api" | "directory" | "google" | "online" | "phone" | "walkin";
       lang: string | null;
       reminderSentAt: string | null;
       declinedAt: string | null;
       seatedAt: string | null;
       completedAt: string | null;
+      guestComingAt: string | null;
+      offeredUntil: string | null;
+      reviewNotice: string | null;
+      revision: number;
+      fieldRevisions: {
+        [key: string]: number | undefined;
+      };
+      seriesId: string | null;
+      seriesException: boolean;
+      autoNoShowOff: boolean;
+      phone?: string | null;
     } | {
       guest: {
+        id: string;
+        firstName: string;
+        lastName: string;
+        hasEmail: boolean;
+      } | {
+        sameNumberAs: {
+          name: string;
+          noShowCount: number;
+        } | null;
+        visits: number;
+        lastVisit: string | null;
         phone: string | null;
         id: string;
         createdAt: string;
@@ -290,9 +551,20 @@ export interface ServerRoutes {
         marketingConsentAt: string | null;
         marketingConsentText: string | null;
         noShowCount: number;
+        vip: boolean;
+        allergies: string | null;
         accountId: string | null;
+        reviewAskedAt: string | null;
+        reviewEndedAt: string | null;
+        mergedIds: string[];
         hasEmail: boolean;
       } | {
+        sameNumberAs: {
+          name: string;
+          noShowCount: number;
+        } | null;
+        visits: number;
+        lastVisit: string | null;
         id: string;
         firstName: string;
         lastName: string;
@@ -316,20 +588,33 @@ export interface ServerRoutes {
       time: string;
       partySize: number;
       durationMinutes: number;
+      waitingFor: "payment" | "request" | "verification" | null;
       occasion: string | null;
-      source: "api" | "google" | "online" | "phone" | "walkin";
+      source: "api" | "directory" | "google" | "online" | "phone" | "walkin";
       lang: string | null;
       reminderSentAt: string | null;
       declinedAt: string | null;
       seatedAt: string | null;
       completedAt: string | null;
+      guestComingAt: string | null;
+      offeredUntil: string | null;
+      reviewNotice: string | null;
+      revision: number;
+      fieldRevisions: {
+        [key: string]: number | undefined;
+      };
+      seriesId: string | null;
+      seriesException: boolean;
+      autoNoShowOff: boolean;
+      phone?: string | null;
     };
     body: {
       date: string;
       time: string;
       partySize: number;
-      guestFirstName: string;
       guestEmail?: string;
+      guestId?: string;
+      guestFirstName?: string;
       guestLastName?: string;
       guestPhone?: string;
       updateGuest?: boolean;
@@ -337,39 +622,36 @@ export interface ServerRoutes {
       tableId?: string;
       combinedTableIds?: string[];
       requiredTagIds?: string[];
+      areaId?: string;
       durationMinutes?: number;
       bufferMinutes?: number;
       status?: "cancelled" | "completed" | "confirmed" | "no_show" | "pending" | "seated";
       occasion?: string;
       notes?: string;
-      source?: "api" | "google" | "online" | "phone" | "walkin";
+      source?: "api" | "directory" | "google" | "online" | "phone" | "walkin";
     };
   };
   "GET /api/admin/reservations/[id]": {
     response: {
       declined: boolean;
       withdrawn: boolean;
-      guest: {
+      changeRequest: {
+        date: string;
+        time: string;
+        partySize: number;
+      } | null;
+      payment: {
         id: string;
-        restaurantId: string;
-        firstName: string;
-        lastName: string;
-        email: string;
-        phone: string | null;
-        notes: string | null;
-        marketingConsent: boolean;
-        marketingConsentAt: string | null;
-        marketingConsentText: string | null;
-        noShowCount: number;
-        accountId: string | null;
-        createdAt: string;
-        updatedAt: string;
-        hasEmail: boolean;
-      } | {
-        id: string;
-        firstName: string;
-        lastName: string;
-        hasEmail: boolean;
+        kind: "card" | "deposit" | "ticket";
+        state: Words1;
+        amount: number;
+        paid: number;
+        refunded: number;
+        stateAmount: number;
+        until: string | null;
+        deadline: string | null;
+        freeUntil: string | null;
+        deducted: boolean;
       } | null;
       table: {
         id: string;
@@ -402,39 +684,230 @@ export interface ServerRoutes {
         };
         createdAt: string;
       } | null;
-      id: string;
-      restaurantId: string;
-      guestId: string;
-      tableId: string | null;
-      combinedTableIds: string[] | null;
+      guest: {
+        id: string;
+        firstName: string;
+        lastName: string;
+        hasEmail: boolean;
+      } | {
+        sameNumberAs: {
+          name: string;
+          noShowCount: number;
+        } | null;
+        visits: number;
+        lastVisit: string | null;
+        phone: string | null;
+        id: string;
+        createdAt: string;
+        updatedAt: string;
+        email: string;
+        firstName: string;
+        lastName: string;
+        restaurantId: string;
+        notes: string | null;
+        marketingConsent: boolean;
+        marketingConsentAt: string | null;
+        marketingConsentText: string | null;
+        noShowCount: number;
+        vip: boolean;
+        allergies: string | null;
+        accountId: string | null;
+        reviewAskedAt: string | null;
+        reviewEndedAt: string | null;
+        mergedIds: string[];
+        hasEmail: boolean;
+      } | {
+        sameNumberAs: {
+          name: string;
+          noShowCount: number;
+        } | null;
+        visits: number;
+        lastVisit: string | null;
+        id: string;
+        firstName: string;
+        lastName: string;
+        hasEmail: boolean;
+      } | null;
       date: string;
-      time: string;
-      partySize: number;
-      durationMinutes: number;
+      id: string;
+      createdAt: string;
+      updatedAt: string;
       status: "cancelled" | "completed" | "confirmed" | "no_show" | "pending" | "seated";
-      occasion: string | null;
-      notes: string | null;
       customFields: {
         id?: string;
         label: string;
         value: string;
       }[] | null;
-      source: "api" | "google" | "online" | "phone" | "walkin";
+      restaurantId: string;
+      notes: string | null;
+      guestId: string;
+      tableId: string | null;
+      combinedTableIds: string[] | null;
+      time: string;
+      partySize: number;
+      durationMinutes: number;
+      waitingFor: "payment" | "request" | "verification" | null;
+      occasion: string | null;
+      source: "api" | "directory" | "google" | "online" | "phone" | "walkin";
       lang: string | null;
       reminderSentAt: string | null;
       declinedAt: string | null;
       seatedAt: string | null;
       completedAt: string | null;
-      createdAt: string;
-      updatedAt: string;
+      guestComingAt: string | null;
+      offeredUntil: string | null;
+      reviewNotice: string | null;
+      revision: number;
+      fieldRevisions: {
+        [key: string]: number | undefined;
+      };
+      seriesId: string | null;
+      seriesException: boolean;
+      autoNoShowOff: boolean;
+      phone?: string | null;
     };
     body: never;
   };
   "PATCH /api/admin/reservations/[id]": {
     response: {
+      status: string;
+      guestNotified: null;
+      offerEnded: boolean;
       declined: boolean;
       withdrawn: boolean;
-      guestNotified: string | null;
+      changeRequest: {
+        date: string;
+        time: string;
+        partySize: number;
+      } | null;
+      payment: {
+        id: string;
+        kind: "card" | "deposit" | "ticket";
+        state: Words1;
+        amount: number;
+        paid: number;
+        refunded: number;
+        stateAmount: number;
+        until: string | null;
+        deadline: string | null;
+        freeUntil: string | null;
+        deducted: boolean;
+      } | null;
+      table: {
+        id: string;
+        restaurantId: string;
+        areaId: string | null;
+        name: string;
+        minCapacity: number;
+        maxCapacity: number;
+        isOnlineBookable: boolean;
+        isCombinable: boolean;
+        status: "free" | "maintenance" | "occupied" | "reserved";
+        tags: string[] | null;
+        sortOrder: number;
+        posX: number | null;
+        posY: number | null;
+        rotation: number;
+        shape: "rect" | "round";
+        size: "lg" | "md" | "sm";
+        floorWidth: number | null;
+        floorHeight: number | null;
+        seatLayout: {
+          top: number;
+          bottom: number;
+          left: number;
+          right: number;
+        } | null;
+        combinableWith: string[];
+        combiSeatsLost: {
+          [key: string]: number;
+        };
+        createdAt: string;
+      } | null;
+      guest: {
+        id: string;
+        firstName: string;
+        lastName: string;
+        hasEmail: boolean;
+      } | {
+        sameNumberAs: {
+          name: string;
+          noShowCount: number;
+        } | null;
+        visits: number;
+        lastVisit: string | null;
+        phone: string | null;
+        id: string;
+        createdAt: string;
+        updatedAt: string;
+        email: string;
+        firstName: string;
+        lastName: string;
+        restaurantId: string;
+        notes: string | null;
+        marketingConsent: boolean;
+        marketingConsentAt: string | null;
+        marketingConsentText: string | null;
+        noShowCount: number;
+        vip: boolean;
+        allergies: string | null;
+        accountId: string | null;
+        reviewAskedAt: string | null;
+        reviewEndedAt: string | null;
+        mergedIds: string[];
+        hasEmail: boolean;
+      } | {
+        sameNumberAs: {
+          name: string;
+          noShowCount: number;
+        } | null;
+        visits: number;
+        lastVisit: string | null;
+        id: string;
+        firstName: string;
+        lastName: string;
+        hasEmail: boolean;
+      } | null;
+      date: string;
+      id: string;
+      createdAt: string;
+      updatedAt: string;
+      customFields: {
+        id?: string;
+        label: string;
+        value: string;
+      }[] | null;
+      restaurantId: string;
+      notes: string | null;
+      guestId: string;
+      tableId: string | null;
+      combinedTableIds: string[] | null;
+      time: string;
+      partySize: number;
+      durationMinutes: number;
+      waitingFor: "payment" | "request" | "verification" | null;
+      occasion: string | null;
+      source: "api" | "directory" | "google" | "online" | "phone" | "walkin";
+      lang: string | null;
+      reminderSentAt: string | null;
+      declinedAt: string | null;
+      seatedAt: string | null;
+      completedAt: string | null;
+      guestComingAt: string | null;
+      offeredUntil: string | null;
+      reviewNotice: string | null;
+      revision: number;
+      fieldRevisions: {
+        [key: string]: number | undefined;
+      };
+      seriesId: string | null;
+      seriesException: boolean;
+      autoNoShowOff: boolean;
+      phone?: string | null;
+    } | {
+      declined: boolean;
+      withdrawn: boolean;
+      guestNotified: null;
       date: string;
       id: string;
       createdAt: string;
@@ -453,13 +926,25 @@ export interface ServerRoutes {
       time: string;
       partySize: number;
       durationMinutes: number;
+      waitingFor: "payment" | "request" | "verification" | null;
       occasion: string | null;
-      source: "api" | "google" | "online" | "phone" | "walkin";
+      source: "api" | "directory" | "google" | "online" | "phone" | "walkin";
       lang: string | null;
       reminderSentAt: string | null;
       declinedAt: string | null;
       seatedAt: string | null;
       completedAt: string | null;
+      guestComingAt: string | null;
+      offeredUntil: string | null;
+      reviewNotice: string | null;
+      revision: number;
+      fieldRevisions: {
+        [key: string]: number | undefined;
+      };
+      seriesId: string | null;
+      seriesException: boolean;
+      autoNoShowOff: boolean;
+      phone?: string | null;
     };
     body: {
       status?: "cancelled" | "completed" | "confirmed" | "no_show" | "pending" | "seated";
@@ -471,33 +956,15 @@ export interface ServerRoutes {
       partySize?: number;
       durationMinutes?: number;
       occasion?: string | null;
+      phone?: string | null;
       notifyGuest?: boolean;
+      keepPayment?: boolean;
+      refundFee?: boolean;
+      revision?: number;
     };
   };
   "GET /api/admin/reservations/upcoming": {
     response: {
-      guest: {
-        id: string;
-        restaurantId: string;
-        firstName: string;
-        lastName: string;
-        email: string;
-        phone: string | null;
-        notes: string | null;
-        marketingConsent: boolean;
-        marketingConsentAt: string | null;
-        marketingConsentText: string | null;
-        noShowCount: number;
-        accountId: string | null;
-        createdAt: string;
-        updatedAt: string;
-        hasEmail: boolean;
-      } | {
-        id: string;
-        firstName: string;
-        lastName: string;
-        hasEmail: boolean;
-      } | null;
       table: {
         id: string;
         restaurantId: string;
@@ -529,55 +996,102 @@ export interface ServerRoutes {
         };
         createdAt: string;
       } | null;
-      id: string;
-      restaurantId: string;
-      guestId: string;
-      tableId: string | null;
-      combinedTableIds: string[] | null;
+      guest: {
+        id: string;
+        firstName: string;
+        lastName: string;
+        hasEmail: boolean;
+      } | {
+        sameNumberAs: {
+          name: string;
+          noShowCount: number;
+        } | null;
+        visits: number;
+        lastVisit: string | null;
+        phone: string | null;
+        id: string;
+        createdAt: string;
+        updatedAt: string;
+        email: string;
+        firstName: string;
+        lastName: string;
+        restaurantId: string;
+        notes: string | null;
+        marketingConsent: boolean;
+        marketingConsentAt: string | null;
+        marketingConsentText: string | null;
+        noShowCount: number;
+        vip: boolean;
+        allergies: string | null;
+        accountId: string | null;
+        reviewAskedAt: string | null;
+        reviewEndedAt: string | null;
+        mergedIds: string[];
+        hasEmail: boolean;
+      } | {
+        sameNumberAs: {
+          name: string;
+          noShowCount: number;
+        } | null;
+        visits: number;
+        lastVisit: string | null;
+        id: string;
+        firstName: string;
+        lastName: string;
+        hasEmail: boolean;
+      } | null;
       date: string;
-      time: string;
-      partySize: number;
-      durationMinutes: number;
+      id: string;
+      createdAt: string;
+      updatedAt: string;
       status: "cancelled" | "completed" | "confirmed" | "no_show" | "pending" | "seated";
-      occasion: string | null;
-      notes: string | null;
       customFields: {
         id?: string;
         label: string;
         value: string;
       }[] | null;
-      source: "api" | "google" | "online" | "phone" | "walkin";
+      restaurantId: string;
+      notes: string | null;
+      guestId: string;
+      tableId: string | null;
+      combinedTableIds: string[] | null;
+      time: string;
+      partySize: number;
+      durationMinutes: number;
+      waitingFor: "payment" | "request" | "verification" | null;
+      occasion: string | null;
+      source: "api" | "directory" | "google" | "online" | "phone" | "walkin";
       lang: string | null;
       reminderSentAt: string | null;
       declinedAt: string | null;
       seatedAt: string | null;
       completedAt: string | null;
-      createdAt: string;
-      updatedAt: string;
+      guestComingAt: string | null;
+      offeredUntil: string | null;
+      reviewNotice: string | null;
+      revision: number;
+      fieldRevisions: {
+        [key: string]: number | undefined;
+      };
+      seriesId: string | null;
+      seriesException: boolean;
+      autoNoShowOff: boolean;
+      phone?: string | null;
+      payment: {
+        id: string;
+        kind: "card" | "deposit" | "ticket";
+        state: Words1;
+        amount: number;
+        paid: number;
+        refunded: number;
+        stateAmount: number;
+        until: string | null;
+        deadline: string | null;
+        freeUntil: string | null;
+        deducted: boolean;
+      } | null;
     }[] | {
       reservations: {
-        guest: {
-          id: string;
-          restaurantId: string;
-          firstName: string;
-          lastName: string;
-          email: string;
-          phone: string | null;
-          notes: string | null;
-          marketingConsent: boolean;
-          marketingConsentAt: string | null;
-          marketingConsentText: string | null;
-          noShowCount: number;
-          accountId: string | null;
-          createdAt: string;
-          updatedAt: string;
-          hasEmail: boolean;
-        } | {
-          id: string;
-          firstName: string;
-          lastName: string;
-          hasEmail: boolean;
-        } | null;
         table: {
           id: string;
           restaurantId: string;
@@ -609,31 +1123,100 @@ export interface ServerRoutes {
           };
           createdAt: string;
         } | null;
-        id: string;
-        restaurantId: string;
-        guestId: string;
-        tableId: string | null;
-        combinedTableIds: string[] | null;
+        guest: {
+          id: string;
+          firstName: string;
+          lastName: string;
+          hasEmail: boolean;
+        } | {
+          sameNumberAs: {
+            name: string;
+            noShowCount: number;
+          } | null;
+          visits: number;
+          lastVisit: string | null;
+          phone: string | null;
+          id: string;
+          createdAt: string;
+          updatedAt: string;
+          email: string;
+          firstName: string;
+          lastName: string;
+          restaurantId: string;
+          notes: string | null;
+          marketingConsent: boolean;
+          marketingConsentAt: string | null;
+          marketingConsentText: string | null;
+          noShowCount: number;
+          vip: boolean;
+          allergies: string | null;
+          accountId: string | null;
+          reviewAskedAt: string | null;
+          reviewEndedAt: string | null;
+          mergedIds: string[];
+          hasEmail: boolean;
+        } | {
+          sameNumberAs: {
+            name: string;
+            noShowCount: number;
+          } | null;
+          visits: number;
+          lastVisit: string | null;
+          id: string;
+          firstName: string;
+          lastName: string;
+          hasEmail: boolean;
+        } | null;
         date: string;
-        time: string;
-        partySize: number;
-        durationMinutes: number;
+        id: string;
+        createdAt: string;
+        updatedAt: string;
         status: "cancelled" | "completed" | "confirmed" | "no_show" | "pending" | "seated";
-        occasion: string | null;
-        notes: string | null;
         customFields: {
           id?: string;
           label: string;
           value: string;
         }[] | null;
-        source: "api" | "google" | "online" | "phone" | "walkin";
+        restaurantId: string;
+        notes: string | null;
+        guestId: string;
+        tableId: string | null;
+        combinedTableIds: string[] | null;
+        time: string;
+        partySize: number;
+        durationMinutes: number;
+        waitingFor: "payment" | "request" | "verification" | null;
+        occasion: string | null;
+        source: "api" | "directory" | "google" | "online" | "phone" | "walkin";
         lang: string | null;
         reminderSentAt: string | null;
         declinedAt: string | null;
         seatedAt: string | null;
         completedAt: string | null;
-        createdAt: string;
-        updatedAt: string;
+        guestComingAt: string | null;
+        offeredUntil: string | null;
+        reviewNotice: string | null;
+        revision: number;
+        fieldRevisions: {
+          [key: string]: number | undefined;
+        };
+        seriesId: string | null;
+        seriesException: boolean;
+        autoNoShowOff: boolean;
+        phone?: string | null;
+        payment: {
+          id: string;
+          kind: "card" | "deposit" | "ticket";
+          state: Words1;
+          amount: number;
+          paid: number;
+          refunded: number;
+          stateAmount: number;
+          until: string | null;
+          deadline: string | null;
+          freeUntil: string | null;
+          deducted: boolean;
+        } | null;
       }[];
       total: number;
       limit: number;
@@ -824,12 +1407,17 @@ export interface ServerRoutes {
         bookedTableIds: string[];
         hasWarning: boolean;
         warningTableIds: string[];
-        warningTime: string | null;
+        warningTime: string;
       }[];
       warningMinutes: number;
       durationMinutes: number;
       bufferMinutes: number;
       nextAvailableTime: string | null;
+      startLimit: {
+        time: string;
+        limit: number;
+        guests: number;
+      } | null;
     };
     body: never;
   };
@@ -852,6 +1440,8 @@ export interface ServerRoutes {
         oldSlug: string;
         expiresAt: string;
       }[];
+      guestPayments: "none" | "off" | "ready" | "unusable";
+      newsletterConnected: boolean;
       id?: string;
       orgId?: string | null;
       slug?: string;
@@ -867,7 +1457,6 @@ export interface ServerRoutes {
       heroImageUrl?: string | null;
       status?: "active" | "archived" | "setup" | "suspended" | "trial";
       ownerEmail?: string | null;
-      customDomain?: string | null;
       minAdvanceHours?: number;
       maxAdvanceDays?: number;
       slotIntervalMinutes?: number;
@@ -877,12 +1466,29 @@ export interface ServerRoutes {
       } | null;
       bufferMinutes?: number;
       maxPartySize?: number;
+      minPartySize?: number;
+      sameDayCutoff?: string | null;
+      federalState?: string | null;
+      guestChangeHours?: number;
+      waitlistEnabled?: boolean;
+      waitlistOfferMinutes?: number;
+      areaChoiceEnabled?: boolean;
+      groupRequestsEnabled?: boolean;
       requestModeAbovePartySize?: number | null;
       confirmationMode?: "instant" | "request";
       requireEmailVerification?: boolean;
-      capacityUnit?: "covers" | "tables";
+      guaranteeMode?: "card" | "deposit" | "off";
+      guaranteeCentsPerPerson?: number;
+      guaranteeFromPartySize?: number;
+      guaranteeDeadlineHours?: number;
+      guaranteePayHours?: number;
       tableWarningMinutes?: number;
-      floorPlanElements?: {
+      noShowWarnAfter?: number;
+      noShowAsksFirst?: boolean;
+      autoNoShowMinutes?: number | null;
+      reminderSendAt?: "day_before" | "morning" | "two_days";
+      autoNoShowSince?: string | null;
+      floorPlanElements?: ({
         id: string;
         type: "wall";
         points: {
@@ -930,7 +1536,7 @@ export interface ServerRoutes {
         x2: number;
         y2: number;
         label?: string;
-      }[];
+      })[];
       tablePresets?: {
         id: string;
         name: string;
@@ -977,6 +1583,7 @@ export interface ServerRoutes {
       footerText?: string | null;
       bookingLanguage?: string | null;
       phoneVisible?: boolean;
+      phoneRequired?: boolean;
       notesVisible?: boolean;
       occasionVisible?: boolean;
       occasionOptions?: string[] | null;
@@ -993,7 +1600,7 @@ export interface ServerRoutes {
       privacyUrl?: string | null;
       impressum?: {
         legalName?: string;
-        legalForm?: Words1;
+        legalForm?: Words2;
         representative?: string;
         street?: string;
         postalCode?: string;
@@ -1014,6 +1621,11 @@ export interface ServerRoutes {
       ogTitle?: string | null;
       ogDescription?: string | null;
       ogImageUrl?: string | null;
+      directoryListed?: boolean;
+      cuisines?: string[];
+      directoryText?: string | null;
+      directoryImages?: string[];
+      menuUrl?: string | null;
       createdAt?: string;
       updatedAt?: string;
     };
@@ -1037,7 +1649,7 @@ export interface ServerRoutes {
       restaurantId: string;
       dayOfWeek: number;
       name: string;
-      capacity: number;
+      guestsPerStart: number | null;
       isActive: boolean;
       createdAt: string;
     }[];
@@ -1045,6 +1657,18 @@ export interface ServerRoutes {
   };
   "GET /api/admin/guests": {
     response: {
+      id: string;
+      firstName: string;
+      lastName: string;
+      email: string;
+      phone: string | null;
+      noShowCount: number;
+      vip: boolean;
+      allergies: string | null;
+      notes: string | null;
+      visits: number;
+      lastVisit: string | null;
+    }[] | {
       id: string;
       firstName: string;
       lastName: string;
@@ -1070,6 +1694,7 @@ export interface ServerRoutes {
       phone: string | null;
       notes: string | null;
       noShowCount: number;
+      vip: boolean;
       createdAt: string;
       updatedAt: string;
       reservationCount: number;
@@ -1114,31 +1739,43 @@ export interface ServerRoutes {
           };
           createdAt: string;
         } | null;
-        id: string;
-        restaurantId: string;
-        guestId: string;
-        tableId: string | null;
-        combinedTableIds: string[] | null;
         date: string;
-        time: string;
-        partySize: number;
-        durationMinutes: number;
+        id: string;
+        createdAt: string;
+        updatedAt: string;
         status: "cancelled" | "completed" | "confirmed" | "no_show" | "pending" | "seated";
-        occasion: string | null;
-        notes: string | null;
         customFields: {
           id?: string;
           label: string;
           value: string;
         }[] | null;
-        source: "api" | "google" | "online" | "phone" | "walkin";
+        restaurantId: string;
+        notes: string | null;
+        guestId: string;
+        tableId: string | null;
+        combinedTableIds: string[] | null;
+        time: string;
+        partySize: number;
+        durationMinutes: number;
+        waitingFor: "payment" | "request" | "verification" | null;
+        occasion: string | null;
+        source: "api" | "directory" | "google" | "online" | "phone" | "walkin";
         lang: string | null;
         reminderSentAt: string | null;
         declinedAt: string | null;
         seatedAt: string | null;
         completedAt: string | null;
-        createdAt: string;
-        updatedAt: string;
+        guestComingAt: string | null;
+        offeredUntil: string | null;
+        reviewNotice: string | null;
+        revision: number;
+        fieldRevisions: {
+          [key: string]: number | undefined;
+        };
+        seriesId: string | null;
+        seriesException: boolean;
+        autoNoShowOff: boolean;
+        phone?: string | null;
       }[];
       loyaltyCard: {
         id: string;
@@ -1171,7 +1808,12 @@ export interface ServerRoutes {
       marketingConsentAt: string | null;
       marketingConsentText: string | null;
       noShowCount: number;
+      vip: boolean;
+      allergies: string | null;
       accountId: string | null;
+      reviewAskedAt: string | null;
+      reviewEndedAt: string | null;
+      mergedIds: string[];
       createdAt: string;
       updatedAt: string;
     };
@@ -1192,7 +1834,12 @@ export interface ServerRoutes {
       marketingConsentAt: string | null;
       marketingConsentText: string | null;
       noShowCount: number;
+      vip: boolean;
+      allergies: string | null;
       accountId: string | null;
+      reviewAskedAt: string | null;
+      reviewEndedAt: string | null;
+      mergedIds: string[];
     };
     body: {
       firstName?: string;
@@ -1200,6 +1847,8 @@ export interface ServerRoutes {
       email?: string;
       phone?: string;
       notes?: string | null;
+      allergies?: string | null;
+      vip?: boolean;
       marketingConsent?: false;
     };
   };
@@ -1366,6 +2015,45 @@ export interface ServerRoutes {
     };
     body: never;
   };
+  "POST /api/admin/vouchers/lookup": {
+    response: {
+      code: string;
+      value: number;
+      balance: number;
+      validUntil: string;
+      expired: boolean;
+      frozen: boolean;
+      withdrawn: boolean;
+      today: {
+        entry: number;
+        amount: number;
+        at: string;
+      }[];
+    };
+    body: never;
+  };
+  "POST /api/admin/vouchers/redeem": {
+    response: {
+      entry: number;
+      redeemed: number;
+      balance: number;
+      open: number;
+    };
+    body: {
+      code: string;
+      bill: number;
+      actionId: string;
+      acceptExpired?: boolean;
+    };
+  };
+  "DELETE /api/admin/vouchers/redeem": {
+    response: {
+      balance: number;
+    };
+    body: {
+      entry: number;
+    };
+  };
   "GET /api/admin/resources": {
     response: {
       floorStatus: "free" | "maintenance" | "occupied" | "reserved";
@@ -1388,6 +2076,8 @@ export interface ServerRoutes {
       priceCents: number;
       taxRate: number;
       cancellationHours: number;
+      paymentMode: "on_site" | "online";
+      payWithinHours: number;
       confirmationMode: "instant" | "request";
       isOnlineBookable: boolean;
       isActive: boolean;
@@ -1428,6 +2118,7 @@ export interface ServerRoutes {
       floorHeight: number | null;
       imageUrl: string | null;
       categoryId: string | null;
+      paymentMode: "on_site" | "online";
       quantity: number;
       minDurationMinutes: number;
       maxDurationMinutes: number;
@@ -1435,6 +2126,7 @@ export interface ServerRoutes {
       priceCents: number;
       taxRate: number;
       cancellationHours: number;
+      payWithinHours: number;
       useRestaurantHours: boolean;
       floorShape: "rect" | "round";
     };
@@ -1454,6 +2146,8 @@ export interface ServerRoutes {
       priceCents?: number;
       taxRate?: number;
       cancellationHours?: number;
+      paymentMode?: "on_site" | "online";
+      payWithinHours?: number;
       confirmationMode?: "instant" | "request";
       isOnlineBookable?: boolean;
       isActive?: boolean;
@@ -1492,6 +2186,7 @@ export interface ServerRoutes {
       floorHeight: number | null;
       imageUrl: string | null;
       categoryId: string | null;
+      paymentMode: "on_site" | "online";
       quantity: number;
       minDurationMinutes: number;
       maxDurationMinutes: number;
@@ -1499,6 +2194,7 @@ export interface ServerRoutes {
       priceCents: number;
       taxRate: number;
       cancellationHours: number;
+      payWithinHours: number;
       useRestaurantHours: boolean;
       floorShape: "rect" | "round";
     };
@@ -1519,6 +2215,8 @@ export interface ServerRoutes {
       priceCents?: number;
       taxRate?: number;
       cancellationHours?: number;
+      paymentMode?: "on_site" | "online";
+      payWithinHours?: number;
       confirmationMode?: "instant" | "request";
       isOnlineBookable?: boolean;
       isActive?: boolean;
@@ -1583,12 +2281,26 @@ export interface ServerRoutes {
         endsAt: string;
         partySize: number;
         status: "cancelled" | "completed" | "confirmed" | "no_show" | "pending";
+        waitingFor: "payment" | null;
         priceCents: number;
         notes: string | null;
-        source: "api" | "google" | "online" | "phone" | "walkin";
+        source: "api" | "directory" | "google" | "online" | "phone" | "walkin";
         lang: string | null;
         createdAt: string;
         updatedAt: string;
+        payment: {
+          id: string;
+          kind: "card" | "deposit" | "ticket";
+          state: Words1;
+          amount: number;
+          paid: number;
+          refunded: number;
+          stateAmount: number;
+          until: string | null;
+          deadline: string | null;
+          freeUntil: string | null;
+          deducted: boolean;
+        } | null;
       }[];
       total: number;
       limit: number;
@@ -1630,7 +2342,8 @@ export interface ServerRoutes {
       notes: string | null;
       guestId: string;
       partySize: number;
-      source: "api" | "google" | "online" | "phone" | "walkin";
+      waitingFor: "payment" | null;
+      source: "api" | "directory" | "google" | "online" | "phone" | "walkin";
       lang: string | null;
       startsAt: string;
       endsAt: string;
@@ -1668,7 +2381,8 @@ export interface ServerRoutes {
       notes: string | null;
       guestId: string;
       partySize: number;
-      source: "api" | "google" | "online" | "phone" | "walkin";
+      waitingFor: "payment" | null;
+      source: "api" | "directory" | "google" | "online" | "phone" | "walkin";
       lang: string | null;
       startsAt: string;
       endsAt: string;
@@ -1681,6 +2395,7 @@ export interface ServerRoutes {
       notes?: string | null;
       partySize?: number;
       notifyGuest?: boolean;
+      keepPayment?: boolean;
       force?: boolean;
     };
   };
@@ -1703,7 +2418,7 @@ export interface ServerRoutes {
         role: string;
       };
       roleLabel: string;
-      permissions: Words2[];
+      permissions: Words3[];
       restaurant: {
         id: string;
         name: string;
@@ -1736,7 +2451,7 @@ export interface ServerRoutes {
       device: {
         id: string;
         name: string;
-        permissions: Words2[] | null;
+        permissions: Words3[] | null;
       };
       role: string | null;
       roleLabel: string | null;
@@ -1744,7 +2459,7 @@ export interface ServerRoutes {
         id: string;
         name: string;
       } | null;
-      permissions: Words2[];
+      permissions: Words3[];
       expiresAt: string;
     };
     body: never;
@@ -1796,6 +2511,274 @@ export interface ServerRoutes {
         guestArrival: boolean;
         quietOutsideOpeningHours: boolean;
       };
+    };
+    body: never;
+  };
+  "GET /api/admin/me": {
+    response: {
+      actor: "device" | "session";
+      user: {
+        id: string;
+        email: string;
+        firstName: string;
+        lastName: string;
+        accountRole: string;
+        accountRoleLabel: string;
+        orgId: string | null;
+      };
+      restaurant: {
+        id: string;
+        name: string;
+        slug: string;
+        status: string;
+        locked: boolean;
+        lockReason: string | null;
+        hasOrganisation: boolean;
+        archived: "closed" | "read_only" | null;
+      } | null;
+      restaurantState: "active" | "lost" | "none";
+      guestPayments: "available" | "connected" | "off";
+      vouchers: "live" | "none" | "past";
+      role: string | null;
+      roleLabel: string | null;
+      customRole: {
+        id: string;
+        name: string;
+      } | null;
+      via: "api_key" | "impersonation" | "membership" | "organisation" | "support" | null;
+      permissions: Words3[];
+      accountPermissions: Words3[];
+      restaurants: {
+        id: string;
+        name: string;
+        slug: string;
+        city: string | null;
+        role: string;
+        roleLabel: string;
+        via: "membership" | "organisation";
+        archived: boolean;
+      }[];
+      entry: {
+        mode: "admin" | "support";
+        restaurantId: string;
+        expiresAt: string;
+      } | null;
+      device: {
+        id: string;
+        name: string;
+      } | null;
+    };
+    body: never;
+  };
+  "POST /api/admin/events/check-in": {
+    response: {
+      already: string | null;
+      payment: string | null;
+      signup: {
+        id: string;
+        firstName: string;
+        lastName: string;
+        partySize: number;
+        status: "cancelled" | "confirmed" | "pending";
+        notes: string | null;
+        arrivedAt: string | null;
+      };
+      event: {
+        id: string;
+        title: string;
+        startsAt: string;
+      };
+    };
+    body: never;
+  };
+  "GET /api/admin/reservations/[id]/payment": {
+    response: {
+      payment: {
+        id: string;
+        kind: "card" | "deposit" | "ticket";
+        state: Words1;
+        amount: number;
+        paid: number;
+        refunded: number;
+        stateAmount: number;
+        until: string | null;
+        deadline: string | null;
+        freeUntil: string | null;
+        deducted: boolean;
+        words: string;
+        accepted: {
+          at: string;
+          text: string;
+        };
+        late: boolean;
+        cancelled: {
+          at: string;
+          late: boolean;
+        } | null;
+        collect: {
+          most: number;
+          from: string;
+          until: string;
+          collected: number;
+        } | null;
+        waitsForStripe: boolean;
+        refundable: number;
+        disputeDue: string | null;
+        refunds: {
+          amount: number;
+          state: "canceled" | "failed" | "pending" | "requested" | "succeeded";
+          at: string;
+          note: string | null;
+        }[];
+      } | null;
+    };
+    body: never;
+  };
+  "POST /api/admin/reservations/[id]/payment": {
+    response: {
+      payment: {
+        id: string;
+        kind: "card" | "deposit" | "ticket";
+        state: Words1;
+        amount: number;
+        paid: number;
+        refunded: number;
+        stateAmount: number;
+        until: string | null;
+        deadline: string | null;
+        freeUntil: string | null;
+        deducted: boolean;
+        words: string;
+        accepted: {
+          at: string;
+          text: string;
+        };
+        late: boolean;
+        cancelled: {
+          at: string;
+          late: boolean;
+        } | null;
+        collect: {
+          most: number;
+          from: string;
+          until: string;
+          collected: number;
+        } | null;
+        waitsForStripe: boolean;
+        refundable: number;
+        disputeDue: string | null;
+        refunds: {
+          amount: number;
+          state: "canceled" | "failed" | "pending" | "requested" | "succeeded";
+          at: string;
+          note: string | null;
+        }[];
+      } | null;
+    };
+    body: {
+      deducted: boolean;
+    };
+  };
+  "POST /api/admin/reservations/[id]/accept-offer": {
+    response: {
+      id: string;
+      status: "cancelled" | "completed" | "confirmed" | "no_show" | "pending" | "seated";
+    };
+    body: never;
+  };
+  "POST /api/admin/reservations/[id]/change-request": {
+    response: {
+      status: string;
+    } | {
+      status: string;
+      date: string;
+      waitingFor: "payment" | "request" | "verification" | null;
+    };
+    body: {
+      answer: "accept" | "decline";
+    };
+  };
+  "GET /api/admin/shifts/closures": {
+    response: {
+      id: string;
+      startDate: string;
+      endDate: string;
+      hours: {
+        name?: string;
+        startTime: string;
+        endTime: string;
+        guestsPerStart?: number | null;
+      }[] | null;
+      note: string | null;
+    }[];
+    body: never;
+  };
+  "GET /api/admin/waitlist": {
+    response: {
+      enabled: boolean;
+      entries: never[];
+    } | {
+      enabled: boolean;
+      entries: ({
+        offer: {
+          time: string;
+          until: string;
+        } | null;
+        fitsAt: string | null;
+        freeTimes: string[];
+        seatsOnly: string[];
+        id: string;
+        date: string;
+        timeFrom: string;
+        timeTo: string;
+        partySize: number;
+        firstName: string;
+        lastName: string;
+        email: string;
+        phone: string;
+        status: "offered" | "waiting";
+        createdAt: string;
+        missedOffer: boolean;
+      } | {
+        email: null;
+        phone: null;
+        offer: {
+          time: string;
+          until: string;
+        } | null;
+        fitsAt: string | null;
+        freeTimes: string[];
+        seatsOnly: string[];
+        id: string;
+        date: string;
+        timeFrom: string;
+        timeTo: string;
+        partySize: number;
+        firstName: string;
+        lastName: string;
+        status: "offered" | "waiting";
+        createdAt: string;
+        missedOffer: boolean;
+      })[];
+    };
+    body: never;
+  };
+  "DELETE /api/admin/waitlist/[id]": {
+    response: {
+      ok: boolean;
+    };
+    body: never;
+  };
+  "POST /api/admin/waitlist/[id]/offer": {
+    response: {
+      time: string;
+      until: string | null;
+    };
+    body: never;
+  };
+  "DELETE /api/admin/waitlist/[id]/offer": {
+    response: {
+      ok: boolean;
     };
     body: never;
   };
